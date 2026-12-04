@@ -455,11 +455,11 @@ describe('(e) services/trade: one positions fetcher, every read throws on failur
 });
 
 describe('(f) unknown outcome is decided by TradeApiError status', () => {
-  it.each([undefined, 408, 502, 504])('status %s is unknown', status => {
+  it.each([undefined, 408, 500, 502, 503, 504])('status %s is unknown', status => {
     expect(isOutcomeUnknownError(new TradeApiError('Capital.com Rejection: socket hang up', status))).toBe(true);
   });
 
-  it.each([400, 401, 403, 404, 429, 500])('status %s is a definite failure, whatever the text says', status => {
+  it.each([400, 401, 403, 404, 429])('status %s is a definite failure, whatever the text says', status => {
     expect(isOutcomeUnknownError(new TradeApiError('network error', status))).toBe(false);
   });
 

@@ -1,7 +1,8 @@
 import { api } from './client';
 import { OrderDirection, OrderType } from '../types/trade';
 import { sanitizeErrorMessage } from '../lib/api-utils';
-import { TradeApiError } from './tradeError';
+import { CounterOrderError, TradeApiError, isUnknownStatus } from './tradeError';
+import { blockCounterOrder, isCounterOrderBlocked } from './counterOrderGuard';
 
 export interface MarketOrderParams {
   epic: string;
@@ -37,13 +38,12 @@ export interface ClosePositionResult {
 }
 
 /**
- * True when we cannot know whether the broker executed the request:
- * no HTTP response (network error / timeout), 408, or any 5xx (the gateway may
- * already have forwarded the request upstream).
+ * True only when the broker answered that it REFUSED the request (a 4xx other than 408).
+ * Anything else - no response, 408, 5xx, an unreadable success - may have been executed.
  */
-function isOutcomeUnknown(error: unknown): boolean {
-  const status = error instanceof TradeApiError ? error.status : undefined;
-  return status === undefined || status === 408 || status >= 500;
+function isDefiniteRejection(error: unknown): boolean {
+  if (!(error instanceof TradeApiError) || error.outcomeUnknown || isUnknownStatus(error.status)) return false;
+  return error.status! >= 400 && error.status! < 500;
 }
 
 /**
@@ -88,7 +88,17 @@ async function fetchTradeApi(method: 'get'|'post'|'put'|'delete', path: string, 
     throw new TradeApiError(sanitizeErrorMessage(error));
   }
   
-  const textBody = await response.text();
+  let textBody: string;
+  try {
+    textBody = await response.text();
+  } catch (error: any) {
+    // The server answered, but what it said is lost: after a success status it may well have acted.
+    throw new TradeApiError(
+      `HTTP ${response.status}: the response could not be read (${sanitizeErrorMessage(error)})`,
+      response.status,
+      { outcomeUnknown: response.ok }
+    );
+  }
   let data: any = null;
   if (textBody) {
     try { data = JSON.parse(textBody); } catch(e) {}
@@ -125,11 +135,9 @@ export const tradeApi = {
   async placeMarketOrder(params: MarketOrderParams): Promise<string> {
     console.log('[TradeAPI] placeMarketOrder:', JSON.stringify(params));
     const data = await fetchTradeApi('post', 'order/v1/positions', params);
-    if (!data.dealReference) {
-      throw new Error('API response missing dealReference');
-    }
-    console.log('[TradeAPI] placeMarketOrder success:', data.dealReference);
-    return data.dealReference;
+    const dealReference = requireDealReference(data);
+    console.log('[TradeAPI] placeMarketOrder success:', dealReference);
+    return dealReference;
   },
 
   /**
@@ -139,11 +147,9 @@ export const tradeApi = {
   async placeLimitOrder(params: LimitOrderParams): Promise<string> {
     console.log('[TradeAPI] placeLimitOrder:', JSON.stringify(params));
     const data = await fetchTradeApi('post', 'order/v1/workingorders', params);
-    if (!data.dealReference) {
-      throw new Error('API response missing dealReference');
-    }
-    console.log('[TradeAPI] placeLimitOrder success:', data.dealReference);
-    return data.dealReference;
+    const dealReference = requireDealReference(data);
+    console.log('[TradeAPI] placeLimitOrder success:', dealReference);
+    return dealReference;
   },
 
   /**
@@ -326,31 +332,76 @@ async function closePositionOnce(dealId: string, position?: any): Promise<CloseP
       return { dealReference: dealId, usedFallback: false, alreadyClosed: true };
     }
 
-    if (isOutcomeUnknown(deleteError)) {
+    if (!isDefiniteRejection(deleteError)) {
       // The broker may still be processing the close (timeout / network error / 5xx).
       // A counter-order here could double-close into a reverse position.
       console.error(`[TradeAPI] closePosition: outcome of DELETE ${dealId} is unknown and it is still listed; NOT sending a counter-order`);
       throw new TradeApiError(
         `Close was not confirmed (${reason}) and the position is still listed as open; it may still be closing. No counter-order was placed - please retry.`,
-        deleteError instanceof TradeApiError ? deleteError.status : undefined
+        deleteError instanceof TradeApiError ? deleteError.status : undefined,
+        { outcomeUnknown: true }
       );
     }
 
     if (!live.epic || !(live.size > 0) || (live.direction !== 'BUY' && live.direction !== 'SELL')) {
-      throw new TradeApiError(`Close failed (${reason}) and the live position data is incomplete. No counter-order was placed.`);
+      throw new TradeApiError(`Close failed (${reason}) and the live position data is incomplete. No counter-order was placed.`, deleteError.status);
     }
 
     // Definitive rejection + confirmed still open: net it out with the CONFIRMED live size.
-    const oppositeDirection: OrderDirection = live.direction === 'BUY' ? 'SELL' : 'BUY';
-    console.warn(`[TradeAPI] closePosition: DELETE rejected and ${dealId} confirmed open (${live.direction} ${live.size}); sending counter-order ${oppositeDirection} ${live.size}`);
-    const data = await fetchTradeApi('post', 'order/v1/positions', {
+    return sendCounterOrder(dealId, live, reason, deleteError.status);
+  }
+}
+
+/** Only for a DELETE the broker definitely refused while the deal is confirmed still open. */
+async function sendCounterOrder(dealId: string, live: LivePosition, reason: string, deleteStatus: number | undefined): Promise<ClosePositionResult> {
+  if (isCounterOrderBlocked(dealId)) {
+    throw new CounterOrderError(
+      `Close failed (${reason}). The outcome of an earlier counter-order for this deal is still unknown, so no other one was sent - check your positions.`,
+      deleteStatus
+    );
+  }
+
+  const unknown = (detail: string, status?: number) => {
+    blockCounterOrder(dealId);
+    return new CounterOrderError(
+      `Close failed (${reason}) and the outcome of the counter-order is unknown (${detail}). It will not be re-sent - check your positions.`,
+      status,
+      { outcomeUnknown: true }
+    );
+  };
+
+  const oppositeDirection: OrderDirection = live.direction === 'BUY' ? 'SELL' : 'BUY';
+  console.warn(`[TradeAPI] closePosition: DELETE rejected and ${dealId} confirmed open (${live.direction} ${live.size}); sending counter-order ${oppositeDirection} ${live.size}`);
+  let data: any;
+  try {
+    data = await fetchTradeApi('post', 'order/v1/positions', {
       epic: live.epic,
       size: live.size,
       direction: oppositeDirection
     });
-    console.log('[TradeAPI] closePosition counter-order success:', data.dealReference);
-    return { dealReference: data.dealReference, usedFallback: true };
+  } catch (error: any) {
+    if (isDefiniteRejection(error)) {
+      throw new CounterOrderError(`Close failed (${reason}) and the counter-order was rejected: ${error.message}`, error.status);
+    }
+    throw unknown(error?.message || 'no answer', error instanceof TradeApiError ? error.status : undefined);
   }
+  if (typeof data.dealReference !== 'string' || !data.dealReference) {
+    throw unknown('the response has no dealReference', 200);
+  }
+  console.log('[TradeAPI] closePosition counter-order success:', data.dealReference);
+  return { dealReference: data.dealReference, usedFallback: true };
+}
+
+/**
+ * An accepted order POST names its dealReference. A success without one cannot be tracked and
+ * may well have executed: that is an unknown outcome, not a failure.
+ */
+function requireDealReference(data: any): string {
+  const dealReference = data?.dealReference;
+  if (typeof dealReference !== 'string' || !dealReference) {
+    throw new TradeApiError('API response missing dealReference', 200, { outcomeUnknown: true });
+  }
+  return dealReference;
 }
 
 /**

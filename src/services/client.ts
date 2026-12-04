@@ -1,7 +1,7 @@
 import ky, { isNetworkError, isTimeoutError, type Options } from 'ky'
 import { toast } from 'sonner'
 import { useSessionStore, type Environment } from '../store/useSessionStore'
-import { AccountNotConfirmedError, TradeApiError } from './tradeError'
+import { AccountNotConfirmedError, TradeApiError, isUnknownStatus } from './tradeError'
 
 const DEFAULT_PREFIX = '/api'
 
@@ -28,23 +28,21 @@ const OUTCOME_UNKNOWN_PATTERNS = [
   /load failed/i, // Safari
   /networkerror when attempting to fetch/i, // Firefox
   /FUNCTION_INVOCATION_TIMEOUT/, // serverless proxy timed out after forwarding
-  /^HTTP 50[24]$/, // empty-bodied gateway errors from the proxy
+  /^HTTP 5\d\d$/, // empty-bodied server / gateway errors from the proxy
 ]
-
-/** HTTP statuses after which an order may still have reached the broker. */
-const OUTCOME_UNKNOWN_STATUSES = new Set([408, 502, 504])
 
 /**
  * True when a request failed in a way that does NOT tell us whether the server acted on it
- * (timeout, connection drop, gateway timeout). For order POSTs this is an UNKNOWN outcome,
- * not a failure.
+ * (timeout, connection drop, 408, any 5xx, a success without the expected content). For order
+ * POSTs this is an UNKNOWN outcome, not a failure.
  *
- * A TradeApiError's status is authoritative: no status (no HTTP response at all) or
- * 408/502/504 is unknown; any other answered status is a definite failure.
+ * A TradeApiError's status and outcomeUnknown flag are authoritative: no status (no HTTP
+ * response at all), 408 or 5xx is unknown; any other answered status is a definite failure
+ * unless the error is flagged.
  */
 export function isOutcomeUnknownError(error: unknown): boolean {
   if (error instanceof TradeApiError) {
-    if (error.status === undefined || OUTCOME_UNKNOWN_STATUSES.has(error.status)) return true
+    if (error.outcomeUnknown || isUnknownStatus(error.status)) return true
     return /FUNCTION_INVOCATION_TIMEOUT/.test(error.message)
   }
   if (isTimeoutError(error) || isNetworkError(error)) return true
