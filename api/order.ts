@@ -87,26 +87,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       } catch (err: any) {
         // The error itself is not logged: a JSON SyntaxError quotes the body.
         console.error(`[StabilityTrace] Order body rejected (${err?.name})`);
-        if (err instanceof z.ZodError || err.name === 'ZodError') {
-          if (!res.headersSent) {
-            res.statusCode = 400;
-            res.setHeader('Content-Type', 'application/json');
-            const errMsg = err.errors ? err.errors.map((e: any) => e.message).join(', ') : err.message;
-            res.end(JSON.stringify({
-              errorCode: 'PROXY_VALIDATION_ERROR',
-              developerMessage: errMsg
-            }));
-          }
-          return;
-        }
-        // If JSON parse fails, it's also a validation error
+        // Anything that is not a schema failure here is a JSON parse failure.
+        const developerMessage = err instanceof z.ZodError
+          ? err.issues.map((i) => (i.path.length ? `${i.path.join('.')}: ${i.message}` : i.message)).join(', ')
+          : 'Invalid JSON payload';
         if (!res.headersSent) {
-          res.statusCode = 400;
-          res.setHeader('Content-Type', 'application/json');
-          res.end(JSON.stringify({
-            errorCode: 'PROXY_VALIDATION_ERROR',
-            developerMessage: 'Invalid JSON payload'
-          }));
+          sendJson(res, 400, { errorCode: 'PROXY_VALIDATION_ERROR', developerMessage });
         }
         return;
       }

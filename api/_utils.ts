@@ -1,6 +1,5 @@
 console.log('[StabilityTrace] Loading _utils.ts');
 import { Agent, request } from 'undici';
-import { Readable } from 'stream';
 import type { IncomingMessage, ServerResponse } from 'http';
 import {
   authorizeEnvironment,
