@@ -46,6 +46,114 @@ const BUFFER_TTL = 30000; // 30 seconds
 const WATCHDOG_DELAY = 2000; // 2 seconds
 const SLIPPAGE_LIMIT = 0.005; // 0.5%
 const BATCH_THROTTLE = 100; // 100ms between calls
+const SIZE_EPSILON = 0.0001;
+
+// ---------------------------------------------------------------------------
+// Close/flatten helpers shared by every close action.
+//
+// SAFETY: a close must never open an opposite position. Every close action claims each
+// dealId in `closingDealIds` (atomically - check + set with no await in between) before
+// sending a DELETE and skips deals another action already claimed, so e.g. FLATTEN ALL
+// plus a double-Ctrl flattenSymbol can never DELETE the same deal twice.
+// ---------------------------------------------------------------------------
+type TradeGet = () => TradeState;
+type TradeSet = (partial: Partial<TradeState> | ((state: TradeState) => Partial<TradeState>)) => void;
+
+const isGhostCloseError = (error: any): boolean =>
+  !!error?.message && (error.message.includes('404') || error.message.toLowerCase().includes('not found'));
+
+/** Claim dealIds for closing. All-or-nothing: returns false (claiming nothing) if any is already claimed. */
+function claimDealsForClose(get: TradeGet, set: TradeSet, dealIds: string[]): boolean {
+  const claimed = get().closingDealIds;
+  if (dealIds.some(id => claimed.has(id))) return false;
+  set(state => {
+    const next = new Set(state.closingDealIds);
+    dealIds.forEach(id => next.add(id));
+    return { closingDealIds: next };
+  });
+  return true;
+}
+
+function releaseDealClaims(set: TradeSet, dealIds: string[]): void {
+  set(state => {
+    if (!dealIds.some(id => state.closingDealIds.has(id))) return {};
+    const next = new Set(state.closingDealIds);
+    dealIds.forEach(id => next.delete(id));
+    return { closingDealIds: next };
+  });
+}
+
+async function recordExitExecution(get: TradeGet, position: Position): Promise<void> {
+  const priceStore = (await import('./usePriceStore')).usePriceStore;
+  const currentPriceObj = priceStore.getState().prices[position.epic];
+  const exitPrice = currentPriceObj
+      ? (position.direction === 'BUY' ? currentPriceObj.bid : currentPriceObj.ask)
+      : position.currentPrice || position.entryPrice;
+
+  if (exitPrice) {
+    const execExists = get().executions.some(e => e.dealId === position.dealId && e.action === 'EXIT');
+    if (!execExists) {
+      get().addExecution({
+        id: `${position.dealId}_EXIT_${Date.now()}`,
+        dealId: position.dealId,
+        epic: position.epic,
+        size: position.size,
+        price: exitPrice,
+        direction: position.direction === 'BUY' ? 'SELL' : 'BUY',
+        timestamp: Date.now(),
+        action: 'EXIT'
+      });
+    }
+  }
+}
+
+/**
+ * Close a single deal with per-deal claim and local bookkeeping.
+ * - Returns 'skipped' (and sends nothing) if another close action already owns this dealId.
+ * - On success removes the position locally and records an EXIT marker.
+ * - On failure releases the claim (clearing confirmed ghosts locally) and rethrows.
+ * Pass `alreadyClaimed` when the caller claimed the deal itself (e.g. flattenHalfSymbol).
+ */
+async function closeDealTracked(
+  get: TradeGet,
+  set: TradeSet,
+  dealId: string,
+  position: Position | undefined,
+  alreadyClaimed = false
+): Promise<'closed' | 'skipped'> {
+  if (!alreadyClaimed && !claimDealsForClose(get, set, [dealId])) {
+    console.warn(`[TradeStore] ${dealId} is already being closed by another action; skipping duplicate close`);
+    return 'skipped';
+  }
+
+  let removeLocally = false;
+  try {
+    const result: any = await tradeApi.flattenPosition(dealId, position);
+    removeLocally = true;
+    // If the broker reported it as already closed we don't know the real exit price;
+    // syncExecutions supplies the authoritative EXIT marker.
+    if (position && !result?.alreadyClosed) {
+      try {
+        await recordExitExecution(get, position);
+      } catch (markerError) {
+        console.error(`[TradeStore] Failed to record EXIT marker for ${dealId}:`, markerError);
+      }
+    }
+    return 'closed';
+  } catch (error) {
+    // A ghost position (already closed at the broker) is cleared locally.
+    removeLocally = isGhostCloseError(error);
+    throw error;
+  } finally {
+    set(state => {
+      const next = new Set(state.closingDealIds);
+      next.delete(dealId);
+      return removeLocally
+        ? { closingDealIds: next, positions: state.positions.filter(p => p.dealId !== dealId) }
+        : { closingDealIds: next };
+    });
+  }
+}
 
 export const useTradeStore = create<TradeState>()(
   persist(
@@ -178,92 +286,43 @@ export const useTradeStore = create<TradeState>()(
       },
 
       flattenPosition: async (dealId) => {
-        const { positions } = get();
-        const position = positions.find(p => p.dealId === dealId);
+        const position = get().positions.find(p => p.dealId === dealId);
 
         const lockKey = `flattenPos_${dealId}`;
         if (get().executingOperations.has(lockKey)) return;
+        if (get().closingDealIds.has(dealId)) {
+          console.warn(`[TradeStore] flattenPosition: ${dealId} is already being closed; ignoring duplicate request`);
+          return;
+        }
 
-        set((state) => {
-          const newSet = new Set(state.closingDealIds);
-          newSet.add(dealId);
+        set(state => {
           const ops = new Set(state.executingOperations);
           ops.add(lockKey);
-          return { executingOperations: ops, closingDealIds: newSet };
+          return { executingOperations: ops };
         });
 
         try {
-          await tradeApi.flattenPosition(dealId, position);
-          
-          // Get current price for exit marker
-          if (position) {
-            const priceStore = (await import('./usePriceStore')).usePriceStore;
-            const currentPriceObj = priceStore.getState().prices[position.epic];
-            const exitPrice = currentPriceObj 
-                ? (position.direction === 'BUY' ? currentPriceObj.bid : currentPriceObj.ask) 
-                : position.currentPrice || position.entryPrice;
-
-            if (exitPrice) {
-              const execExists = get().executions.some(e => e.dealId === dealId && e.action === 'EXIT');
-              if (!execExists) {
-                get().addExecution({
-                  id: `${dealId}_EXIT_${Date.now()}`,
-                  dealId: dealId,
-                  epic: position.epic,
-                  size: position.size,
-                  price: exitPrice,
-                  direction: position.direction === 'BUY' ? 'SELL' : 'BUY',
-                  timestamp: Date.now(),
-                  action: 'EXIT'
-                });
-              }
-            }
-          }
-
-          // If successful, immediately remove it locally.
-          set((state) => {
-             const newSet = new Set(state.closingDealIds);
-             newSet.delete(dealId);
-             const ops = new Set(state.executingOperations);
-             ops.delete(lockKey);
-             return { 
-                 positions: state.positions.filter(p => p.dealId !== dealId),
-                 closingDealIds: newSet,
-                 executingOperations: ops
-             };
-          });
-          toast.success('Position closed');
+          const outcome = await closeDealTracked(get, set, dealId, position);
+          if (outcome === 'closed') toast.success('Position closed');
         } catch (error: any) {
           console.error(`Failed to close position ${dealId}:`, error);
-          set((state) => {
-            const newSet = new Set(state.closingDealIds);
-            newSet.delete(dealId);
-            
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            // If it's a 404, it means the position is already closed (ghost position)
-            if (error.message && (error.message.includes('404') || error.message.toLowerCase().includes('not found'))) {
-                 return { 
-                     positions: state.positions.filter(p => p.dealId !== dealId),
-                     closingDealIds: newSet,
-                     executingOperations: ops
-                 };
-            }
-            
-            return { closingDealIds: newSet, executingOperations: ops };
-          });
-          
-          if (error.message && (error.message.includes('404') || error.message.toLowerCase().includes('not found'))) {
+          // If it's a 404, it means the position is already closed (ghost position)
+          if (isGhostCloseError(error)) {
               toast.success('Ghost position cleared');
           } else {
               toast.error(`Failed to close: ${error.message || 'Unknown error'}`);
           }
+        } finally {
+          set(state => {
+            const ops = new Set(state.executingOperations);
+            ops.delete(lockKey);
+            return { executingOperations: ops };
+          });
         }
       },
 
       flattenSymbol: async (epic) => {
-        const { positions } = get();
-        const symbolPositions = positions.filter(p => p.epic === epic);
+        const symbolPositions = get().positions.filter(p => p.epic === epic);
         if (symbolPositions.length === 0) return;
 
         const lockKey = `flattenSymbol_${epic}`;
@@ -276,62 +335,16 @@ export const useTradeStore = create<TradeState>()(
         });
         try {
           for (const pos of symbolPositions) {
-            set((state) => {
-              const newSet = new Set(state.closingDealIds);
-              newSet.add(pos.dealId);
-              return { closingDealIds: newSet };
-            });
+            // Leg already closed/removed by another action since our snapshot.
+            if (!get().positions.some(p => p.dealId === pos.dealId)) continue;
 
             try {
-              await tradeApi.flattenPosition(pos.dealId, pos);
-
-              const priceStore = (await import('./usePriceStore')).usePriceStore;
-              const currentPriceObj = priceStore.getState().prices[pos.epic];
-              const exitPrice = currentPriceObj 
-                  ? (pos.direction === 'BUY' ? currentPriceObj.bid : currentPriceObj.ask) 
-                  : pos.currentPrice || pos.entryPrice;
-
-              if (exitPrice) {
-                const execExists = get().executions.some(e => e.dealId === pos.dealId && e.action === 'EXIT');
-                if (!execExists) {
-                  get().addExecution({
-                    id: `${pos.dealId}_EXIT_${Date.now()}`,
-                    dealId: pos.dealId,
-                    epic: pos.epic,
-                    size: pos.size,
-                    price: exitPrice,
-                    direction: pos.direction === 'BUY' ? 'SELL' : 'BUY',
-                    timestamp: Date.now(),
-                    action: 'EXIT'
-                  });
-                }
-              }
-
-              set((state) => {
-                const newSet = new Set(state.closingDealIds);
-                newSet.delete(pos.dealId);
-                return { 
-                    positions: state.positions.filter(p => p.dealId !== pos.dealId),
-                    closingDealIds: newSet 
-                };
-              });
+              const outcome = await closeDealTracked(get, set, pos.dealId, pos);
+              if (outcome === 'skipped') continue;
             } catch (error: any) {
               console.error(`Failed to close position ${pos.dealId}:`, error);
-              set((state) => {
-                const newSet = new Set(state.closingDealIds);
-                newSet.delete(pos.dealId);
-                
-                if (error.message && (error.message.includes('404') || error.message.toLowerCase().includes('not found'))) {
-                     return { 
-                         positions: state.positions.filter(p => p.dealId !== pos.dealId),
-                         closingDealIds: newSet 
-                     };
-                }
-                
-                return { closingDealIds: newSet };
-              });
             }
-            
+
             // Throttle
             await new Promise(resolve => setTimeout(resolve, BATCH_THROTTLE));
           }
@@ -346,7 +359,7 @@ export const useTradeStore = create<TradeState>()(
 
       flattenHalfSymbol: async (epic) => {
         const { positions, pendingOrders } = get();
-        
+
         // Calculate true net size including both open positions and pending market orders
         let netSize = 0;
         positions.filter(p => p.epic === epic).forEach(p => {
@@ -363,7 +376,7 @@ export const useTradeStore = create<TradeState>()(
 
         const netDirection = netSize > 0 ? 'BUY' : 'SELL';
         const absoluteNetSize = Math.abs(netSize);
-        
+
         // Round to 4 decimal places to avoid float issues, but don't arbitrarily floor it to 0
         let halfSize = parseFloat((absoluteNetSize / 2).toFixed(4));
 
@@ -372,112 +385,121 @@ export const useTradeStore = create<TradeState>()(
         const lockKey = `flattenHalf_${epic}`;
         if (get().executingOperations.has(lockKey)) return;
 
+        const symbolPositions = positions.filter(p => p.epic === epic);
+
+        if (halfSize < 0.001) { // Safe absolute minimum
+          // Too small to halve: flatten EVERY leg of the symbol so the result is flat.
+          // (Closing a single leg could leave an opposite hedge leg, i.e. reversed exposure.)
+          if (symbolPositions.length > 0) {
+            toast.info('Net size too small to half. Flattening full position.');
+            await get().flattenSymbol(epic);
+          }
+          return;
+        }
+
+        // Claim every leg of this symbol for the whole half-close so no other close action can
+        // DELETE one of them while we trim (a concurrent full close + trim = reversed position).
+        const claimedIds = symbolPositions.map(p => p.dealId);
+        if (!claimDealsForClose(get, set, claimedIds)) {
+          console.warn(`[TradeStore] flattenHalfSymbol: a close is already in progress on ${epic}; ignoring`);
+          toast.info('A close is already in progress for this symbol.');
+          return;
+        }
+
         set(state => {
           const ops = new Set(state.executingOperations);
           ops.add(lockKey);
           return { executingOperations: ops };
         });
+
+        let fallbackToFullFlatten = false;
         try {
-            // Find a valid dealId to use if we need to fully close
-            const symbolPositions = positions.filter(p => p.epic === epic);
-            const primaryDealId = symbolPositions.length > 0 ? symbolPositions[0].dealId : null;
+            const priceStore = (await import('./usePriceStore')).usePriceStore;
+            const currentPriceObj = priceStore.getState().prices[epic];
 
-            if (halfSize < 0.001) { // Safe absolute minimum
-              if (primaryDealId) {
-                toast.info('Net size too small to half. Closed full position.');
-                await get().flattenPosition(primaryDealId);
-              }
-              return;
+            // Only legs in the net direction reduce exposure; closing an opposite (hedge) leg would
+            // INCREASE it. Smart Worst-Entry First: for BUY the highest entry, for SELL the lowest.
+            const reducibleLegs = symbolPositions
+                .filter(p => p.direction === netDirection)
+                .sort((a, b) => netDirection === 'BUY' ? b.entryPrice - a.entryPrice : a.entryPrice - b.entryPrice);
+
+            let remainingToClose = halfSize;
+            let closedAnyLeg = false;
+
+            // Step 1: fully close worst legs that fit inside the remaining amount. Never close a leg
+            // larger than what is left - that would close more than half (it is trimmed in step 2).
+            for (const pos of reducibleLegs) {
+                if (remainingToClose <= SIZE_EPSILON) break;
+                if (pos.size > remainingToClose + SIZE_EPSILON) break;
+
+                await closeDealTracked(get, set, pos.dealId, pos, true);
+                remainingToClose -= pos.size;
+                closedAnyLeg = true;
             }
 
-            try {
-               const priceStore = (await import('./usePriceStore')).usePriceStore;
-               const currentPriceObj = priceStore.getState().prices[epic];
-               
-               // Smart Worst-Entry First: Sort by worst entry
-               // For BUY, worst is highest entry price. For SELL, worst is lowest entry price.
-               const sortedPositions = [...symbolPositions].sort((a, b) => {
-                   if (netDirection === 'BUY') {
-                       return b.entryPrice - a.entryPrice;
-                   } else {
-                       return a.entryPrice - b.entryPrice;
-                   }
-               });
+            // Step 2: trim the remainder with an opposite market order.
+            if (remainingToClose > SIZE_EPSILON) {
+                if (closedAnyLeg) {
+                    // Small delay so Capital.com reflects the deletes before the counter-order
+                    await new Promise(r => setTimeout(r, 200));
+                }
 
-               let remainingToClose = halfSize;
-               const deletePromises = [];
+                // SAFETY: the local snapshot can be stale (SL/TP fills, closes elsewhere, pending
+                // orders that never filled). Never trim more than the broker confirms is still open
+                // in netDirection, otherwise the "trim" opens a reverse position.
+                const livePositions = await tradeApi.fetchLivePositions();
+                const liveNet = livePositions
+                    .filter(p => p.epic === epic)
+                    .reduce((net, p) => net + (p.direction === 'BUY' ? p.size : -p.size), 0);
+                const liveInNetDirection = netDirection === 'BUY' ? liveNet : -liveNet;
+                const trimSize = parseFloat(Math.min(remainingToClose, liveInNetDirection).toFixed(4));
 
-               // Step 1: Assassinate bad legs completely to bypass Capital.com FIFO netting
-               for (let i = 0; i < sortedPositions.length; i++) {
-                   const pos = sortedPositions[i];
-                   const isBestLeg = i === sortedPositions.length - 1;
-
-                   if (remainingToClose <= 0.0001) break;
-
-                   if (pos.size <= remainingToClose + 0.0001) {
-                       // Fits perfectly (or is smaller). Assassinate.
-                       deletePromises.push(tradeApi.closePosition(pos.dealId, pos));
-                       remainingToClose -= pos.size;
-                   } else {
-                       // This leg is LARGER than remainingToClose.
-                       if (isBestLeg) {
-                           // This is the absolute best leg. Do NOT assassinate it.
-                           // We will trim it safely using a market order in Step 2.
-                           break;
-                       } else {
-                           // This is a bad/medium leg. Assassinate it completely to protect the better legs!
-                           // This intentionally over-closes slightly to prevent Capital.com from eating the best leg.
-                           deletePromises.push(tradeApi.closePosition(pos.dealId, pos));
-                           remainingToClose -= pos.size; 
-                       }
-                   }
-               }
-
-               // Wait for all assassinations to finish so they are completely removed from Capital.com's netting engine
-               if (deletePromises.length > 0) {
-                   await Promise.all(deletePromises);
-                   // Small delay to ensure Capital.com backend reflects the deletes before placing a counter-order
-                   await new Promise(r => setTimeout(r, 200)); 
-               }
-               
-               // Step 2: Trim the best leg if needed
-               // We only place a market order if we still need to close more.
-               // Since all worse legs are deleted, this safely trims the best leg without cross-netting.
-               if (remainingToClose > 0.0001) {
-                   await get().placeOrder({
-                     epic: epic,
-                     size: parseFloat(remainingToClose.toFixed(4)),
-                     direction: netDirection === 'BUY' ? 'SELL' : 'BUY',
-                     type: 'MARKET',
-                     bid: currentPriceObj?.bid,
-                     ofr: currentPriceObj?.ask
-                   });
-               }
-
-            } catch (error: any) {
-               const msg = error.message?.toLowerCase() || '';
-               // If the order was rejected by Capital.com for being under the minimum size
-               if (msg.includes('size') || msg.includes('min') || msg.includes('step') || msg.includes('amount')) {
-                  console.warn(`[TradeStore] Half size ${halfSize} rejected. Closing full positions instead.`);
-                  toast.info('Half size rejected by broker. Closed full position instead.');
-                  if (primaryDealId) await get().flattenSymbol(epic); // Flatten all legs for this symbol
-               } else {
-                  console.error(`Failed to halve position:`, error);
-                  toast.error(`Failed to halve position: ${error.message || 'Unknown error'}`);
-               }
+                if (trimSize > SIZE_EPSILON) {
+                    try {
+                        await get().placeOrder({
+                          epic: epic,
+                          size: trimSize,
+                          direction: netDirection === 'BUY' ? 'SELL' : 'BUY',
+                          type: 'MARKET',
+                          bid: currentPriceObj?.bid,
+                          ofr: currentPriceObj?.ask
+                        });
+                    } catch (trimError: any) {
+                        const msg = trimError.message?.toLowerCase() || '';
+                        // If the order was rejected by Capital.com for being under the minimum size
+                        if (msg.includes('size') || msg.includes('min') || msg.includes('step') || msg.includes('amount')) {
+                            console.warn(`[TradeStore] Half size ${trimSize} rejected. Closing full positions instead.`);
+                            fallbackToFullFlatten = true;
+                        } else {
+                            throw trimError;
+                        }
+                    }
+                } else {
+                    console.warn(`[TradeStore] flattenHalfSymbol: broker shows no remaining ${netDirection} exposure on ${epic} (live net ${liveNet}); skipping trim order`);
+                }
             }
+        } catch (error: any) {
+            console.error(`Failed to halve position:`, error);
+            toast.error(`Failed to halve position: ${error.message || 'Unknown error'}`);
         } finally {
+          releaseDealClaims(set, claimedIds);
           set(state => {
             const ops = new Set(state.executingOperations);
-            ops.delete(`flattenHalf_${epic}`);
+            ops.delete(lockKey);
             return { executingOperations: ops };
           });
+        }
+
+        if (fallbackToFullFlatten) {
+          // Runs after our claims are released so flattenSymbol can close the remaining legs.
+          toast.info('Half size rejected by broker. Closing full position instead.');
+          await get().flattenSymbol(epic); // Flatten all legs for this symbol
         }
       },
 
       closeClosestPosition: async (epic) => {
-        const { positions } = get();
-        const symbolPositions = positions.filter(p => p.epic === epic);
+        const { positions, closingDealIds } = get();
+        const symbolPositions = positions.filter(p => p.epic === epic && !closingDealIds.has(p.dealId));
         if (symbolPositions.length === 0) return;
 
         let netSize = 0;
@@ -485,28 +507,35 @@ export const useTradeStore = create<TradeState>()(
             if (p.direction === 'BUY') netSize += p.size;
             else netSize -= p.size;
         });
-        
-        // If netSize is 0, just use the direction of the first position
-        const netDirection = netSize !== 0 ? (netSize > 0 ? 'BUY' : 'SELL') : symbolPositions[0].direction;
 
+        // Flat (fully hedged) book: closing any single leg would OPEN exposure in the other direction.
+        if (Math.abs(netSize) <= SIZE_EPSILON) {
+          toast.info('Net position is flat; nothing to close.');
+          return;
+        }
+
+        const netDirection = netSize > 0 ? 'BUY' : 'SELL';
+        const absoluteNetSize = Math.abs(netSize);
+
+        // Only legs in the net direction reduce exposure, and never one larger than the net
+        // exposure (closing it would flip the net position).
         // Sort by worst entry. For BUY: highest price is worst. For SELL: lowest price is worst.
-        const sortedPositions = [...symbolPositions].sort((a, b) => {
-            if (netDirection === 'BUY') {
-                return b.entryPrice - a.entryPrice;
-            } else {
-                return a.entryPrice - b.entryPrice;
-            }
-        });
+        const sortedPositions = symbolPositions
+            .filter(p => p.direction === netDirection && p.size <= absoluteNetSize + SIZE_EPSILON)
+            .sort((a, b) => netDirection === 'BUY' ? b.entryPrice - a.entryPrice : a.entryPrice - b.entryPrice);
 
         const worstPos = sortedPositions[0];
 
-        if (worstPos) {
-          await get().flattenPosition(worstPos.dealId);
+        if (!worstPos) {
+          toast.error('Cannot close a single position without reversing the net position.');
+          return;
         }
+
+        await get().flattenPosition(worstPos.dealId);
       },
 
       flattenAll: async () => {
-        const { positions } = get();
+        const positions = get().positions;
         if (positions.length === 0) return;
 
         const lockKey = `flattenAll`;
@@ -519,62 +548,16 @@ export const useTradeStore = create<TradeState>()(
         });
         try {
           for (const pos of positions) {
-            set((state) => {
-              const newSet = new Set(state.closingDealIds);
-              newSet.add(pos.dealId);
-              return { closingDealIds: newSet };
-            });
+            // Leg already closed/removed by another action since our snapshot.
+            if (!get().positions.some(p => p.dealId === pos.dealId)) continue;
 
             try {
-              await tradeApi.flattenPosition(pos.dealId, pos);
-
-              const priceStore = (await import('./usePriceStore')).usePriceStore;
-              const currentPriceObj = priceStore.getState().prices[pos.epic];
-              const exitPrice = currentPriceObj 
-                  ? (pos.direction === 'BUY' ? currentPriceObj.bid : currentPriceObj.ask) 
-                  : pos.currentPrice || pos.entryPrice;
-
-              if (exitPrice) {
-                const execExists = get().executions.some(e => e.dealId === pos.dealId && e.action === 'EXIT');
-                if (!execExists) {
-                  get().addExecution({
-                    id: `${pos.dealId}_EXIT_${Date.now()}`,
-                    dealId: pos.dealId,
-                    epic: pos.epic,
-                    size: pos.size,
-                    price: exitPrice,
-                    direction: pos.direction === 'BUY' ? 'SELL' : 'BUY',
-                    timestamp: Date.now(),
-                    action: 'EXIT'
-                  });
-                }
-              }
-
-              set((state) => {
-                const newSet = new Set(state.closingDealIds);
-                newSet.delete(pos.dealId);
-                return { 
-                    positions: state.positions.filter(p => p.dealId !== pos.dealId),
-                    closingDealIds: newSet 
-                };
-              });
+              const outcome = await closeDealTracked(get, set, pos.dealId, pos);
+              if (outcome === 'skipped') continue;
             } catch (error: any) {
               console.error(`Failed to close position ${pos.dealId}:`, error);
-              set((state) => {
-                const newSet = new Set(state.closingDealIds);
-                newSet.delete(pos.dealId);
-                
-                if (error.message && (error.message.includes('404') || error.message.toLowerCase().includes('not found'))) {
-                     return { 
-                         positions: state.positions.filter(p => p.dealId !== pos.dealId),
-                         closingDealIds: newSet 
-                     };
-                }
-                
-                return { closingDealIds: newSet };
-              });
             }
-            
+
             // Throttle
             await new Promise(resolve => setTimeout(resolve, BATCH_THROTTLE));
           }
