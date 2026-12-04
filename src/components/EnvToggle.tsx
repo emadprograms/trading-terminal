@@ -11,14 +11,14 @@ interface EnvToggleProps {
 
 export const EnvToggle: React.FC<EnvToggleProps> = ({ login, isLoggingIn }) => {
   const { environment } = useSessionStore();
-  const [proxyEnv, setProxyEnv] = useState<'DEMO' | 'LIVE' | null>(null);
+  const [isLiveAllowed, setIsLiveAllowed] = useState(false);
 
+  // LIVE stays disabled unless the local server says it will accept it
+  // (ALLOW_LIVE_TRADING=true). The server enforces this; the button only reflects it.
   useEffect(() => {
-    api.get('ping').json<{ status: string, env: string }>().then(data => {
-      if (data.env === 'LIVE' || data.env === 'DEMO') {
-        setProxyEnv(data.env as 'DEMO' | 'LIVE');
-      }
-    }).catch(err => console.error('[EnvToggle] Failed to check proxy env:', err));
+    api.get('config').json<{ liveTradingAllowed?: boolean }>()
+      .then(data => setIsLiveAllowed(data?.liveTradingAllowed === true))
+      .catch(err => console.error('[EnvToggle] Failed to read the server config:', err));
   }, []);
 
   const handleToggle = async (env: 'DEMO' | 'LIVE') => {
@@ -34,7 +34,7 @@ export const EnvToggle: React.FC<EnvToggleProps> = ({ login, isLoggingIn }) => {
     }
   };
 
-  const isLiveDisabled = isLoggingIn || proxyEnv !== 'LIVE';
+  const isLiveDisabled = isLoggingIn || !isLiveAllowed;
 
   return (
     <div className="env-toggle-container">
@@ -52,12 +52,12 @@ export const EnvToggle: React.FC<EnvToggleProps> = ({ login, isLoggingIn }) => {
         onClick={() => handleToggle('LIVE')}
         disabled={isLiveDisabled}
         data-active={String(environment === 'LIVE')}
-        title={isLiveDisabled && !isLoggingIn ? "LIVE mode disabled on proxy" : ""}
+        title={isLiveDisabled && !isLoggingIn ? "LIVE trading is disabled on the server (set ALLOW_LIVE_TRADING=true)" : ""}
       >
         {isLoggingIn && environment === 'LIVE' ? <Loader2 size={14} className="spin" data-testid="loading-spinner" /> : <Globe size={14} />}
         <span>LIVE</span>
       </button>
-      <style jsx>{`
+      <style>{`
         .env-toggle-container {
           display: inline-flex;
           background: #1a1a1a;

@@ -114,6 +114,10 @@ export const handlers = [
   http.get('*/ping', () => {
     return HttpResponse.json({ status: 'OK' })
   }),
+
+  http.get('*/api/config', () => {
+    return HttpResponse.json({ liveTradingAllowed: false })
+  }),
 ]
 
 export const server = setupServer(...handlers)
