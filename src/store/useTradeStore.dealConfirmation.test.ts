@@ -418,6 +418,66 @@ describe('close fallback counter-order', () => {
   });
 });
 
+describe('retrying a close the broker may still be working on never arms the counter-order', () => {
+  /** The retry's DELETE is definitely refused while the deal is still listed. */
+  function refuseFromNowOn() {
+    http.delete.mockResolvedValue(res(400, { errorCode: 'error.invalid.request' }));
+    http.post.mockResolvedValue(res(200, { dealReference: 'o_retry' }));
+  }
+
+  it('after a received but unconfirmed DELETE', async () => {
+    hold(pos('RT1'));
+    const first = await finish(store().flattenPosition('RT1'));
+    expect(first.error.status).toBe('UNKNOWN');
+
+    refuseFromNowOn();
+    const second = await finish(store().flattenPosition('RT1'));
+
+    expect(http.delete).toHaveBeenCalledTimes(2); // the DELETE itself may be retried
+    expect(http.post).not.toHaveBeenCalled();
+    expect(second.error.message).toMatch(/counter-order/);
+    expect(positionIds()).toEqual(['RT1']);
+  });
+
+  it('after the session was reset while its confirmation was awaited', async () => {
+    hold(pos('RT2'));
+    const first = watch(store().flattenPosition('RT2'));
+    await tick(100);
+    store().resetTradeState();
+    await first.done;
+
+    hold(pos('RT2')); // switched back: the deal is listed again
+    refuseFromNowOn();
+    await finish(store().flattenPosition('RT2'));
+
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it('after a DELETE whose outcome is unknown', async () => {
+    hold(pos('RT3'));
+    http.delete.mockResolvedValue(res(502, {}));
+    const first = await finish(store().flattenPosition('RT3'));
+    expect(first.error.status).toBe('UNKNOWN');
+
+    refuseFromNowOn();
+    await finish(store().flattenPosition('RT3'));
+
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it('a close the broker REJECTED is settled: the fallback stays available', async () => {
+    hold(pos('RT4'));
+    confirms.p_RT4 = rejected();
+    await finish(store().flattenPosition('RT4'));
+
+    refuseFromNowOn();
+    confirms.o_retry = accepted();
+    await finish(store().flattenPosition('RT4'));
+
+    expect(http.post).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('batches', () => {
   it('send every close without waiting for earlier confirmations, then report each verdict', async () => {
     hold(pos('B1'), pos('B2', { size: 2 }));

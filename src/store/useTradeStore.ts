@@ -367,7 +367,10 @@ async function runClose(
     } finally {
       markSent();
     }
-    if (stale()) return sessionChanged;
+    if (stale()) {
+      blockCounterOrder(dealId); // received by the broker, verdict never read
+      return sessionChanged;
+    }
     // Already closed at the broker: nothing to confirm, and history supplies the real EXIT.
     if (result?.alreadyClosed) {
       markRecentlyClosed(dealId);
@@ -379,6 +382,9 @@ async function runClose(
       kind: 'close', dealId, dealReference: result?.dealReference, startedAt,
       onLate: late => applyLateClose(get, set, dealId, position, label, late),
     });
+    // The broker took a close and gave no verdict: it may still execute, so a retry may repeat
+    // the DELETE but must never add an opposite order.
+    if (outcome.state === 'UNKNOWN' || outcome.state === 'SESSION_CHANGED') blockCounterOrder(dealId);
     if (stale() || outcome.state === 'SESSION_CHANGED') return sessionChanged;
 
     if (outcome.state === 'ACCEPTED') {
@@ -390,8 +396,7 @@ async function runClose(
     if (outcome.state === 'REJECTED') return { label, status: 'REJECTED', detail: `rejected by the broker: ${outcome.reason}` };
     if (outcome.state === 'PARTIAL') return { label, status: 'PARTIAL', detail: 'the broker closed only part of it' };
 
-    // Unknown: ask the broker what it holds. A counter-order may have executed: never repeat it.
-    if (result?.usedFallback) blockCounterOrder(dealId);
+    // Unknown: ask the broker what it holds.
     const listed = await isPositionListed(dealId);
     if (stale()) return sessionChanged;
     if (listed === false) {
@@ -408,6 +413,7 @@ async function runClose(
     };
   } catch (error) {
     console.error(`Failed to close position ${dealId}:`, error);
+    if (isUnconfirmed(error)) blockCounterOrder(dealId); // the request may still execute
     if (stale()) return sessionChanged;
     // A ghost position (already closed at the broker) is cleared locally. Not marked recently
     // closed: tradeApi resolves confirmed "already closed" outcomes, so an error is no proof,

@@ -3,6 +3,7 @@ import { OrderDirection, OrderType } from '../types/trade';
 import { sanitizeErrorMessage } from '../lib/api-utils';
 import { CounterOrderError, TradeApiError, isUnknownStatus } from './tradeError';
 import { blockCounterOrder, isCounterOrderBlocked } from './counterOrderGuard';
+import { useSessionStore } from '../store/useSessionStore';
 
 export interface MarketOrderParams {
   epic: string;
@@ -290,8 +291,15 @@ export const tradeApi = {
   },
 };
 
+/** The environment and account requests are routed to right now. */
+function routedTo(): string {
+  const { environment, selectedAccountId } = useSessionStore.getState();
+  return `${environment}:${selectedAccountId}`;
+}
+
 async function closePositionOnce(dealId: string, position?: any): Promise<ClosePositionResult> {
   console.log(`[TradeAPI] closePosition DELETE order/v1/positions/${dealId}`);
+  const startedOn = routedTo();
 
   // Try the proper DELETE endpoint first
   try {
@@ -329,6 +337,15 @@ async function closePositionOnce(dealId: string, position?: any): Promise<CloseP
       );
     }
 
+    if (routedTo() !== startedOn) {
+      // What was just read, and any order sent now, would belong to another account.
+      throw new CounterOrderError(
+        `Close failed (${reason}) and the account or environment changed meanwhile. No counter-order was placed - check your positions.`,
+        deleteError instanceof TradeApiError ? deleteError.status : undefined,
+        { outcomeUnknown: !isDefiniteRejection(deleteError) }
+      );
+    }
+
     if (!live) {
       // Already closed (SL/TP hit, closed elsewhere, or the DELETE actually executed
       // before the error surfaced). Sending a counter-order now would OPEN a reverse position.
@@ -360,7 +377,7 @@ async function closePositionOnce(dealId: string, position?: any): Promise<CloseP
 async function sendCounterOrder(dealId: string, live: LivePosition, reason: string, deleteStatus: number | undefined): Promise<ClosePositionResult> {
   if (isCounterOrderBlocked(dealId)) {
     throw new CounterOrderError(
-      `Close failed (${reason}). The outcome of an earlier counter-order for this deal is still unknown, so no other one was sent - check your positions.`,
+      `Close failed (${reason}). An earlier close or counter-order for this deal is still unconfirmed, so no counter-order was sent - check your positions.`,
       deleteStatus
     );
   }

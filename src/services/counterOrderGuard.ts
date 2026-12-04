@@ -1,7 +1,8 @@
 /**
- * SAFETY: a close fallback counter-order whose outcome is unknown may have executed. Until the
- * broker has had ample time to settle it, no further counter-order is sent for that deal - a
- * second one could open a reverse position. (The DELETE itself may still be retried.)
+ * SAFETY: a close or fallback counter-order whose outcome is unknown may have executed, or still
+ * execute. Until the broker has had ample time to settle it, no counter-order is sent for that
+ * deal - on top of the earlier request it could open a reverse position. (The DELETE itself may
+ * still be retried.)
  *
  * Deliberately not cleared on account/environment switches: dealIds are unique, and switching
  * back must not re-arm the fallback.
