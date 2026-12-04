@@ -50,15 +50,28 @@ describe('TradeControls', () => {
     }));
   });
 
-  it('disables buttons when isExecuting is true', () => {
+  const renderWithOperations = (ticker: string, ...operations: string[]) => {
     (useTradeStore as any).mockImplementation((selector: any) => selector({
-      executingOperations: new Set(['AAPL']),
+      executingOperations: new Set(operations),
       placeOrder: mockPlaceOrder,
     }));
+    render(<TradeControls ticker={ticker} />);
+    return [screen.getByRole('button', { name: /BUY/i }), screen.getByRole('button', { name: /SELL/i })];
+  };
 
-    render(<TradeControls ticker="AAPL" />);
-    const buyButton = screen.getByRole('button', { name: /BUY/i });
-    expect(buyButton).toBeDisabled();
+  it.each(['placeOrder_AAPL', 'flattenSymbol_AAPL', 'flattenHalf_AAPL'])('disables buttons while %s runs', (operation) => {
+    renderWithOperations('AAPL', operation).forEach(button => expect(button).toBeDisabled());
+  });
+
+  it.each([
+    ['US500', 'placeOrder_US5000'],
+    ['US500', 'flattenSymbol_US5000'],
+    ['US500', 'flattenHalf_US5000'],
+    ['US500', 'placeOrder_XUS500'],
+    ['US500', 'flattenPos_US500-deal'],
+    ['ALL', 'flattenALL'],
+  ])('keeps %s tradable while the unrelated %s runs', (ticker, operation) => {
+    renderWithOperations(ticker, operation).forEach(button => expect(button).toBeEnabled());
   });
 
   it('allows changing size and SL distance', () => {
