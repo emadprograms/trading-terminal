@@ -1,47 +1,88 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ALERT_TRIGGERED_EVENT, type AlertTriggeredDetail } from '../store/useAlertStore';
+
+const TOAST_MS = 5000;
+const fmt = (n: number) => String(Number(n.toPrecision(8)));
+
+export function formatAlertMessage({ alert, currentPrice, direction }: AlertTriggeredDetail): string {
+  const verb = direction === 'down' ? 'crossed below' : 'crossed above';
+  return `${alert.epic} ${verb} ${fmt(alert.targetPrice)} (bid ${fmt(currentPrice)})`;
+}
+
+interface ToastItem {
+  id: number;
+  message: string;
+}
+
+let nextToastId = 0;
 
 export const AlertToast: React.FC = () => {
-  const [messages, setMessages] = useState<string[]>([]);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  // One AudioContext for the lifetime of the toast host (browsers cap the number of contexts).
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
   useEffect(() => {
-    const handleAlertTriggered = (e: any) => {
-      const msg = `Alert triggered at ${e.detail.currentPrice}`;
-      setMessages(prev => [...prev, msg]);
-      
-      // Play audio notification
+    const timers = timersRef.current;
+
+    const beep = () => {
       try {
-        // Create an audio context and a simple beep since we don't have an audio file
-        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-        const oscillator = audioCtx.createOscillator();
-        const gainNode = audioCtx.createGain();
+        const Ctor: typeof AudioContext | undefined = window.AudioContext || (window as any).webkitAudioContext;
+        if (!Ctor) return;
+        if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+          audioCtxRef.current = new Ctor();
+        }
+        const ctx = audioCtxRef.current;
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        const oscillator = ctx.createOscillator();
+        const gainNode = ctx.createGain();
         oscillator.connect(gainNode);
-        gainNode.connect(audioCtx.destination);
+        gainNode.connect(ctx.destination);
         oscillator.type = 'sine';
         oscillator.frequency.value = 880; // A5
-        gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+        gainNode.gain.setValueAtTime(0.1, ctx.currentTime);
+        oscillator.onended = () => {
+          oscillator.disconnect();
+          gainNode.disconnect();
+        };
         oscillator.start();
-        oscillator.stop(audioCtx.currentTime + 0.2); // beep for 0.2s
+        oscillator.stop(ctx.currentTime + 0.2); // beep for 0.2s
       } catch (err) {
         console.error('Audio playback failed', err);
       }
-
-      // Remove after 5 seconds
-      setTimeout(() => {
-        setMessages(prev => prev.filter(m => m !== msg));
-      }, 5000);
     };
 
-    window.addEventListener('alert-triggered', handleAlertTriggered);
-    return () => window.removeEventListener('alert-triggered', handleAlertTriggered);
+    const handleAlertTriggered = (e: Event) => {
+      const detail = (e as CustomEvent<AlertTriggeredDetail>).detail;
+      if (!detail?.alert) return;
+      const id = ++nextToastId;
+      setToasts((prev) => [...prev, { id, message: formatAlertMessage(detail) }]);
+      beep();
+      const timer = setTimeout(() => {
+        timers.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, TOAST_MS);
+      timers.set(id, timer);
+    };
+
+    window.addEventListener(ALERT_TRIGGERED_EVENT, handleAlertTriggered);
+    return () => {
+      window.removeEventListener(ALERT_TRIGGERED_EVENT, handleAlertTriggered);
+      timers.forEach((timer) => clearTimeout(timer));
+      timers.clear();
+      const ctx = audioCtxRef.current;
+      audioCtxRef.current = null;
+      if (ctx && ctx.state !== 'closed') ctx.close().catch(() => {});
+    };
   }, []);
 
-  if (messages.length === 0) return null;
+  if (toasts.length === 0) return null;
 
   return (
     <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
-      {messages.map((msg, i) => (
-        <div key={i} className="alert-toast bg-green-600 text-white px-4 py-2 rounded shadow-lg">
-          {msg}
+      {toasts.map((t) => (
+        <div key={t.id} role="status" className="alert-toast bg-green-600 text-white px-4 py-2 rounded shadow-lg">
+          {t.message}
         </div>
       ))}
     </div>
