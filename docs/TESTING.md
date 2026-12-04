@@ -126,7 +126,7 @@ Settings from `playwright.config.ts` that affect how a run behaves:
 |---------|-------|
 | `testDir` / projects | `./tests`. Each project lists its spec files in `tests/helpers/e2e-gating.ts`; a file that is not listed does not run |
 | Web server | Starts `npm run dev` on port `3001`; reuses an already running server unless `CI` is set. A server that Playwright starts gets `ALLOW_LIVE_TRADING=false` and, without the DEMO opt-in, empty broker credential variables. A reused server keeps its own environment |
-| `baseURL` | `PLAYWRIGHT_BASE_URL`, or `http://localhost:3001`. Some specs hardcode `http://localhost:3001` |
+| `baseURL` | `PLAYWRIGHT_BASE_URL`, or `http://localhost:3001`. `browser-logs.spec.ts` (demo-broker) hardcodes `http://localhost:3001` |
 | `retries` | `2` for `mocked`; `0` for `demo-broker` and `live-account`, so a retry does not repeat orders |
 | `workers` / `fullyParallel` | `1` / `false` |
 | `forbidOnly` | On when `CI` is set |
@@ -148,7 +148,7 @@ The specs in this project import `test` from `tests/e2e/mocked-test.ts`, which i
 - The broker WebSocket opens against nothing, so no frame leaves the browser.
 - Calls through the `request` fixture or `page.request` throw, because they would bypass `page.route`.
 
-Some specs in this project, such as `alerts`, `chart-alerts`, `order-history-real` and `order-history-sidebar`, do not mock the session request, so the app's automatic login is blocked in them.
+Write route globs under `/api/` (a broad glob such as `**/watchlist*` also matches the dev server's source modules and stops the app from loading) and navigate to relative URLs. `tests/unit/e2e-mock-globs.test.ts` fails if a mocked spec breaks either rule.
 
 #### Broker projects
 

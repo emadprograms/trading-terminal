@@ -104,6 +104,8 @@ An HTTP 200 on a `DELETE` or `PUT` only means the broker received the request. `
 | Stream keep-alive | 5 min | `src/lib/ws-manager.ts` |
 | Full activity-history re-read (otherwise only the latest day) | 5 min (1 min after a partial read) | `src/store/tradeSync.ts` |
 
+The activity history can report one fill twice under different statuses (for example `ACCEPTED`, then `OPENED`). `src/store/tradeSync.ts` merges reports that share the deal, side, size and level, differ in status and are at most 5 seconds apart into one execution. Reports with the same status stay separate, so partial closes are kept. The 5-second window is a heuristic that has not been checked against a captured broker payload.
+
 ## Key abstractions
 
 | Abstraction | Location | Role |
