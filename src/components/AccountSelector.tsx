@@ -62,7 +62,7 @@ export const AccountSelector: React.FC = () => {
         <ChevronDown size={12} className="chevron-icon" />
       </div>
 
-      <style jsx>{`
+      <style>{`
         .account-selector-container {
           display: inline-flex;
           align-items: center;

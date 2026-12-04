@@ -1,4 +1,4 @@
-import type { FormattedBar, Timeframe } from '../types';
+import { TF_MINUTES, type FormattedBar, type Timeframe } from '../types';
 import { getSessionType, getTzForTicker } from './timezones';
 
 /**
@@ -9,15 +9,6 @@ import { getSessionType, getTzForTicker } from './timezones';
  * non-ISO form as LOCAL time in V8 and as Invalid Date in older JSC, so every
  * consumer must go through `parseBarTimeMs`.
  */
-
-export const TIMEFRAME_MINUTES: Record<Timeframe, number> = {
-  '1min': 1,
-  '5min': 5,
-  '15min': 15,
-  '30min': 30,
-  '1H': 60,
-  '1D': 1440,
-};
 
 const HAS_ZONE = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -44,14 +35,45 @@ export function compareBarTimes(a: string, b: string): number {
   return 0;
 }
 
-/** Start (unix seconds) of the timeframe bucket containing `timestampMs`. 1D buckets are UTC days. */
-export function getBucketTime(timestampMs: number, tf: Timeframe): number {
-  if (tf === '1D') {
-    const date = new Date(timestampMs);
-    return Math.floor(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()) / 1000);
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getDateFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = dateFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' });
+    dateFormatters.set(timeZone, formatter);
   }
-  const durationMs = (TIMEFRAME_MINUTES[tf] || 1) * 60000;
-  return Math.floor(Math.floor(timestampMs / durationMs) * durationMs / 1000);
+  return formatter;
+}
+
+/** 00:00Z (in seconds) of the calendar date of `timestampMs` in `timeZone`. */
+function startOfCalendarDateUtcSeconds(timestampMs: number, timeZone: string): number {
+  if (timeZone === 'UTC') {
+    const d = new Date(timestampMs);
+    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 1000;
+  }
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  for (const part of getDateFormatter(timeZone).formatToParts(new Date(timestampMs))) {
+    if (part.type === 'year') year = Number(part.value);
+    else if (part.type === 'month') month = Number(part.value);
+    else if (part.type === 'day') day = Number(part.value);
+  }
+  return Date.UTC(year, month - 1, day) / 1000;
+}
+
+/**
+ * Bar time (integer unix seconds) of the candle containing `timestampMs`.
+ * Shared by live ticks and execution markers.
+ * - intraday: UTC-aligned buckets (same as New York-aligned: the ET offset is whole hours);
+ * - 1D: 00:00Z of the trading date, which is the New York date for ET tickers (their
+ *   post-market runs past 00:00Z) and the UTC date for 24h/UTC tickers.
+ */
+export function getBucketTime(timestampMs: number, tf: Timeframe, ticker: string): number {
+  if (tf === '1D') return startOfCalendarDateUtcSeconds(timestampMs, getTzForTicker(ticker));
+  const durationMs = (TF_MINUTES[tf] || 1) * 60000;
+  return (Math.floor(timestampMs / durationMs) * durationMs) / 1000;
 }
 
 /**
@@ -65,7 +87,7 @@ export function getBucketTime(timestampMs: number, tf: Timeframe): number {
  */
 export function isRthTick(timestampMs: number, ticker: string, timeframe: Timeframe): boolean {
   if (getTzForTicker(ticker) !== 'America/New_York') return true;
-  const probe = getBucketTime(timestampMs, timeframe === '1D' ? '30min' : timeframe);
+  const probe = getBucketTime(timestampMs, timeframe === '1D' ? '30min' : timeframe, ticker);
   return getSessionType(probe, ticker) === 'RTH';
 }
 

@@ -1,16 +1,15 @@
 import type { Time } from 'lightweight-charts';
-import { TF_MINUTES, type Timeframe } from '../types';
+import type { Timeframe } from '../types';
 import type { Execution } from '../types/trade';
 import type { ChartMarker } from './TradePlugin';
-import { getSessionType, getTzForTicker } from './timezones';
+import { getBucketTime } from './live-bars';
+import { getSessionType } from './timezones';
 
 /**
  * Mapping of trade executions (fills) onto chart bars.
  *
- * Chart bar times are UTC epoch seconds produced by:
- * - intraday: floor(timestamp / timeframe) (resampling.ts and the live-tick getBucketTime in
- *   useChartLifecycle.ts). UTC-aligned buckets equal New York-aligned buckets because the ET
- *   offset is a whole number of hours.
+ * Chart bar times are UTC epoch seconds; fills and live ticks share getBucketTime (live-bars.ts):
+ * - intraday: floor(timestamp / timeframe), as in resampling.ts.
  * - 1D: 00:00Z of the trading date. For ET tickers the RTH session (13:30-21:00Z) never crosses
  *   UTC midnight, so the resampled daily bar's UTC date IS the New York trading date.
  *
@@ -23,42 +22,9 @@ import { getSessionType, getTzForTicker } from './timezones';
  *   24h/UTC tickers), regardless of session, because the daily bar represents the trading day.
  */
 
-const dateFormatters = new Map<string, Intl.DateTimeFormat>();
-
-function getDateFormatter(timeZone: string): Intl.DateTimeFormat {
-  let formatter = dateFormatters.get(timeZone);
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: 'numeric', day: 'numeric' });
-    dateFormatters.set(timeZone, formatter);
-  }
-  return formatter;
-}
-
-/** 00:00Z (in seconds) of the calendar date of `timestampMs` in `timeZone`. */
-function startOfCalendarDateUtcSeconds(timestampMs: number, timeZone: string): number {
-  if (timeZone === 'UTC') {
-    const d = new Date(timestampMs);
-    return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) / 1000;
-  }
-  let year = 0;
-  let month = 0;
-  let day = 0;
-  for (const part of getDateFormatter(timeZone).formatToParts(new Date(timestampMs))) {
-    if (part.type === 'year') year = Number(part.value);
-    else if (part.type === 'month') month = Number(part.value);
-    else if (part.type === 'day') day = Number(part.value);
-  }
-  return Date.UTC(year, month - 1, day) / 1000;
-}
-
 /** Bar time (integer UTC seconds) of the candle that contains a fill at `timestampMs`. */
-export function getExecutionBucketTime(timestampMs: number, timeframe: Timeframe, ticker: string): number {
-  if (timeframe === '1D') {
-    return startOfCalendarDateUtcSeconds(timestampMs, getTzForTicker(ticker));
-  }
-  const bucketMs = (TF_MINUTES[timeframe] || 1) * 60_000;
-  return (Math.floor(timestampMs / bucketMs) * bucketMs) / 1000;
-}
+export const getExecutionBucketTime = (timestampMs: number, timeframe: Timeframe, ticker: string): number =>
+  getBucketTime(timestampMs, timeframe, ticker);
 
 /** Whether the chart displays the session the fill happened in. */
 export function isExecutionInDisplayedSession(

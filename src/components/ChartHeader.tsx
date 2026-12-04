@@ -5,6 +5,7 @@ import { usePriceStore } from '../store/usePriceStore';
 import { useTradeStore } from '../store/useTradeStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
 import { useSettingsStore } from '../store/useSettingsStore';
+import { usePricePrecision } from '../hooks/usePricePrecision';
 
 interface ChartHeaderProps {
   ticker: string;
@@ -40,6 +41,7 @@ export function ChartHeader({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [tickerSearch, setTickerSearch] = useState('');
   const price = usePriceStore((state) => state.prices[ticker]);
+  const precision = usePricePrecision(ticker, price?.bid, price?.ask);
   const positions = useTradeStore((state) => state.positions);
   const historyLookbackDays = useTradeStore((state) => state.historyLookbackDays);
   const setHistoryLookbackDays = useTradeStore((state) => state.setHistoryLookbackDays);
@@ -150,11 +152,11 @@ export function ChartHeader({
             <div className="price-grid">
               <div className="price-item">
                 <span className="price-label">BID</span>
-                <span className="price-value bid">{price.bid.toFixed(2)}</span>
+                <span className="price-value bid">{price.bid.toFixed(precision)}</span>
               </div>
               <div className="price-item">
                 <span className="price-label">ASK</span>
-                <span className="price-value ask">{price.ask.toFixed(2)}</span>
+                <span className="price-value ask">{price.ask.toFixed(precision)}</span>
               </div>
             </div>
           )}

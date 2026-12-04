@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ALERT_TRIGGERED_EVENT, type AlertTriggeredDetail } from '../store/useAlertStore';
+import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore';
+import { formatLevel } from '../lib/pricePrecision';
 
 const TOAST_MS = 5000;
-const fmt = (n: number) => String(Number(n.toPrecision(8)));
 
 export function formatAlertMessage({ alert, currentPrice, direction }: AlertTriggeredDetail): string {
   const verb = direction === 'down' ? 'crossed below' : 'crossed above';
-  return `${alert.epic} ${verb} ${fmt(alert.targetPrice)} (bid ${fmt(currentPrice)})`;
+  const precision = selectPrecision(useInstrumentStore.getState(), alert.epic, currentPrice);
+  return `${alert.epic} ${verb} ${formatLevel(alert.targetPrice, precision)} (bid ${currentPrice.toFixed(precision)})`;
 }
 
 interface ToastItem {

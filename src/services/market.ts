@@ -1,6 +1,7 @@
 import { api } from './client';
 import { Timeframe, CapitalCandle, MarketSearchResult } from '../types';
 import { mapTimeframeToResolution } from '../lib/api-utils';
+import { MAX_PRECISION } from '../lib/pricePrecision';
 
 export interface FetchOptions {
   max?: number;
@@ -70,6 +71,32 @@ export const marketApi = {
     }
 
     return data as CapitalCandle[];
+  },
+
+  /**
+   * Price decimals per epic, from the broker's market details
+   * (`snapshot.decimalPlacesFactor`). Epics without a usable value are omitted.
+   *
+   * @param epics - Up to 50 asset identifiers
+   */
+  async fetchPrecisions(epics: string[]): Promise<Record<string, number>> {
+    const response = await api.get('market/v1/markets', {
+      searchParams: { epics: epics.join(',') },
+      throwHttpErrors: false,
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to fetch market details: ${response.status}`);
+    }
+    const data = await response.json() as any;
+    const precisions: Record<string, number> = {};
+    for (const details of Array.isArray(data?.marketDetails) ? data.marketDetails : []) {
+      const epic = details?.instrument?.epic;
+      const decimals = details?.snapshot?.decimalPlacesFactor;
+      if (typeof epic === 'string' && Number.isInteger(decimals) && decimals >= 0 && decimals <= MAX_PRECISION) {
+        precisions[epic] = decimals;
+      }
+    }
+    return precisions;
   },
 
   /**

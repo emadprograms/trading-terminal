@@ -3,13 +3,13 @@ import { X } from 'lucide-react';
 import { useAlertStore, Alert } from '../store/useAlertStore';
 import { useWorkspaceStore, selectEffectiveTicker } from '../store/useWorkspaceStore';
 import { usePriceStore } from '../store/usePriceStore';
+import { usePrecisionLookup } from '../hooks/usePricePrecision';
+import { formatLevel } from '../lib/pricePrecision';
 
-const fmt = (n: number) => String(Number(n.toPrecision(8)));
-
-function describeAlert(a: Alert): string {
+function describeAlert(a: Alert, precision: number): string {
   if (a.triggered) {
     const arrow = a.direction === 'down' ? '↓' : '↑';
-    const at = a.triggerPrice !== undefined ? ` at ${fmt(a.triggerPrice)}` : '';
+    const at = a.triggerPrice !== undefined ? ` at ${a.triggerPrice.toFixed(precision)}` : '';
     const when = a.triggeredAt ? ` · ${new Date(a.triggeredAt).toLocaleTimeString()}` : '';
     return `Triggered ${arrow}${at}${when}`;
   }
@@ -55,6 +55,7 @@ export const AlertsPanel: React.FC = () => {
 
   const targetEpic = draftEpic || selectedChartEpic;
   const liveBid = usePriceStore((s) => (targetEpic ? s.prices[targetEpic]?.bid : undefined));
+  const precisionFor = usePrecisionLookup([targetEpic, ...alerts.map((a) => a.epic)]);
   const level = parseFloat(price);
   const canCreate = !!targetEpic && Number.isFinite(level);
 
@@ -76,7 +77,10 @@ export const AlertsPanel: React.FC = () => {
   const active = alerts.filter((a) => !a.triggered);
   const triggered = alerts.filter((a) => a.triggered);
 
-  const renderRow = (a: Alert) => (
+  const renderRow = (a: Alert) => {
+    const precision = precisionFor(a.epic, a.triggerPrice ?? a.lastPrice ?? undefined);
+    const level = formatLevel(a.targetPrice, precision);
+    return (
     <div
       key={a.id}
       data-testid="alert-row"
@@ -84,21 +88,22 @@ export const AlertsPanel: React.FC = () => {
       style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, opacity: a.triggered ? 0.6 : 1 }}
     >
       <span>
-        <strong>{a.epic}</strong> {fmt(a.targetPrice)}{' '}
-        <span className={a.triggered ? 'text-green-500' : 'text-gray-400'}>{describeAlert(a)}</span>
+        <strong>{a.epic}</strong> {level}{' '}
+        <span className={a.triggered ? 'text-green-500' : 'text-gray-400'}>{describeAlert(a, precision)}</span>
       </span>
       <button
         type="button"
         className="btn-icon"
         data-testid="alert-delete"
-        aria-label={`Delete alert ${a.epic} ${fmt(a.targetPrice)}`}
+        aria-label={`Delete alert ${a.epic} ${level}`}
         title="Delete alert"
         onClick={() => removeAlert(a.id)}
       >
         <X size={14} />
       </button>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="alerts-panel p-4 border-t border-gray-700">
@@ -109,7 +114,7 @@ export const AlertsPanel: React.FC = () => {
         <span data-testid="alert-target-epic" className="text-gray-200">
           {targetEpic || 'select a chart'}
         </span>
-        {liveBid !== undefined && <span> · bid {fmt(liveBid)}</span>}
+        {liveBid !== undefined && <span> · bid {liveBid.toFixed(precisionFor(targetEpic, liveBid))}</span>}
       </div>
 
       {!isOpen ? (

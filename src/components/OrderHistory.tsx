@@ -22,7 +22,6 @@ export const OrderHistory: React.FC = () => {
     wsStore.setTicker(targetId, trade.epic);
     
     useTradeStore.setState({ 
-      currentMarket: { epic: trade.epic },
       pendingNavigation: { openTime: trade.openTime, closeTime: trade.closeTime, epic: trade.epic }
     });
 

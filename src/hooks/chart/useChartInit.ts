@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { createChart, IChartApi, ISeriesApi, Time, TickMarkType } from 'lightweight-charts';
 import { getTzForTicker } from '../../lib/timezones';
+import { priceFormatFor } from '../../lib/pricePrecision';
+import { usePricePrecision } from '../usePricePrecision';
 import type { Timeframe } from '../../types';
 
 interface UseChartInitParams {
@@ -141,6 +143,15 @@ export function useChartInit({
       volumeSeriesRef.current = null;
     };
   }, [chartContainerRef]); // REMOVED ticker and timeframe so canvas is reused!
+
+  // The canvas is reused across symbols, so the price format follows the instrument here.
+  // Must stay below the effect that creates the series.
+  const precision = usePricePrecision(ticker);
+  useEffect(() => {
+    const series = priceSeriesRef.current;
+    if (typeof series?.applyOptions !== 'function') return;
+    series.applyOptions({ priceFormat: priceFormatFor(precision) });
+  }, [precision, ticker]);
 
   return { chartRef, priceSeriesRef, volumeSeriesRef, lastBarSpacingRef };
 }

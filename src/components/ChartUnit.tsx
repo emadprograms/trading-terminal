@@ -8,7 +8,7 @@ import { ChartCanvas } from './ChartCanvas';
 import { TradeControls } from './TradeControls';
 import { DrawingStatus } from './DrawingStatus';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
-import type { ChartUnitProps } from '../types';
+import type { ChartUnitProps, TickerDrawings } from '../types';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 import { parseInput } from '../lib/parsing';
 import { useTradeStore } from '../store/useTradeStore';
@@ -17,7 +17,10 @@ import { StitchingErrorBanner } from './StitchingErrorBanner';
 import { useChartAlerts } from '../hooks/chart/useChartAlerts';
 import { useAlertStore } from '../store/useAlertStore';
 
-export default function ChartUnit({ 
+/** Shared fallback: a fresh object per render would look like changed drawings. */
+const NO_DRAWINGS: TickerDrawings = { rays: [], rects: [] };
+
+export default function ChartUnit({
   id, 
   initialTicker, 
   initialTf,
@@ -88,8 +91,10 @@ export default function ChartUnit({
     onNavigateWatchlist: handleNavigateWatchlist
   });
 
+  const handleFocus = React.useCallback(() => setSelectedId(id.toString()), [id, setSelectedId]);
+
   // 4. Chart lifecycle
-  const chart = useChartLifecycle({ 
+  const chart = useChartLifecycle({
     chartContainerRef,
     ticker: data.ticker,
     timeframe: data.timeframe,
@@ -107,11 +112,11 @@ export default function ChartUnit({
     setRectAnchor: keyboard.setRectAnchor,
     ghostPoint: keyboard.ghostPoint,
     setGhostPoint: keyboard.setGhostPoint,
-    drawings: allDrawings[data.ticker] || { rays: [], rects: [] },
+    drawings: allDrawings[data.ticker] || NO_DRAWINGS,
     onUpdateDrawings,
     chartRef,
     priceSeriesRef,
-    onFocus: () => setSelectedId(id.toString()),
+    onFocus: handleFocus,
   });
 
   // 5. Trade management

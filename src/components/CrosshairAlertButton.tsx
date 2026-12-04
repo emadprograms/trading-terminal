@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { useAlertStore } from '../store/useAlertStore';
+import { useInstrumentStore, selectKnownPrecision } from '../store/useInstrumentStore';
 import type { ISeriesApi } from 'lightweight-charts';
 
 interface CrosshairAlertButtonProps {
@@ -10,8 +11,12 @@ interface CrosshairAlertButtonProps {
   ticker: string;
 }
 
-/** Crosshair prices are raw floats; keep 6 significant digits (1.08123, 5012.25, 151.234). */
-export const roundAlertPrice = (price: number): number => Number(price.toPrecision(6));
+/**
+ * Crosshair prices are raw floats: round to the instrument's precision, or keep
+ * 6 significant digits (1.08123, 5012.25, 151.234) while that is unknown.
+ */
+export const roundAlertPrice = (price: number, precision?: number): number =>
+  Number(precision === undefined ? price.toPrecision(6) : price.toFixed(precision));
 
 export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, priceSeriesRef, ticker }) => {
   const openPanelWithPrice = useAlertStore(state => state.openPanelWithPrice);
@@ -41,7 +46,7 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
         hide();
         return;
       }
-      priceRef.current = roundAlertPrice(raw as number);
+      priceRef.current = raw as number;
       btn.style.display = 'flex';
       btn.style.top = `${y}px`;
     };
@@ -61,7 +66,8 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
     e.stopPropagation();
     const price = priceRef.current;
     if (price !== null && ticker) {
-      openPanelWithPrice(price, ticker);
+      const precision = selectKnownPrecision(useInstrumentStore.getState(), ticker);
+      openPanelWithPrice(roundAlertPrice(price, precision), ticker);
     }
   };
 
