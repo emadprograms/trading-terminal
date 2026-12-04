@@ -16,3 +16,15 @@ export class TradeApiError extends Error {
     this.status = status;
   }
 }
+
+/**
+ * A request answered 401 that was deliberately NOT re-sent after re-login, because the account it
+ * was meant for could not be confirmed active. The server refused the original attempt, so this is
+ * a definite failure (status 401), never an unknown outcome.
+ */
+export class AccountNotConfirmedError extends TradeApiError {
+  constructor(message: string) {
+    super(message, 401);
+    this.name = 'AccountNotConfirmedError';
+  }
+}

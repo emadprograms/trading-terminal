@@ -1,7 +1,7 @@
 import { toast } from 'sonner';
 import { useSessionStore } from '../store/useSessionStore';
 import { useTradeStore } from '../store/useTradeStore';
-import { switchSessionAccount } from '../services/client';
+import { AccountSwitchError, fetchSessionAccount, reauthenticate, switchSessionAccount } from '../services/client';
 import { wsManager } from './ws-manager';
 
 /**
@@ -89,32 +89,53 @@ export function installSessionLifecycle(): () => void {
  * routed there. Only after the server confirms is the selection published,
  * which resets the old account's trade state (see installSessionLifecycle);
  * then positions/executions are re-synced and the stream is restarted.
- * On failure the selection is left unchanged and a toast is shown.
+ *
+ * A refused switch leaves the selection unchanged. A switch whose answer was
+ * lost may have happened: the broker is asked which account is active, and if it
+ * cannot say, a new session is established on a confirmed account. Either way
+ * the selection shown is the account orders really go to.
  */
 export async function switchAccount(accountId: string): Promise<boolean> {
   const before = useSessionStore.getState();
   if (!before.isAuthenticated) return false;
   if (accountId === before.selectedAccountId) return true;
 
+  const sessionUnchanged = () => {
+    const now = useSessionStore.getState();
+    return now.isAuthenticated && now.environment === before.environment && now.cst === before.cst;
+  };
+
   try {
     await switchSessionAccount(accountId);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
     console.error('[SessionLifecycle] Account switch failed:', error);
-    toast.error(`Could not switch account: ${message}`);
-    return false;
+    const message = error instanceof Error ? error.message : String(error);
+    const refused = error instanceof AccountSwitchError && error.definite;
+    const active = refused ? before.selectedAccountId : await fetchSessionAccount();
+    if (!refused && !sessionUnchanged()) return false;
+    if (active !== accountId) {
+      toast.error(`Could not switch account: ${message}`);
+      if (active === null) {
+        // Unknown: log in again, which restores (or truthfully replaces) the selected account.
+        await reauthenticate();
+      } else if (active !== before.selectedAccountId) {
+        publishAccount(active);
+      }
+      return false;
+    }
   }
 
-  const after = useSessionStore.getState();
-  if (!after.isAuthenticated || after.environment !== before.environment || after.cst !== before.cst) {
-    // The session changed while the switch was in flight; its result no longer applies.
-    return false;
-  }
+  // The session changed while the switch was in flight; its result no longer applies.
+  if (!sessionUnchanged()) return false;
 
-  after.setSelectedAccountId(accountId);
+  publishAccount(accountId);
+  return true;
+}
+
+function publishAccount(accountId: string): void {
+  useSessionStore.getState().setSelectedAccountId(accountId);
   wsManager.restart();
   const trade = useTradeStore.getState();
   void trade.syncPositions();
   void trade.syncExecutions();
-  return true;
 }

@@ -82,6 +82,8 @@ async function fetchTradeApi(method: 'get'|'post'|'put'|'delete', path: string, 
     }
     response = await api[method](path, options);
   } catch (error: any) {
+    // Raised on purpose by the client (e.g. a refused replay): already classified.
+    if (error instanceof TradeApiError) throw error;
     // Network errors or blocked requests: no HTTP status, outcome unknown
     throw new TradeApiError(sanitizeErrorMessage(error));
   }
@@ -288,6 +290,11 @@ async function closePositionOnce(dealId: string, position?: any): Promise<CloseP
     return { dealReference: data.dealReference || dealId, usedFallback: false };
   } catch (deleteError: any) {
     const reason = deleteError?.message || 'Unknown error';
+
+    // 401: not authenticated (or deliberately not re-sent after a re-login). The close did not
+    // execute, and anything read now could belong to another account: no re-verification
+    // (it could report "already closed"), and certainly no counter-order.
+    if (deleteError instanceof TradeApiError && deleteError.status === 401) throw deleteError;
 
     if (isNotFound(deleteError)) {
       // The broker says this deal does not exist: it is already closed (SL/TP hit, closed

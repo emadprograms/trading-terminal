@@ -10,14 +10,15 @@ import { useSessionStore } from '../store/useSessionStore'
 
 const login = () =>
   http.post('*/api/session', () =>
-    new HttpResponse('{}', { status: 200, headers: { CST: 'new-cst', 'X-SECURITY-TOKEN': 'new-tok' } }),
+    new HttpResponse('{"currentAccountId":"ACC-1"}', { status: 200, headers: { CST: 'new-cst', 'X-SECURITY-TOKEN': 'new-tok' } }),
   )
 
 const unauthorized = () => new Response(JSON.stringify({ errorCode: 'error.invalid.session.token' }), { status: 401 })
 
 describe('API client: 401 retry of an order POST keeps the order timeout', () => {
   beforeEach(() => {
-    useSessionStore.setState({ cst: 'old-cst', securityToken: 'old-tok', isAuthenticated: true, selectedAccountId: null, environment: 'DEMO' })
+    // A real session always names its account: an order is only re-sent on a confirmed one.
+    useSessionStore.setState({ cst: 'old-cst', securityToken: 'old-tok', isAuthenticated: true, selectedAccountId: 'ACC-1', environment: 'DEMO' })
     server.use(login())
   })
 
