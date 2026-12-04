@@ -86,20 +86,21 @@ describe('ghost close errors', () => {
   });
 
   it.each([
-    ['a failed counter-order mentioning "not found"', new CounterOrderError('Close failed and the counter-order was rejected: market not found', 400)],
-    ['a failed counter-order with a 404', new CounterOrderError('Close failed and the counter-order was rejected: error.not-found.epic', 404)],
-    ['a 500 whose text mentions the code', new TradeApiError(`Close was not confirmed (${NOT_FOUND}) and the position is still listed`, 500)],
-    ['a 400 about something else that was not found', new TradeApiError('Close failed (market not found) and the position could not be re-verified', 400)],
-    ['a network error whose text mentions 404', new TradeApiError('Request failed due to a network error: host 404')],
-  ])('keeps the position for %s', async (_name, error) => {
+    ['a failed counter-order mentioning "not found"', 'error', 'Failed to close', new CounterOrderError('Close failed and the counter-order was rejected: market not found', 400)],
+    ['a failed counter-order with a 404', 'error', 'Failed to close', new CounterOrderError('Close failed and the counter-order was rejected: error.not-found.epic', 404)],
+    ['a 500 whose text mentions the code', 'warning', 'status unknown', new TradeApiError(`Close was not confirmed (${NOT_FOUND}) and the position is still listed`, 500)],
+    ['a 400 about something else that was not found', 'error', 'Failed to close', new TradeApiError('Close failed (market not found) and the position could not be re-verified', 400)],
+    ['a network error whose text mentions 404', 'warning', 'status unknown', new TradeApiError('Request failed due to a network error: host 404')],
+  ] as const)('keeps the position for %s', async (_name, kind, text, error) => {
     useTradeStore.setState({ positions: [pos('P1')] });
+    broker.positions = [rawPos('P1')];
     vi.spyOn(tradeApi, 'flattenPosition').mockRejectedValue(error);
 
     await settle(() => store().flattenPosition('P1'));
 
     expect(positionIds()).toEqual(['P1']);
     expect(toast.success).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Failed to close'));
+    expect(toast[kind]).toHaveBeenCalledWith(expect.stringContaining(text));
   });
 
   it('a close whose counter-order is rejected with "not found" keeps the confirmed-open position (end to end)', async () => {

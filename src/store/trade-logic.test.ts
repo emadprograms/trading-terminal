@@ -63,11 +63,11 @@ describe('useTradeStore - Logic Hardening', () => {
 
     (tradeApi.flattenPosition as any).mockRejectedValue(new Error('API Fail'));
 
-    const flattenPromise = useTradeStore.getState().flattenAll();
-    
+    const failed = expect(useTradeStore.getState().flattenAll()).rejects.toThrow('API Fail');
+
     // Advance past the throttle
     await vi.advanceTimersByTimeAsync(100);
-    await flattenPromise;
+    await failed;
 
     // Verify state was reset even on failure
     expect(useTradeStore.getState().executingOperations.size).toBe(0);

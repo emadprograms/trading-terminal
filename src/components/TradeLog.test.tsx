@@ -59,7 +59,7 @@ describe('TradeLog', () => {
     expect(screen.getAllByText('WORKING')).toHaveLength(1); // status label in the working-order row only
     expect(screen.getByText('No history')).toBeDefined();
     fireEvent.click(screen.getByTitle('Cancel Order'));
-    expect(mockCancel).toHaveBeenCalledWith('wo-1');
+    expect(mockCancel).toHaveBeenCalledWith('wo-1', { notify: false });
   });
 
   it('calls flattenPosition when FLATTEN is clicked', () => {
@@ -76,7 +76,7 @@ describe('TradeLog', () => {
 
     render(<TradeLog />);
     fireEvent.click(screen.getByText('FLATTEN'));
-    expect(mockFlatten).toHaveBeenCalledWith('d1');
+    expect(mockFlatten).toHaveBeenCalledWith('d1', { notify: false });
   });
 
   it('disables buttons when isExecuting is true', () => {

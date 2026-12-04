@@ -9,7 +9,11 @@ import {
   markRecentlyClosed, isRecentlyClosed, resetTradeSyncState, mapRawWorkingOrder,
 } from './tradeSync';
 import { isOutcomeUnknownError } from '../services/client';
-import { CounterOrderError, TradeApiError } from '../services/tradeError';
+import { CounterOrderError, TradeApiError, isUnconfirmed } from '../services/tradeError';
+import {
+  CANCEL_WORDING, CLOSE_WORDING, batchOutcome, conclude, preHandled,
+  type ActionOutcome, type LegResult, type TradeActionOptions, type TradeActionReport,
+} from './tradeActions';
 import {
   confirmationKeys,
   evaluateConfirmation,
@@ -25,6 +29,8 @@ export {
   markRecentlyClosed, isRecentlyClosed, clearRecentlyClosed,
   RECENTLY_CLOSED_TTL_MS, MAX_TERMINAL_ORDERS, TERMINAL_ORDER_TTL_MS,
 } from './tradeSync';
+
+export { TradeActionError, type TradeActionOptions, type TradeActionReport } from './tradeActions';
 
 /** Thrown by placeOrder when the broker may or may not have executed the order (timeout / network). */
 export class OrderOutcomeUnknownError extends Error {
@@ -66,15 +72,19 @@ interface TradeState {
   startWatchdog: (dealReference: string) => void;
 
   placeOrder: (params: (MarketOrderParams | LimitOrderParams) & { bid?: number, ofr?: number, level?: number }) => Promise<string>;
-  flattenPosition: (dealId: string) => Promise<void>;
-  flattenSymbol: (epic: string) => Promise<void>;
+  // Close / cancel / amend actions resolve with a report or reject with a TradeActionError.
+  // Ignoring the promise is safe: the store has shown the failure (unless notify: false).
+  flattenPosition: (dealId: string, options?: TradeActionOptions) => Promise<TradeActionReport>;
+  flattenSymbol: (epic: string, options?: TradeActionOptions) => Promise<TradeActionReport>;
+  /** Keyboard only: reports by toast, never rejects. */
   flattenHalfSymbol: (epic: string) => Promise<void>;
+  /** Keyboard only: reports by toast, never rejects. */
   closeClosestPosition: (epic: string) => Promise<void>;
-  flattenAll: () => Promise<void>;
-  cancelWorkingOrder: (workingOrderId: string) => Promise<void>;
-  updatePositionStopLoss: (dealId: string, stopLevel: number) => Promise<void>;
-  updatePositionTakeProfit: (dealId: string, profitLevel: number) => Promise<void>;
-  cancelAllWorkingOrders: () => Promise<void>;
+  flattenAll: (options?: TradeActionOptions) => Promise<TradeActionReport>;
+  cancelWorkingOrder: (workingOrderId: string, options?: TradeActionOptions) => Promise<TradeActionReport>;
+  updatePositionStopLoss: (dealId: string, stopLevel: number, options?: TradeActionOptions) => Promise<TradeActionReport>;
+  updatePositionTakeProfit: (dealId: string, profitLevel: number, options?: TradeActionOptions) => Promise<TradeActionReport>;
+  cancelAllWorkingOrders: (options?: TradeActionOptions) => Promise<TradeActionReport>;
   syncPositions: () => Promise<void>;
   syncExecutions: (days?: number) => Promise<void>;
   /** Wipe all account-scoped trade state (env/account change, logout, lost session). */
@@ -169,33 +179,92 @@ async function recordExitExecution(get: TradeGet, position: Position): Promise<v
   }
 }
 
+/** Hold an executingOperations lock while `run` is in flight. The lock is taken synchronously. */
+async function withOperation<T>(set: TradeSet, key: string, run: () => Promise<T>): Promise<T> {
+  const generation = tradeGeneration;
+  set(state => ({ executingOperations: new Set(state.executingOperations).add(key) }));
+  try {
+    return await run();
+  } finally {
+    // After a reset the lock set was cleared; the same key may now belong to a new operation.
+    if (generation === tradeGeneration) {
+      set(state => {
+        const next = new Set(state.executingOperations);
+        next.delete(key);
+        return { executingOperations: next };
+      });
+    }
+  }
+}
+
 /**
- * Close a single deal with per-deal claim and local bookkeeping.
- * - Returns 'skipped' (and sends nothing) if another close action already owns this dealId.
+ * One request per target, in order and throttled, collecting what happened to each. Once the
+ * environment/account changes the rest are not sent: their ids belong to the previous one.
+ */
+async function runBatch<T>(
+  targets: T[],
+  label: (target: T) => string,
+  run: (target: T) => Promise<LegResult> | null,
+): Promise<LegResult[]> {
+  const generation = tradeGeneration;
+  const legs: LegResult[] = [];
+  for (const target of targets) {
+    if (generation !== tradeGeneration) {
+      legs.push({ label: label(target), status: 'NOT_ATTEMPTED', detail: 'the session changed' });
+      continue;
+    }
+    const pending = run(target);
+    if (!pending) continue; // nothing left to do for it
+    const leg = await pending;
+    legs.push(leg);
+    if (leg.status !== 'SKIPPED') await new Promise(resolve => setTimeout(resolve, BATCH_THROTTLE));
+  }
+  return legs;
+}
+
+const SESSION_CHANGED = 'the session changed before the broker answered.';
+const errorText = (error: any): string => error?.message || 'Unknown error';
+const failureStatus = (error: unknown): 'FAILED' | 'UNKNOWN' => (isUnconfirmed(error) ? 'UNKNOWN' : 'FAILED');
+const positionLabel = (position: Position | undefined, dealId: string): string =>
+  position ? `${position.epic} ${position.direction} ${position.size}` : dealId;
+const orderLabel = (order: Order): string =>
+  `${order.type} ${order.direction} ${order.size} ${order.epic}${order.level ? ` @ ${order.level}` : ''}`;
+
+interface CloseResult extends LegResult {
+  /** The close errored because the broker does not know the deal: cleared locally. */
+  ghost?: boolean;
+}
+
+/**
+ * Close a single deal with per-deal claim and local bookkeeping. Never rejects.
+ * - SKIPPED (and nothing sent) if another close action already owns this dealId.
  * - On success removes the position locally and records an EXIT marker.
  * - When the broker accepts the close (or reports it already closed) the dealId is marked
  *   recently closed, so a stale snapshot or late confirmation cannot resurrect it.
- * - On failure releases the claim (clearing confirmed ghosts locally) and rethrows.
+ * - On failure releases the claim (clearing confirmed ghosts locally).
  * Pass `alreadyClaimed` when the caller claimed the deal itself (e.g. flattenHalfSymbol).
+ * The claim is taken synchronously.
  */
-async function closeDealTracked(
+async function closeLeg(
   get: TradeGet,
   set: TradeSet,
   dealId: string,
   position: Position | undefined,
   alreadyClaimed = false
-): Promise<'closed' | 'skipped'> {
+): Promise<CloseResult> {
+  const label = positionLabel(position, dealId);
   if (!alreadyClaimed && !claimDealsForClose(get, set, [dealId])) {
     console.warn(`[TradeStore] ${dealId} is already being closed by another action; skipping duplicate close`);
-    return 'skipped';
+    return { label, status: 'SKIPPED' };
   }
 
   const generation = tradeGeneration;
   let removeLocally = false;
+  let reread = false;
   try {
     const result: any = await tradeApi.flattenPosition(dealId, position);
     // Environment/account changed mid-close: nothing from the old account goes into the new view.
-    if (generation !== tradeGeneration) return 'closed';
+    if (generation !== tradeGeneration) return { label, status: 'UNKNOWN', detail: SESSION_CHANGED };
     removeLocally = true;
     markRecentlyClosed(dealId);
     // If the broker reported it as already closed we don't know the real exit price;
@@ -207,13 +276,18 @@ async function closeDealTracked(
         console.error(`[TradeStore] Failed to record EXIT marker for ${dealId}:`, markerError);
       }
     }
-    return 'closed';
+    return { label, status: 'DONE' };
   } catch (error) {
+    console.error(`Failed to close position ${dealId}:`, error);
+    if (generation !== tradeGeneration) return { label, status: 'UNKNOWN', detail: SESSION_CHANGED };
     // A ghost position (already closed at the broker) is cleared locally. Not marked recently
     // closed: tradeApi resolves confirmed "already closed" outcomes, so an error is no proof,
     // and the next snapshot must be able to bring the position back.
     removeLocally = isDealNotFoundError(error);
-    throw error;
+    if (removeLocally) return { label, status: 'DONE', ghost: true };
+    const status = failureStatus(error);
+    reread = status === 'UNKNOWN';
+    return { label, status, detail: errorText(error) };
   } finally {
     set(state => {
       const next = new Set(state.closingDealIds);
@@ -222,7 +296,50 @@ async function closeDealTracked(
         ? { closingDealIds: next, positions: state.positions.filter(p => p.dealId !== dealId) }
         : { closingDealIds: next };
     });
+    if (reread) void get().syncPositions();
   }
+}
+
+function closeOutcome(leg: CloseResult): ActionOutcome {
+  switch (leg.status) {
+    case 'DONE':
+      return { status: 'DONE', message: leg.ghost ? 'Ghost position cleared' : 'Position closed' };
+    case 'SKIPPED':
+      return { status: 'NOTHING', message: 'A close is already in progress for this position.' };
+    case 'UNKNOWN':
+      return { status: 'UNKNOWN', message: `Close status unknown: ${leg.detail} Check your positions before retrying.` };
+    case 'PARTIAL':
+      return { status: 'PARTIAL', message: `Position only partly closed: ${leg.detail}` };
+    case 'REJECTED':
+      return { status: 'REJECTED', message: `Failed to close: rejected by the broker (${leg.detail}). The position is still open.` };
+    default:
+      return { status: 'FAILED', message: `Failed to close: ${leg.detail}` };
+  }
+}
+
+async function closeSingle(get: TradeGet, set: TradeSet, dealId: string, options?: TradeActionOptions) {
+  const position = get().positions.find(p => p.dealId === dealId);
+  const lockKey = `flattenPos_${dealId}`;
+  if (get().executingOperations.has(lockKey) || get().closingDealIds.has(dealId)) {
+    console.warn(`[TradeStore] flattenPosition: ${dealId} is already being closed; ignoring duplicate request`);
+    return conclude(closeOutcome({ label: dealId, status: 'SKIPPED' }), options);
+  }
+  const leg = await withOperation(set, lockKey, () => closeLeg(get, set, dealId, position));
+  return conclude(closeOutcome(leg), options);
+}
+
+async function closeMany(get: TradeGet, set: TradeSet, lockKey: string, targets: Position[], options?: TradeActionOptions) {
+  if (targets.length === 0) return conclude(batchOutcome([], CLOSE_WORDING), options);
+  if (get().executingOperations.has(lockKey)) {
+    return conclude({ status: 'NOTHING', message: 'This flatten is already running.' }, options);
+  }
+  const legs = await withOperation(set, lockKey, () => runBatch(
+    targets,
+    p => positionLabel(p, p.dealId),
+    // A leg already closed/removed by another action since our snapshot needs nothing.
+    p => (get().positions.some(held => held.dealId === p.dealId) ? closeLeg(get, set, p.dealId, p) : null),
+  ));
+  return conclude(batchOutcome(legs, CLOSE_WORDING), options);
 }
 
 /**
@@ -271,6 +388,153 @@ async function cancelAtBroker(
   }
   if (generation === tradeGeneration) forgetCancelledOrder(set, apiOrderId, dealReference);
   return 'cancelled';
+}
+
+interface CancelResult extends LegResult {
+  /** The broker no longer has the order (filled, expired or cancelled elsewhere). */
+  gone?: boolean;
+}
+
+/** Cancel one working order and say what happened. Never rejects. */
+async function cancelLeg(get: TradeGet, set: TradeSet, apiOrderId: string, dealReference: string, label: string): Promise<CancelResult> {
+  const generation = tradeGeneration;
+  try {
+    const outcome = await cancelAtBroker(get, set, apiOrderId, dealReference);
+    if (generation !== tradeGeneration) return { label, status: 'UNKNOWN', detail: SESSION_CHANGED };
+    return { label, status: 'DONE', gone: outcome === 'gone' };
+  } catch (error) {
+    console.error(`Failed to cancel working order ${apiOrderId}:`, error);
+    if (generation !== tradeGeneration) return { label, status: 'UNKNOWN', detail: SESSION_CHANGED };
+    const status = failureStatus(error);
+    if (status === 'UNKNOWN') void get().syncPositions();
+    return { label, status, detail: errorText(error) };
+  }
+}
+
+function cancelOutcome(leg: CancelResult): ActionOutcome {
+  switch (leg.status) {
+    case 'DONE':
+      return leg.gone
+        ? { status: 'DONE', message: 'Order no longer exists at the broker; removed.', info: true }
+        : { status: 'DONE', message: 'Order cancelled' };
+    case 'UNKNOWN':
+      return { status: 'UNKNOWN', message: `Cancel status unknown: ${leg.detail} Check your working orders.` };
+    case 'REJECTED':
+      return { status: 'REJECTED', message: `Failed to cancel order: rejected by the broker (${leg.detail}). It is still working.` };
+    default:
+      return { status: 'FAILED', message: `Failed to cancel order: ${leg.detail}` };
+  }
+}
+
+async function cancelSingle(get: TradeGet, set: TradeSet, workingOrderId: string, options?: TradeActionOptions): Promise<TradeActionReport> {
+  // Handle attached SL/TP pseudo-orders
+  if (workingOrderId.endsWith('_SL')) {
+    return get().updatePositionStopLoss(workingOrderId.replace('_SL', ''), 0, options);
+  }
+  if (workingOrderId.endsWith('_TP')) {
+    return get().updatePositionTakeProfit(workingOrderId.replace('_TP', ''), 0, options);
+  }
+
+  const { pendingOrders } = get();
+  // Find the actual order object
+  const order = pendingOrders[workingOrderId] || Object.values(pendingOrders).find(o =>
+    o.dealReference === workingOrderId ||
+    o.workingOrderId === workingOrderId ||
+    o.dealId === workingOrderId
+  );
+
+  // If it's a stuck market order, we can't cancel it via API. Just remove it locally.
+  if (order && order.type === 'MARKET') {
+    set(state => {
+      const next = { ...state.pendingOrders };
+      delete next[order.dealReference];
+      return { pendingOrders: next };
+    });
+    return conclude({ status: 'DONE', message: 'Market order removed from the list.' }, options);
+  }
+
+  const lockKey = `cancel_${workingOrderId}`;
+  if (get().executingOperations.has(lockKey)) {
+    return conclude({ status: 'NOTHING', message: 'This order is already being cancelled.' }, options);
+  }
+  const apiOrderId = order?.workingOrderId || order?.dealId || workingOrderId;
+  const leg = await withOperation(set, lockKey, () =>
+    cancelLeg(get, set, apiOrderId, order?.dealReference ?? workingOrderId, order ? orderLabel(order) : workingOrderId));
+  return conclude(cancelOutcome(leg), options);
+}
+
+async function cancelMany(get: TradeGet, set: TradeSet, options?: TradeActionOptions) {
+  const targets = new Map<string, Order>(); // one per broker order, even with two local entries
+  Object.values(get().pendingOrders).filter(isLiveWorkingOrder).forEach(order => {
+    const id = order.workingOrderId || order.dealId || order.dealReference;
+    if (!targets.has(id)) targets.set(id, order);
+  });
+  if (targets.size === 0) return conclude(batchOutcome([], CANCEL_WORDING), options);
+
+  const lockKey = `cancelAll`;
+  if (get().executingOperations.has(lockKey)) {
+    return conclude({ status: 'NOTHING', message: 'Cancel all is already running.' }, options);
+  }
+  const legs = await withOperation(set, lockKey, () => runBatch(
+    Array.from(targets),
+    ([, order]) => orderLabel(order),
+    ([id, order]) => cancelLeg(get, set, id, order.dealReference, orderLabel(order)),
+  ));
+  return conclude(batchOutcome(legs, CANCEL_WORDING), options);
+}
+
+const LEVELS = {
+  stopLevel: { name: 'Stop Loss', lock: 'updateSL', other: 'profitLevel' },
+  profitLevel: { name: 'Take Profit', lock: 'updateTP', other: 'stopLevel' },
+} as const;
+type LevelField = keyof typeof LEVELS;
+
+/** PUT one level of an open position; local state changes only when the broker took it. */
+async function sendAmendment(get: TradeGet, set: TradeSet, field: LevelField, position: Position, level: number): Promise<ActionOutcome> {
+  const { name, other } = LEVELS[field];
+  const { dealId } = position;
+  const generation = tradeGeneration;
+  const sessionChanged: ActionOutcome = { status: 'UNKNOWN', message: `${name} status unknown: ${SESSION_CHANGED}` };
+  try {
+    // Format the level to prevent API errors. Use null to clear it.
+    const value = level === 0 ? null : parseFloat(level.toFixed(5));
+    // Do NOT send guaranteedStop: false — Capital.com rejects it with 403
+    // on instruments that don't support guaranteed stops
+    const params: Record<string, any> = { [field]: value };
+    // Also send the current other level to avoid it being cleared
+    if (position[other]) params[other] = position[other];
+
+    console.log(`[TradeStore] Updating ${name} for ${dealId}:`, JSON.stringify(params));
+    await tradeApi.updatePosition(dealId, params);
+    if (generation !== tradeGeneration) return sessionChanged;
+
+    set(state => ({
+      positions: state.positions.map(p => (p.dealId === dealId ? { ...p, [field]: value ?? undefined } : p)),
+    }));
+    return { status: 'DONE', message: `${name} updated` };
+  } catch (error: any) {
+    console.error(`Failed to update ${name} of ${dealId}:`, error);
+    if (generation !== tradeGeneration) return sessionChanged;
+    const status = failureStatus(error);
+    // Unknown, or the broker does not know this deal: let its snapshot decide.
+    if (status === 'UNKNOWN' || isDealNotFoundError(error)) void get().syncPositions();
+    return status === 'UNKNOWN'
+      ? { status, message: `${name} status unknown: ${errorText(error)} Check the position.` }
+      : { status, message: `Failed: ${errorText(error)}` };
+  }
+}
+
+async function amendLevel(get: TradeGet, set: TradeSet, field: LevelField, dealId: string, level: number, options?: TradeActionOptions) {
+  const { name, lock } = LEVELS[field];
+  const position = get().positions.find(p => p.dealId === dealId);
+  if (!position) {
+    return conclude({ status: 'NOTHING', message: 'That position is no longer open; nothing was changed.', info: true }, options);
+  }
+  const lockKey = `${lock}_${dealId}`;
+  if (get().executingOperations.has(lockKey)) {
+    return conclude({ status: 'NOTHING', message: `A ${name} update is already in progress; this change was not sent.`, info: true }, options);
+  }
+  return conclude(await withOperation(set, lockKey, () => sendAmendment(get, set, field, position, level)), options);
 }
 
 export const useTradeStore = create<TradeState>()(
@@ -436,77 +700,10 @@ export const useTradeStore = create<TradeState>()(
         }
       },
 
-      flattenPosition: async (dealId) => {
-        const position = get().positions.find(p => p.dealId === dealId);
+      flattenPosition: (dealId, options) => preHandled(closeSingle(get, set, dealId, options)),
 
-        const lockKey = `flattenPos_${dealId}`;
-        if (get().executingOperations.has(lockKey)) return;
-        if (get().closingDealIds.has(dealId)) {
-          console.warn(`[TradeStore] flattenPosition: ${dealId} is already being closed; ignoring duplicate request`);
-          return;
-        }
-
-        set(state => {
-          const ops = new Set(state.executingOperations);
-          ops.add(lockKey);
-          return { executingOperations: ops };
-        });
-
-        try {
-          const outcome = await closeDealTracked(get, set, dealId, position);
-          if (outcome === 'closed') toast.success('Position closed');
-        } catch (error: any) {
-          console.error(`Failed to close position ${dealId}:`, error);
-          // If it's a 404, it means the position is already closed (ghost position)
-          if (isDealNotFoundError(error)) {
-              toast.success('Ghost position cleared');
-          } else {
-              toast.error(`Failed to close: ${error.message || 'Unknown error'}`);
-          }
-        } finally {
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            return { executingOperations: ops };
-          });
-        }
-      },
-
-      flattenSymbol: async (epic) => {
-        const symbolPositions = get().positions.filter(p => p.epic === epic);
-        if (symbolPositions.length === 0) return;
-
-        const lockKey = `flattenSymbol_${epic}`;
-        if (get().executingOperations.has(lockKey)) return;
-
-        set(state => {
-          const ops = new Set(state.executingOperations);
-          ops.add(lockKey);
-          return { executingOperations: ops };
-        });
-        try {
-          for (const pos of symbolPositions) {
-            // Leg already closed/removed by another action since our snapshot.
-            if (!get().positions.some(p => p.dealId === pos.dealId)) continue;
-
-            try {
-              const outcome = await closeDealTracked(get, set, pos.dealId, pos);
-              if (outcome === 'skipped') continue;
-            } catch (error: any) {
-              console.error(`Failed to close position ${pos.dealId}:`, error);
-            }
-
-            // Throttle
-            await new Promise(resolve => setTimeout(resolve, BATCH_THROTTLE));
-          }
-        } finally {
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            return { executingOperations: ops };
-          });
-        }
-      },
+      flattenSymbol: (epic, options) => preHandled(
+        closeMany(get, set, `flattenSymbol_${epic}`, get().positions.filter(p => p.epic === epic), options)),
 
       flattenHalfSymbol: async (epic) => {
         const { positions, pendingOrders } = get();
@@ -543,7 +740,7 @@ export const useTradeStore = create<TradeState>()(
           // (Closing a single leg could leave an opposite hedge leg, i.e. reversed exposure.)
           if (symbolPositions.length > 0) {
             toast.info('Net size too small to half. Flattening full position.');
-            await get().flattenSymbol(epic);
+            await get().flattenSymbol(epic).catch(() => undefined); // already shown
           }
           return;
         }
@@ -584,7 +781,16 @@ export const useTradeStore = create<TradeState>()(
                 if (remainingToClose <= SIZE_EPSILON) break;
                 if (pos.size > remainingToClose + SIZE_EPSILON) break;
 
-                await closeDealTracked(get, set, pos.dealId, pos, true);
+                const leg = await closeLeg(get, set, pos.dealId, pos, true);
+                // Stop here: trimming on top of a close that did not verifiably happen could
+                // reverse the position.
+                if (leg.status !== 'DONE' || leg.ghost) {
+                    const why = leg.detail ?? 'the broker no longer knows that position.';
+                    const message = `Halve position stopped at ${leg.label}: ${why} No trim order was sent.`;
+                    if (leg.status === 'UNKNOWN' || leg.status === 'PARTIAL') toast.warning(message);
+                    else toast.error(message);
+                    return;
+                }
                 remainingToClose -= pos.size;
                 closedAnyLeg = true;
             }
@@ -653,7 +859,7 @@ export const useTradeStore = create<TradeState>()(
         if (fallbackToFullFlatten && generation === tradeGeneration) {
           // Runs after our claims are released so flattenSymbol can close the remaining legs.
           toast.info('Half size rejected by broker. Closing full position instead.');
-          await get().flattenSymbol(epic); // Flatten all legs for this symbol
+          await get().flattenSymbol(epic).catch(() => undefined); // all legs; failures already shown
         }
       },
 
@@ -691,254 +897,20 @@ export const useTradeStore = create<TradeState>()(
           return;
         }
 
-        await get().flattenPosition(worstPos.dealId);
+        await get().flattenPosition(worstPos.dealId).catch(() => undefined); // already shown
       },
 
-      flattenAll: async () => {
-        const positions = get().positions;
-        if (positions.length === 0) return;
+      flattenAll: (options) => preHandled(closeMany(get, set, 'flattenAll', get().positions, options)),
 
-        const lockKey = `flattenAll`;
-        if (get().executingOperations.has(lockKey)) return;
+      updatePositionStopLoss: (dealId, stopLevel, options) =>
+        preHandled(amendLevel(get, set, 'stopLevel', dealId, stopLevel, options)),
 
-        set(state => {
-          const ops = new Set(state.executingOperations);
-          ops.add(lockKey);
-          return { executingOperations: ops };
-        });
-        try {
-          for (const pos of positions) {
-            // Leg already closed/removed by another action since our snapshot.
-            if (!get().positions.some(p => p.dealId === pos.dealId)) continue;
+      updatePositionTakeProfit: (dealId, profitLevel, options) =>
+        preHandled(amendLevel(get, set, 'profitLevel', dealId, profitLevel, options)),
 
-            try {
-              const outcome = await closeDealTracked(get, set, pos.dealId, pos);
-              if (outcome === 'skipped') continue;
-            } catch (error: any) {
-              console.error(`Failed to close position ${pos.dealId}:`, error);
-            }
+      cancelWorkingOrder: (workingOrderId, options) => preHandled(cancelSingle(get, set, workingOrderId, options)),
 
-            // Throttle
-            await new Promise(resolve => setTimeout(resolve, BATCH_THROTTLE));
-          }
-        } finally {
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            return { executingOperations: ops };
-          });
-        }
-      },
-
-      updatePositionStopLoss: async (dealId, stopLevel) => {
-        const { positions } = get();
-        const position = positions.find(p => p.dealId === dealId);
-        if (!position) return;
-
-        const lockKey = `updateSL_${dealId}`;
-        if (get().executingOperations.has(lockKey)) return;
-        set(state => {
-          const ops = new Set(state.executingOperations);
-          ops.add(lockKey);
-          return { executingOperations: ops };
-        });
-        try {
-          // Format stopLevel to prevent API errors. Use null to clear it.
-          const formattedStopLevel = stopLevel === 0 ? null : parseFloat(stopLevel.toFixed(5));
-          
-          // Do NOT send guaranteedStop: false — Capital.com rejects it with 403
-          // on instruments that don't support guaranteed stops
-          const params: Record<string, any> = { 
-             stopLevel: formattedStopLevel,
-          };
-          // Also send the current profitLevel to avoid it being cleared
-          if (position.profitLevel) {
-            params.profitLevel = position.profitLevel;
-          }
-
-          console.log(`[TradeStore] Updating SL for ${dealId}:`, JSON.stringify(params));
-          await tradeApi.updatePosition(dealId, params);
-          
-          // Optimistically update the UI
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            return {
-              positions: state.positions.map(p => 
-                p.dealId === dealId ? { ...p, stopLevel: stopLevel === 0 ? undefined : formattedStopLevel as number } : p
-              ),
-              executingOperations: ops
-            };
-          });
-          
-          toast.success('Stop Loss updated');
-        } catch (error: any) {
-          console.error(`Failed to update position SL ${dealId}:`, error);
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            return { executingOperations: ops };
-          });
-          toast.error(`Failed: ${error.message || 'Unknown error'}`);
-          // The broker does not know this deal: let its snapshot decide what is still open.
-          if (isDealNotFoundError(error)) void get().syncPositions();
-        }
-      },
-
-      updatePositionTakeProfit: async (dealId, profitLevel) => {
-        const { positions } = get();
-        const position = positions.find(p => p.dealId === dealId);
-        if (!position) return;
-
-        const lockKey = `updateTP_${dealId}`;
-        if (get().executingOperations.has(lockKey)) return;
-        set(state => {
-          const ops = new Set(state.executingOperations);
-          ops.add(lockKey);
-          return { executingOperations: ops };
-        });
-        try {
-          // Format profitLevel to prevent API errors. Use null to clear it.
-          const formattedProfitLevel = profitLevel === 0 ? null : parseFloat(profitLevel.toFixed(5));
-          
-          // Do NOT send guaranteedStop: false — Capital.com rejects it with 403
-          const params: Record<string, any> = { 
-             profitLevel: formattedProfitLevel,
-          };
-          // Also send the current stopLevel to avoid it being cleared
-          if (position.stopLevel) {
-            params.stopLevel = position.stopLevel;
-          }
-
-          console.log(`[TradeStore] Updating TP for ${dealId}:`, JSON.stringify(params));
-          await tradeApi.updatePosition(dealId, params);
-          
-          // Optimistically update the UI
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            return {
-              positions: state.positions.map(p => 
-                p.dealId === dealId ? { ...p, profitLevel: profitLevel === 0 ? undefined : formattedProfitLevel as number } : p
-              ),
-              executingOperations: ops
-            };
-          });
-          
-          toast.success('Take Profit updated');
-        } catch (error: any) {
-          console.error(`Failed to update position TP ${dealId}:`, error);
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            return { executingOperations: ops };
-          });
-          toast.error(`Failed: ${error.message || 'Unknown error'}`);
-          // The broker does not know this deal: let its snapshot decide what is still open.
-          if (isDealNotFoundError(error)) void get().syncPositions();
-        }
-      },
-
-      cancelWorkingOrder: async (workingOrderId) => {
-        // Handle attached SL/TP pseudo-orders
-        if (workingOrderId.endsWith('_SL')) {
-            const dealId = workingOrderId.replace('_SL', '');
-            await get().updatePositionStopLoss(dealId, 0);
-            return;
-        }
-        if (workingOrderId.endsWith('_TP')) {
-            const dealId = workingOrderId.replace('_TP', '');
-            await get().updatePositionTakeProfit(dealId, 0);
-            return;
-        }
-
-        const { pendingOrders } = get();
-        // Find the actual order object
-        const order = pendingOrders[workingOrderId] || Object.values(pendingOrders).find(o => 
-          o.dealReference === workingOrderId || 
-          o.workingOrderId === workingOrderId || 
-          o.dealId === workingOrderId
-        );
-        
-        // If it's a stuck market order, we can't cancel it via API. Just remove it locally.
-        if (order && order.type === 'MARKET') {
-            set(state => {
-                const newOrders = { ...state.pendingOrders };
-                delete newOrders[order.dealReference];
-                return { pendingOrders: newOrders };
-            });
-            return;
-        }
-
-        const lockKey = `cancel_${workingOrderId}`;
-        if (get().executingOperations.has(lockKey)) return;
-
-        set(state => {
-          const ops = new Set(state.executingOperations);
-          ops.add(lockKey);
-          return { executingOperations: ops };
-        });
-        try {
-          const apiOrderId = order?.workingOrderId || order?.dealId || workingOrderId;
-          const outcome = await cancelAtBroker(get, set, apiOrderId, order?.dealReference ?? workingOrderId);
-          if (outcome === 'gone') toast.info('Order no longer exists at the broker; removed.');
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            return { executingOperations: ops };
-          });
-        } catch (error) {
-          console.error(`Failed to cancel working order ${workingOrderId}:`, error);
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            return { executingOperations: ops };
-          });
-          toast.error(`Failed to cancel order`);
-        }
-      },
-
-      cancelAllWorkingOrders: async () => {
-        const { pendingOrders } = get();
-        const workingOrders = Object.values(pendingOrders).filter(isLiveWorkingOrder);
-        
-        if (workingOrders.length === 0) return;
-
-        const lockKey = `cancelAll`;
-        if (get().executingOperations.has(lockKey)) return;
-
-        set(state => {
-          const ops = new Set(state.executingOperations);
-          ops.add(lockKey);
-          return { executingOperations: ops };
-        });
-        const generation = tradeGeneration;
-        const requested = new Set<string>();
-        let failed = 0;
-        try {
-          for (const order of workingOrders) {
-            // Environment/account changed: the remaining ids belong to the previous one.
-            if (generation !== tradeGeneration) break;
-            const id = order.workingOrderId || order.dealId || order.dealReference;
-            if (requested.has(id)) continue; // two local entries for one broker order
-            requested.add(id);
-            try {
-              await cancelAtBroker(get, set, id, order.dealReference);
-            } catch (e) {
-              failed++;
-              console.error(`Failed to cancel order ${id}:`, e);
-            }
-            await new Promise(resolve => setTimeout(resolve, BATCH_THROTTLE));
-          }
-        } finally {
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(lockKey);
-            return { executingOperations: ops };
-          });
-        }
-        if (failed > 0) toast.error(`Failed to cancel ${failed} order(s)`);
-      },
+      cancelAllWorkingOrders: (options) => preHandled(cancelMany(get, set, options)),
 
       syncPositions: async () => {
         // Snapshot of local state when the request is issued: anything that differs from it

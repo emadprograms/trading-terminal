@@ -223,7 +223,7 @@ describe('(b) WORKING is a live status everywhere', () => {
 });
 
 describe('(c) an accepted close/cancel cannot be undone by a lagging snapshot', () => {
-  const closeActions: [string, Position[], () => Promise<void>, string[]][] = [
+  const closeActions: [string, Position[], () => Promise<unknown>, string[]][] = [
     ['flattenPosition', [pos('P1')], () => store().flattenPosition('P1'), ['P1']],
     ['flattenSymbol', [pos('P1'), pos('P2')], () => store().flattenSymbol('AAPL'), ['P1', 'P2']],
     ['flattenHalfSymbol', [pos('P1', { entryPrice: 110 }), pos('P2')], () => store().flattenHalfSymbol('AAPL'), ['P1']],
@@ -258,7 +258,7 @@ describe('(c) an accepted close/cancel cannot be undone by a lagging snapshot', 
     broker.positions = [rawPos('P1')];
     http.delete.mockResolvedValue(res(500, { error: 'upstream' }));
 
-    await store().flattenPosition('P1');
+    await expect(store().flattenPosition('P1')).rejects.toThrow(/status unknown/i);
 
     expect(isRecentlyClosed('P1')).toBe(false);
     expect(positionIds()).toEqual(['P1']);
@@ -269,7 +269,7 @@ describe('(c) an accepted close/cancel cannot be undone by a lagging snapshot', 
     broker.positions = [rawPos('P1')]; // verified still open
     http.delete.mockResolvedValue(res(500, { error: 'upstream returned 404' }));
 
-    await store().flattenPosition('P1');
+    await expect(store().flattenPosition('P1')).rejects.toThrow(/status unknown/i);
     await store().syncPositions();
 
     expect(positionIds()).toEqual(['P1']);
@@ -292,7 +292,7 @@ describe('(c) an accepted close/cancel cannot be undone by a lagging snapshot', 
     useTradeStore.setState({ pendingOrders: { REF: working('REF', 'wo-1') } });
     http.delete.mockResolvedValue(res(400, { errorCode: 'error.invalid' }));
 
-    await store().cancelAllWorkingOrders();
+    await expect(store().cancelAllWorkingOrders()).rejects.toThrow(/Still working/);
 
     expect(isRecentlyClosed('wo-1')).toBe(false);
     expect(orderKeys()).toEqual(['REF']);

@@ -28,6 +28,11 @@ export function isUnknownStatus(status: number | undefined): boolean {
   return status === undefined || status === 408 || status >= 500;
 }
 
+/** True for a trade API error that does not say whether the broker executed the request. */
+export function isUnconfirmed(error: unknown): boolean {
+  return error instanceof TradeApiError && (error.outcomeUnknown || isUnknownStatus(error.status));
+}
+
 /** The fallback counter-order of a close failed. It says nothing about the deal being closed. */
 export class CounterOrderError extends TradeApiError {
   constructor(message: string, status?: number, options: { outcomeUnknown?: boolean } = {}) {
