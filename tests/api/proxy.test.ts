@@ -45,13 +45,13 @@ describe('session handler (direct-to-Capital.com)', () => {
     process.env.CAPITAL_API_KEY = 'test-api-key';
   });
 
-  it('should handle OPTIONS preflight', async () => {
+  it('should not answer CORS preflights (the app is same-origin) nor forward them', async () => {
     const { req, res } = createMocks({ method: 'OPTIONS' });
 
     await sessionHandler(req, res);
-    expect(res.statusCode).toBe(200);
-    expect(res.setHeader).toHaveBeenCalledWith('Access-Control-Allow-Methods', expect.stringContaining('PUT'));
-    expect(res.setHeader).toHaveBeenCalledWith('Access-Control-Allow-Methods', expect.stringContaining('DELETE'));
+    expect(res.statusCode).toBe(405);
+    expect(Object.keys(res.headers).filter((h) => h.startsWith('access-control-'))).toEqual([]);
+    expect(request).not.toHaveBeenCalled();
   });
 
   it('should inject X-CAP-API-KEY and call Capital.com directly', async () => {

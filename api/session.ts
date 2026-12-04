@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { Agent, request } from 'undici';
+import { forwardUpstreamHeaders } from './_security.js';
 
 /**
  * Capital.com API base URLs
@@ -17,13 +18,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const method = req.method || 'GET';
   console.log('[StabilityTrace] Session handler started');
 
-  // CORS Preflight
+  // The app calls /api same-origin: there is no CORS preflight to answer.
   if (method === 'OPTIONS') {
-    res.statusCode = 200;
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Environment, CST, X-SECURITY-TOKEN');
-    res.setHeader('Access-Control-Max-Age', '86400');
+    res.statusCode = 405;
     res.end();
     return;
   }
@@ -107,15 +104,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     console.log(`[StabilityTrace] Capital.com session response: ${statusCode}`);
 
     // Forward response headers, especially CST and X-SECURITY-TOKEN
-    Object.entries(headers).forEach(([key, value]) => {
-      if (value && !['transfer-encoding', 'content-length'].includes(key.toLowerCase())) {
-        res.setHeader(key, value);
-      }
-    });
-
-    // CORS headers
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Expose-Headers', 'CST, X-SECURITY-TOKEN, Content-Type');
+    forwardUpstreamHeaders(res, headers);
     res.statusCode = statusCode;
 
     if (body) {
@@ -130,7 +119,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     if (!res.headersSent) {
       res.statusCode = 500;
       res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Access-Control-Allow-Origin', '*');
       res.end(JSON.stringify({ error: 'Session Error', message: (err as Error).message }));
     }
   }

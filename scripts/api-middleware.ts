@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Connect, Logger } from 'vite';
 import { isApiPath, resolveApiRoute } from './api-routes';
+import { rejectReason } from './request-guard';
 
 /**
  * Connect middleware behind /api (see vite-api-plugin.ts). Kept free of runtime
@@ -27,6 +28,18 @@ export function createApiMiddleware(
   return async (req, res, next) => {
     const url = req.url ?? '';
     if (!isApiPath(url)) return next();
+
+    const refused = rejectReason(req);
+    if (refused) {
+      logger.warn(`[api] refused ${req.method} ${url.split('?', 1)[0]}: foreign ${refused} header`, {
+        timestamp: true,
+      });
+      sendJson(res, 403, {
+        errorCode: 'PROXY_FORBIDDEN_CALLER',
+        developerMessage: 'The local API only serves the app itself, opened on localhost or 127.0.0.1.',
+      });
+      return;
+    }
 
     const route = resolveApiRoute(url);
     const file = route && path.join(root, route);

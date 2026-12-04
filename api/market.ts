@@ -29,7 +29,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     if (!res.headersSent) {
       res.statusCode = 500;
       res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Access-Control-Allow-Origin', '*');
       res.end(JSON.stringify({ error: 'Internal Server Error', message: (err as Error).message }));
     }
   }

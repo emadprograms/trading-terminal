@@ -75,7 +75,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
             if (!res.headersSent) {
               res.statusCode = 400;
               res.setHeader('Content-Type', 'application/json');
-              res.setHeader('Access-Control-Allow-Origin', '*');
               const errMsg = err.errors ? err.errors.map((e: any) => e.message).join(', ') : err.message;
               res.end(JSON.stringify({
                 errorCode: 'PROXY_VALIDATION_ERROR',
@@ -88,7 +87,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           if (!res.headersSent) {
             res.statusCode = 400;
             res.setHeader('Content-Type', 'application/json');
-            res.setHeader('Access-Control-Allow-Origin', '*');
             res.end(JSON.stringify({
               errorCode: 'PROXY_VALIDATION_ERROR',
               developerMessage: 'Invalid JSON payload'
@@ -106,7 +104,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     if (!res.headersSent) {
       res.statusCode = 500;
       res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Access-Control-Allow-Origin', '*');
       res.end(JSON.stringify({ error: 'Internal Server Error', message: (err as Error).message }));
     }
   }

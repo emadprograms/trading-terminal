@@ -2,6 +2,7 @@ console.log('[StabilityTrace] Loading _utils.ts');
 import { Agent, request } from 'undici';
 import { Readable } from 'stream';
 import type { IncomingMessage, ServerResponse } from 'http';
+import { forwardUpstreamHeaders } from './_security.js';
 
 /**
  * Shared undici Agent configured to force HTTP/1.1.
@@ -55,14 +56,9 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
   const method = req.method || 'GET';
   console.log(`[StabilityTrace] proxyRequest called for path: ${path}, method: ${method}`);
   
-  // CORS Preflight
+  // The app calls /api same-origin: there is no CORS preflight to answer.
   if (method === 'OPTIONS') {
-    console.log('[StabilityTrace] Handling OPTIONS preflight');
-    res.statusCode = 200;
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Environment, CST, X-SECURITY-TOKEN, x-env, x-inject-error');
-    res.setHeader('Access-Control-Max-Age', '86400');
+    res.statusCode = 405;
     res.end();
     return;
   }
@@ -77,7 +73,6 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
     console.log(`[StabilityTrace] Injecting mock error: ${statusCode}`);
     res.statusCode = statusCode;
     res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Access-Control-Allow-Origin', '*');
     res.end(JSON.stringify({
       errorCode: 'mock_error_injected',
       developerMessage: `Mocked error injected by x-inject-error header: ${statusCode}`
@@ -145,15 +140,7 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
 
     console.log(`[StabilityTrace] Capital.com Response: ${statusCode}`);
 
-    // Set response headers
-    Object.entries(headers).forEach(([key, value]) => {
-      if (value && !['transfer-encoding', 'content-length'].includes(key.toLowerCase())) {
-        res.setHeader(key, value);
-      }
-    });
-
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Expose-Headers', 'CST, X-SECURITY-TOKEN');
+    forwardUpstreamHeaders(res, headers);
     res.statusCode = statusCode;
 
     // Stream body to response
@@ -169,9 +156,8 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
     if (!res.headersSent) {
       res.statusCode = 502;
       res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.end(JSON.stringify({ 
-        error: 'Proxy Error', 
+      res.end(JSON.stringify({
+        error: 'Proxy Error',
         message: (error as Error).message,
       }));
     }

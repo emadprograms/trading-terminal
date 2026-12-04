@@ -12,13 +12,17 @@ export default defineConfig(() => {
     // apiPlugin serves /api/* from api/*.ts (Capital.com proxy) in both
     // `npm run dev` and `npm start` (vite preview), using keys from .env.local.
     plugins: [react(), apiPlugin()],
+    // The app is served and used same-origin, so no CORS grant at all: Vite's
+    // default would let pages on any other localhost port read what it serves.
     server: {
       host: '127.0.0.1',
       port: 3001,
+      cors: false,
     },
     preview: {
       host: '127.0.0.1',
       port: 3001,
+      cors: false,
     },
   }
 })
