@@ -7,7 +7,7 @@ import { request } from 'undici';
 import { http, HttpResponse } from 'msw';
 import { server } from '../setup';
 import { createApiMiddleware } from '../../scripts/api-middleware';
-import { api, createSession, switchSessionAccount } from '../../src/services/client';
+import { api, createSession, fetchSessionAccount, switchSessionAccount } from '../../src/services/client';
 import { tradeApi } from '../../src/services/trade';
 import { marketApi } from '../../src/services/market';
 import { accountApi } from '../../src/services/account';
@@ -83,6 +83,7 @@ describe('every call the app makes is still forwarded', () => {
   it.each<[string, () => Promise<unknown>, string]>([
     ['login', () => createSession('DEMO'), 'POST /api/v1/session'],
     ['account switch', () => switchSessionAccount('123'), 'PUT /api/v1/session'],
+    ['active account', () => fetchSessionAccount(), 'GET /api/v1/session'],
     ['keep-alive', () => api.get('ping?_t=1'), 'GET /api/v1/ping'],
     ['accounts', () => accountApi.fetchAccounts(), 'GET /api/v1/accounts'],
     ['candles', () => marketApi.fetchCandles('OIL_CRUDE', '1min', { max: 10, from: '2026-01-01T00:00:00', to: '2026-01-02T00:00:00' }), 'GET /api/v1/prices/OIL_CRUDE'],
@@ -141,7 +142,11 @@ describe('everything else is refused without reaching the broker', () => {
     ['GET', '/api/market/v1/positions'],
     ['GET', '/api/market/v1/accounts'],
     ['GET', '/api/session/v1/accounts'],
+    ['GET', '/api/session/v1/positions'],
     ['GET', '/api/session/encryptionKey'],
+    ['GET', '/api/session/v1/session/encryptionKey'],
+    ['GET', '/api/session/'],
+    ['GET', '/api/session/v1/session/'],
     ['POST', '/api/accounts/v1/accounts/topUp'],
     ['PUT', '/api/accounts/v1/accounts/preferences'],
     ['GET', '/api/order/v1/session'],
@@ -153,9 +158,11 @@ describe('everything else is refused without reaching the broker', () => {
     ['GET', '/api/market/v1/markets/'],
     ['GET', '/api/market//v1/markets'],
     // methods the app never uses
-    ['GET', '/api/session'],
+    ['HEAD', '/api/session'],
     ['DELETE', '/api/session'],
+    ['DELETE', '/api/session/v1/session'],
     ['PATCH', '/api/session'],
+    ['OPTIONS', '/api/session'],
     ['OPTIONS', '/api/order/v1/positions'],
     ['DELETE', '/api/market/v1/prices/US100'],
     ['PUT', '/api/market/v1/markets/US100'],
@@ -207,7 +214,7 @@ describe('everything else is refused without reaching the broker', () => {
   it('names the allowed methods on a 405', async () => {
     const res = await throughProxy('OPTIONS', '/api/session');
     expect(res.statusCode).toBe(405);
-    expect(res.headers.allow).toBe('POST, PUT');
+    expect(res.headers.allow).toBe('GET, POST, PUT');
   });
 
   it.each([

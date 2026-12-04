@@ -28,6 +28,7 @@ const calls = [
   ['place order', orderHandler, 'POST', '/api/order/v1/positions', marketOrder],
   ['close position', orderHandler, 'DELETE', '/api/order/v1/positions/DEAL-1', undefined],
   ['ping', pingHandler, 'GET', '/api/ping', undefined],
+  ['active account', sessionHandler, 'GET', '/api/session', undefined],
 ] as const;
 
 describe('LIVE trading needs ALLOW_LIVE_TRADING=true', () => {

@@ -10,8 +10,11 @@ const CAPITAL_LIVE_URL = 'https://api-capital.backend-capital.com';
 
 const sharedAgent = new Agent({ allowH2: false });
 
-/** Log in (POST) and switch the active account (PUT). Nothing else. */
-const ROUTES: readonly AllowedRoute[] = [{ methods: ['POST', 'PUT'], path: /^\/api\/v1\/session$/ }];
+/** Log in (POST), read the active account (GET) and switch it (PUT). Nothing else. */
+const ROUTES: readonly AllowedRoute[] = [{ methods: ['GET', 'POST', 'PUT'], path: /^\/api\/v1\/session$/ }];
+
+/** The only broker response headers a GET passes back: those needed to read the body. */
+const READ_RESPONSE_HEADERS: ReadonlySet<string> = new Set(['content-type', 'content-encoding']);
 
 /**
  * Granular proxy handler for Authentication & Session.
@@ -100,8 +103,16 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     console.log(`[StabilityTrace] Capital.com session response: ${statusCode}`);
 
-    // Forward response headers, especially CST and X-SECURITY-TOKEN
-    forwardUpstreamHeaders(res, headers);
+    if (method === 'GET') {
+      // The app only needs the body of a read: no tokens or cookies go back, and nothing
+      // may be cached (an old answer could name an account that is no longer active).
+      const bodyHeaders = Object.entries(headers).filter(([name]) => READ_RESPONSE_HEADERS.has(name.toLowerCase()));
+      forwardUpstreamHeaders(res, Object.fromEntries(bodyHeaders));
+      res.setHeader('Cache-Control', 'no-store');
+    } else {
+      // Forward response headers, especially CST and X-SECURITY-TOKEN
+      forwardUpstreamHeaders(res, headers);
+    }
     res.statusCode = statusCode;
 
     if (body) {
