@@ -187,12 +187,9 @@ class WebSocketManager {
           buffer.push({ bid, ofr, timestamp });
           this.bufferedTicks.set(epic, buffer);
         } else {
+          // Price alerts are evaluated by the alert engine (useAlertStore), which
+          // listens to usePriceStore -- no per-tick import or circular dependency.
           usePriceStore.getState().updatePrice(epic, bid, ofr, timestamp);
-          
-          // Evaluate alerts with the new price
-          import('../store/useAlertStore').then(({ useAlertStore }) => {
-             useAlertStore.getState().evaluatePrice(epic, bid);
-          });
         }
       }
 
