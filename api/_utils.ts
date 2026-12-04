@@ -2,7 +2,7 @@ console.log('[StabilityTrace] Loading _utils.ts');
 import { Agent, request } from 'undici';
 import { Readable } from 'stream';
 import type { IncomingMessage, ServerResponse } from 'http';
-import { forwardUpstreamHeaders } from './_security.js';
+import { authorizeEnvironment, forwardUpstreamHeaders, type TradingEnvironment } from './_security.js';
 
 /**
  * Shared undici Agent configured to force HTTP/1.1.
@@ -19,12 +19,11 @@ const CAPITAL_DEMO_URL = 'https://demo-api-capital.backend-capital.com';
 const CAPITAL_LIVE_URL = 'https://api-capital.backend-capital.com';
 
 /**
- * Resolve the Capital.com target URL and API key based on the environment.
- * The environment is determined by the X-Environment header from the frontend.
+ * Resolve the Capital.com target URL and API key for an (already authorized)
+ * environment.
  */
-function getCapitalTarget(req: IncomingMessage): { baseUrl: string; apiKey: string } {
-  const envHeader = (req.headers['x-environment'] as string) || 'DEMO';
-  const isLive = envHeader.toUpperCase() === 'LIVE';
+function getCapitalTarget(environment: TradingEnvironment): { baseUrl: string; apiKey: string } {
+  const isLive = environment === 'LIVE';
 
   const apiKey = isLive
     ? (process.env.CAPITAL_API_KEY_LIVE || process.env.CAPITAL_API_KEY || '')
@@ -63,8 +62,11 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
     return;
   }
 
+  const environment = authorizeEnvironment(req, res);
+  if (!environment) return;
+
   // Resolve Capital.com target directly (no intermediate proxy)
-  const { baseUrl, apiKey } = getCapitalTarget(req);
+  const { baseUrl, apiKey } = getCapitalTarget(environment);
 
   // Error Injection for Testing
   const injectError = req.headers['x-inject-error'];

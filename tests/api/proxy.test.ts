@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { request } from 'undici';
 import sessionHandler from '../../api/session';
 import { Readable, PassThrough } from 'stream';
@@ -40,6 +40,8 @@ function createMocks(options: any = {}) {
 }
 
 describe('session handler (direct-to-Capital.com)', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.CAPITAL_API_KEY = 'test-api-key';
@@ -94,9 +96,10 @@ describe('session handler (direct-to-Capital.com)', () => {
     expect(res.statusCode).toBe(200);
   });
 
-  it('should route to LIVE Capital.com when X-Environment is LIVE', async () => {
+  it('should route to LIVE Capital.com when X-Environment is LIVE and LIVE is allowed', async () => {
     process.env.CAPITAL_API_KEY_LIVE = 'live-api-key';
-    
+    vi.stubEnv('ALLOW_LIVE_TRADING', 'true'); // the refusal itself is covered in live-gate.test.ts
+
     (request as any).mockResolvedValue({
       statusCode: 200,
       headers: { 'content-type': 'application/json' },

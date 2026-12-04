@@ -42,7 +42,11 @@ The terminal is heavily optimized for keyboard-driven execution to ensure trader
 - Environment variables configured in `.env.local` (read server-side only by the `/api` handlers):
   - `CAPITAL_API_KEY_DEMO`
   - `CAPITAL_API_KEY_LIVE`
-  - `CAPITAL_USER` / `CAPITAL_PASSWORD` (optional, injected into the login request)
+  - `CAPITAL_USER` / `CAPITAL_PASSWORD` (optional, injected into the login request; `VITE_CAPITAL_USER` / `VITE_CAPITAL_PASSWORD` are accepted as fallbacks)
+  - `ALLOW_LIVE_TRADING=true` (optional; **required for LIVE**, see below)
+
+### LIVE trading is opt-in
+The server refuses every `LIVE` request (login included) with HTTP 403 unless `ALLOW_LIVE_TRADING` is exactly `true` in its environment (`.env.local` or the shell). Without it only DEMO works. The app asks the server (`GET /api/config`) and disables the LIVE button accordingly; reload the page after changing the value.
 
 ### Running Locally
 1. Install dependencies: `npm install`.

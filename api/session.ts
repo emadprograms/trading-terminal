@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { Agent, request } from 'undici';
-import { forwardUpstreamHeaders } from './_security.js';
+import { authorizeEnvironment, forwardUpstreamHeaders } from './_security.js';
 
 /**
  * Capital.com API base URLs
@@ -26,8 +26,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   try {
-    const envHeader = (req.headers['x-environment'] as string) || 'DEMO';
-    const isLive = envHeader.toUpperCase() === 'LIVE';
+    const environment = authorizeEnvironment(req, res);
+    if (!environment) return;
+    const isLive = environment === 'LIVE';
 
     const baseUrl = isLive ? CAPITAL_LIVE_URL : CAPITAL_DEMO_URL;
     const apiKey = isLive
@@ -40,7 +41,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const targetPath = subPath.startsWith('/v1') ? `/api${subPath}` : `/api/v1/session${subPath}`;
     const targetUrl = `${baseUrl}${targetPath}`;
 
-    console.log(`[StabilityTrace] Session: ${method} -> ${targetUrl}, env=${envHeader}`);
+    console.log(`[StabilityTrace] Session: ${method} -> ${targetUrl}, env=${environment}`);
 
     let bodyBuffer: Buffer | undefined;
     if (['POST', 'PUT', 'PATCH'].includes(method)) {
