@@ -373,6 +373,70 @@ function closingAction(details: any): any | undefined {
   return actions.find((a: any) => /CLOSED|DELETED/i.test(String(a?.actionType || '')));
 }
 
+/**
+ * Capital reports one fill under several statuses (ACCEPTED, immediately followed by OPENED /
+ * CLOSED). Reports that agree on deal, side, size and level, carry DIFFERENT statuses and lie at
+ * most this far apart describe the same fill. Two reports with the same status are two fills.
+ */
+export const SAME_FILL_WINDOW_MS = 5000;
+
+interface RawFill {
+  a: any;
+  timestamp: number;
+}
+
+const isTwinReport = (x: RawFill, y: RawFill): boolean =>
+  x.a.dealId === y.a.dealId &&
+  x.a.status !== y.a.status &&
+  x.a.details.direction === y.a.details.direction &&
+  x.a.details.size === y.a.details.size &&
+  x.a.details.level === y.a.details.level &&
+  Math.abs(x.timestamp - y.timestamp) <= SAME_FILL_WINDOW_MS;
+
+/** True when `report` is another account of the fill already represented by `fill`. */
+function isSameFill(fill: Execution, report: Execution): boolean {
+  const known = fill.reports;
+  const added = report.reports;
+  if (!known || !added) return false;
+  if (added.some(r => known.some(k => k.id === r.id))) return true;
+  return (
+    fill.dealId === report.dealId &&
+    fill.action === report.action &&
+    fill.direction === report.direction &&
+    fill.size === report.size &&
+    fill.price === report.price &&
+    Math.abs(fill.timestamp - report.timestamp) <= SAME_FILL_WINDOW_MS &&
+    added.every(r => known.every(k => k.status !== r.status))
+  );
+}
+
+/**
+ * One execution per fill. The earliest report represents the fill, so its id survives later reads
+ * that add (or, once the look-back window has moved on, lose) other reports. Keeps the list order.
+ */
+function collapseRepeatedReports(history: Execution[]): Execution[] {
+  const fills: { index: number; execution: Execution }[] = [];
+  history
+    .map((execution, index) => ({ execution, index }))
+    .sort((x, y) => x.execution.timestamp - y.execution.timestamp)
+    .forEach(({ execution, index }) => {
+      let match: (typeof fills)[number] | undefined;
+      // Latest first: with several candidates the nearest in time is the likeliest.
+      for (let i = fills.length - 1; i >= 0 && !match; i--) {
+        if (execution.timestamp - fills[i].execution.timestamp > SAME_FILL_WINDOW_MS) break;
+        if (isSameFill(fills[i].execution, execution)) match = fills[i];
+      }
+      if (!match) {
+        fills.push({ index, execution });
+        return;
+      }
+      const known = match.execution.reports!;
+      const added = execution.reports!.filter(r => known.every(k => k.id !== r.id));
+      if (added.length) match.execution = { ...match.execution, reports: [...known, ...added] };
+    });
+  return fills.sort((x, y) => x.index - y.index).map(f => f.execution);
+}
+
 /** ENTRY/EXIT from explicit payload signals, strongest first; undefined when the payload is silent. */
 function explicitAction(activity: any): 'ENTRY' | 'EXIT' | undefined {
   const d = activity.details || {};
@@ -419,19 +483,27 @@ export function mapActivitiesToExecutions(
   });
   context.positions.forEach(p => entrySide.set(p.dealId, p.direction));
 
-  return fills.map(({ a, timestamp }) => {
+  /** What the payload says about the fill, in this report or in another one of the same fill. */
+  const statedAction = (fill: RawFill) =>
+    explicitAction(fill.a) ??
+    fills.filter(other => isTwinReport(fill, other)).map(other => explicitAction(other.a)).find(Boolean);
+
+  return fills.map(fill => {
+    const { a, timestamp } = fill;
     const d = a.details;
     const rawDirection: OrderDirection = d.direction;
     const dealId: string = closingAction(d)?.affectedDealId || a.dealId;
     const knownSide = entrySide.get(dealId);
     const action =
-      explicitAction(a) ?? (knownSide && rawDirection && rawDirection !== knownSide ? 'EXIT' : 'ENTRY');
+      statedAction(fill) ?? (knownSide && rawDirection && rawDirection !== knownSide ? 'EXIT' : 'ENTRY');
     if (action === 'ENTRY' && !knownSide && rawDirection) entrySide.set(dealId, rawDirection);
     const direction = action === 'EXIT' && knownSide ? opposite(knownSide) : rawDirection;
+    // One id per report: activity dealId + reported side + report time (ms).
+    const id = `${a.dealId}_${rawDirection}_${timestamp}`;
 
     return {
-      // One id per fill: activity dealId + reported side + fill time (ms).
-      id: `${a.dealId}_${rawDirection}_${timestamp}`,
+      id,
+      reports: [{ id, status: String(a.status) }],
       dealId,
       epic: a.epic || '',
       size: Math.abs(d.size || 0),
@@ -449,6 +521,7 @@ export function mapActivitiesToExecutions(
  * Merge freshly mapped history executions into the existing list.
  *  - history executions are identified by id (re-mapped versions replace old ones; ones
  *    outside the fetched window are kept);
+ *  - several reports of one fill, from this read or across reads, become one execution;
  *  - locally recorded executions are replaced one-to-one by the closest history record with
  *    the same dealId and action within LOCAL_EXECUTION_MATCH_WINDOW_MS (same size preferred),
  *    otherwise kept.
@@ -456,7 +529,7 @@ export function mapActivitiesToExecutions(
 export function mergeExecutions(existing: Execution[], fresh: Execution[]): Execution[] {
   const freshById = new Map<string, Execution>();
   fresh.forEach(e => freshById.set(e.id, e));
-  const uniqueFresh = Array.from(freshById.values());
+  const uniqueFresh = collapseRepeatedReports(Array.from(freshById.values()));
 
   // Candidate (local, history) pairs, best first: same size beats any size mismatch,
   // then closest in time. Assigned greedily so each record is used at most once.
@@ -482,5 +555,6 @@ export function mergeExecutions(existing: Execution[], fresh: Execution[]): Exec
   const kept = existing.filter(e =>
     e.source === 'history' ? !freshById.has(e.id) : !supersededLocals.has(e),
   );
-  return [...kept, ...uniqueFresh];
+  // Locally recorded executions have no reports, so they are never collapsed.
+  return collapseRepeatedReports([...kept, ...uniqueFresh]);
 }

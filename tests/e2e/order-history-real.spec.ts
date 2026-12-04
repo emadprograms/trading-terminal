@@ -3,7 +3,7 @@ import { test, expect } from './mocked-test';
 test.describe('Order History & Netting Engine (Real Flow)', () => {
   test('should parse mapped executions into grouped trades and display them in sidebar', async ({ page }) => {
     // Navigate to the app
-    await page.goto('http://localhost:3001');
+    await page.goto('/');
 
     // Intercept API calls to prevent the app from fetching real historical data
     // and overwriting our injected mocked executions.

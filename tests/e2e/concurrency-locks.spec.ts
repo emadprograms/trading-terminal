@@ -58,7 +58,8 @@ test.describe('Concurrency and Locks E2E', () => {
       ] } });
     });
 
-
+    // The positions snapshot is only applied together with the working orders
+    await page.route('**/api/order/v1/workingorders**', route => route.fulfill({ status: 200, json: { workingOrders: [] } }));
 
     // Navigate to the app
     await page.goto('/');

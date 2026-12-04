@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { test, expect } from './mocked-test';
+import { hoveredExecutions, showSingleChart } from './chart-test-utils';
 
 /**
  * Stacked Execution Markers — Hover Hit-Zone Regression Tests
@@ -14,6 +15,8 @@ import { test, expect } from './mocked-test';
  * - Each test uses its own addInitScript + page.goto to avoid script accumulation
  * - The crosshair move handler compares param.point.y (chart-relative) to markerCenterY
  * - page.mouse.move() takes viewport-absolute coordinates, so we add canvas bounding box offsets
+ * - The price data is daily and the fills are intraday, so only a 1D chart has a candle for them
+ *   (a fill is never snapped to a neighbouring candle). The tests show that single chart.
  */
 
 // Shared price data: 3 candles around the execution date
@@ -126,7 +129,7 @@ async function setupRouteMocks(page: Page) {
 }
 
 /**
- * Boot the app with injected executions.
+ * Boot the app with injected executions on a single 1D chart.
  * Sets auth tokens + trade-storage via addInitScript, then navigates.
  * Also installs a canvas fillStyle spy to detect marker draw calls.
  */
@@ -204,6 +207,7 @@ async function bootWithExecutions(page: Page, executions: any[]) {
   }, executions);
 
   await page.goto('/');
+  await showSingleChart(page, '1D');
 
   // Wait for the chart to render and markers to be computed
   await page.waitForFunction(
@@ -299,7 +303,7 @@ async function getMarkerCoordinates(
       }
 
       // Get canvas bounding box for viewport-absolute conversion
-      const canvas = document.querySelector('canvas');
+      const canvas = chart.chartElement().querySelector('canvas');
       const box = canvas ? canvas.getBoundingClientRect() : { left: 0, top: 0 };
 
       return {
@@ -338,7 +342,7 @@ async function getPriceCoordinates(page: Page, price: number, timeStr: string) {
       const cy = series.priceToCoordinate(p);
       if (cy === null) throw new Error('Could not get Y for price: ' + p);
 
-      const canvas = document.querySelector('canvas');
+      const canvas = chart.chartElement().querySelector('canvas');
       const box = canvas ? canvas.getBoundingClientRect() : { left: 0, top: 0 };
 
       return {
@@ -385,6 +389,11 @@ test.describe('Stacked Execution Markers — Hover Hit-Zone Regression', () => {
       () => (window as any).__TEST_HOVERED_EXECUTIONS__ ?? []
     );
     expect(hovered.length).toBe(0);
+
+    // Control: on this chart the arrow of the same fill does react.
+    const arrow = await getMarkerCoordinates(page, { direction: 'BUY', candleEdgePrice: 149, timeStr: '2023-11-14' });
+    await page.mouse.move(arrow.viewportX, arrow.viewportMarkerCenterY);
+    await expect.poll(async () => (await hoveredExecutions(page)).length).toBe(1);
   });
 
   // --------------------------------------------------------------------------
@@ -494,7 +503,7 @@ test.describe('Stacked Execution Markers — Hover Hit-Zone Regression', () => {
 
     // Get the canvas bounding box and move 200px below its bottom edge
     const canvasBox = await page.evaluate(() => {
-      const canvas = document.querySelector('canvas');
+      const canvas = (window as any).__TEST_CHART_API__.chartElement().querySelector('canvas');
       if (!canvas) return { bottom: 500, left: 100, width: 800 };
       const r = canvas.getBoundingClientRect();
       return { bottom: r.bottom, left: r.left, width: r.width };
@@ -510,6 +519,11 @@ test.describe('Stacked Execution Markers — Hover Hit-Zone Regression', () => {
       () => (window as any).__TEST_HOVERED_EXECUTIONS__ ?? []
     );
     expect(hovered.length).toBe(0);
+
+    // Control: on this chart the arrow of the same fill does react (SELL: above the high, 151).
+    const arrow = await getMarkerCoordinates(page, { direction: 'SELL', candleEdgePrice: 151, timeStr: '2023-11-14' });
+    await page.mouse.move(arrow.viewportX, arrow.viewportMarkerCenterY);
+    await expect.poll(async () => (await hoveredExecutions(page)).length).toBe(1);
   });
 
   // --------------------------------------------------------------------------

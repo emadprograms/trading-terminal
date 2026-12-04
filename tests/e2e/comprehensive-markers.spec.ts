@@ -1,23 +1,26 @@
 import { test, expect } from './mocked-test';
+import {
+  ARROW_CENTRE_OFFSET, chartPoint, executionMarkers, hoveredExecutions, showExtendedHours, showSingleChart,
+} from './chart-test-utils';
 
 test.describe('Comprehensive Marker System', () => {
   test.beforeEach(async ({ page }) => {
     // Basic auth mocks
-    await page.route('**/session', async route => {
+    await page.route('**/api/session', async route => {
       await route.fulfill({
         status: 200,
         headers: { 'cst': 'mock-cst-token', 'x-security-token': 'mock-security-token' },
         json: { accountType: 'CFD', clientId: 'mock' }
       });
     });
-    await page.route('**/ping*', route => route.fulfill({ status: 200, json: { status: 'OK' } }));
-    await page.route('**/session/accounts', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock', accountName: 'Mock', accountType: 'CFD', preferred: true }] } }));
-    await page.route('**/accounts', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock', status: 'ENABLED', balance: { balance: 10000 }, currency: 'USD' }] } }));
-    await page.route('**/workingorders**', route => route.fulfill({ status: 200, json: { workingOrders: [] } }));
-    await page.route('**/positions**', route => route.fulfill({ status: 200, json: { positions: [] } }));
-    await page.route('**/markets*', route => route.fulfill({ status: 200, json: { markets: [{ epic: 'SPY', instrumentName: 'SPY', expiry: '-', lotSize: 1, currencies: [{ symbol: '$' }] }] } }));
-    await page.route('**/watchlist*', route => route.fulfill({ status: 200, json: { id: '1', name: 'My Watchlist', markets: [{ epic: 'SPY', instrumentName: 'SPY', updateTime: '', updateTimeUTC: '' }] } }));
-    await page.route('**/history/activity*', route => {
+    await page.route('**/api/ping*', route => route.fulfill({ status: 200, json: { status: 'OK' } }));
+    await page.route('**/api/session/accounts', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock', accountName: 'Mock', accountType: 'CFD', preferred: true }] } }));
+    await page.route('**/api/accounts/v1/accounts*', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock', status: 'ENABLED', balance: { balance: 10000 }, currency: 'USD' }] } }));
+    await page.route('**/api/order/v1/workingorders**', route => route.fulfill({ status: 200, json: { workingOrders: [] } }));
+    await page.route('**/api/order/v1/positions**', route => route.fulfill({ status: 200, json: { positions: [] } }));
+    await page.route('**/api/market/v1/markets*', route => route.fulfill({ status: 200, json: { markets: [{ epic: 'SPY', instrumentName: 'SPY', expiry: '-', lotSize: 1, currencies: [{ symbol: '$' }] }] } }));
+    await page.route('**/api/watchlist*', route => route.fulfill({ status: 200, json: { id: '1', name: 'My Watchlist', markets: [{ epic: 'SPY', instrumentName: 'SPY', updateTime: '', updateTimeUTC: '' }] } }));
+    await page.route('**/api/order/v1/history/activity*', route => {
       route.fulfill({
         status: 200,
         json: {
@@ -60,7 +63,7 @@ test.describe('Comprehensive Marker System', () => {
     });
     
     // Mock prices
-    await page.route('**/prices/*', route => {
+    await page.route('**/api/market/v1/prices/*', route => {
       return route.fulfill({
         status: 200, 
         json: {
@@ -122,25 +125,36 @@ test.describe('Comprehensive Marker System', () => {
 
     await page.goto('/');
     
-    // Give it a moment to render the chart and markers
-    await page.waitForTimeout(4000);
-    
-    const markers = await page.evaluate(() => (window as any).__TEST_MARKERS__ || []);
-    // Out of bounds marker (2020) will be in markers, but its x-coordinate will be null when rendering.
-    // The plugin shouldn't crash.
-    expect(markers).toHaveLength(4);
+    // One 5-minute chart; the fills are at 05:00 New York time, so extended hours must be shown.
+    await showSingleChart(page);
+    await showExtendedHours(page);
 
-    // Assert that multiple draw calls occurred, proving stacking/rendering worked despite the out-of-bounds marker.
-    const drawCalls = await page.evaluate(() => window.__MOCK_DRAW_CALLS || []);
-    expect(drawCalls.length).toBeGreaterThan(0);
+    // A fill is drawn on the candle that contains it, and only if that candle is loaded:
+    // 'old-1' (2020) has none, so it is not drawn and never snapped onto another candle.
+    const first = Date.UTC(2024, 0, 1, 10, 0) / 1000;
+    const second = Date.UTC(2024, 0, 1, 10, 5) / 1000;
+    await expect
+      .poll(async () => (await executionMarkers(page)).map(m => `${m.id} @ ${m.time}`).sort())
+      .toEqual([
+        `single-buy_BUY_${second * 1000} @ ${second}`,
+        `stack-1_SELL_${first * 1000} @ ${first}`,
+        `stack-2_SELL_${first * 1000} @ ${first}`,
+      ]);
+    const received = await page.evaluate(() => (window as any).useTradeStore.getState().executions.map((e: any) => e.dealId));
+    expect(received).toContain('old-1');
 
-    // Verify hover logic strictly follows 2D distance.
-    // Move to 100, 100 (a completely random place on the canvas)
-    await page.mouse.move(100, 100);
-    await page.waitForTimeout(500);
-    
-    // Assert NO hovered executions were triggered because distance > 15px radius.
-    const hoveredExecs = await page.evaluate(() => (window as any).__TEST_HOVERED_EXECUTIONS__ || []);
-    expect(hoveredExecs).toEqual([]); // Should be exactly empty!
+    // Assert that draw calls occurred, proving stacking/rendering worked despite the fill without a candle.
+    await expect.poll(() => page.evaluate(() => (window.__MOCK_DRAW_CALLS || []).length)).toBeGreaterThan(0);
+
+    // Verify hover logic strictly follows 2D distance: the BUY arrow hangs below its candle's low (190).
+    const arrow = await chartPoint(page, second, 190);
+    await page.mouse.move(arrow.x, arrow.y + ARROW_CENTRE_OFFSET, { steps: 3 });
+    await expect.poll(() => hoveredExecutions(page)).toEqual([expect.objectContaining({ price: 195, direction: 'BUY' })]);
+
+    // Same candle, far from any arrow: nothing may stay hovered (distance > 15px radius).
+    const empty = await chartPoint(page, second, 200);
+    expect(Math.abs(empty.y - arrow.y)).toBeGreaterThan(30);
+    await page.mouse.move(empty.x, empty.y, { steps: 3 });
+    await expect.poll(() => hoveredExecutions(page)).toEqual([]);
   });
 });
