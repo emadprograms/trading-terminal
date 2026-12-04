@@ -1,9 +1,13 @@
 import { test, expect } from '@playwright/test';
 import { setupLiveApiProxy } from './api-proxy';
+import { DEMO_SKIP_MESSAGE, demoBrokerAllowed } from '../helpers/e2e-gating';
+import { redact } from '../helpers/redact';
+
+test.skip(!demoBrokerAllowed(process.env), DEMO_SKIP_MESSAGE);
 
 test.describe('1-Day Chart stitching', () => {
   test('stitches 30-minute data into 1-Day chart correctly', async ({ page }) => {
-    page.on('console', msg => console.log(`BROWSER: ${msg.text()}`));
+    page.on('console', msg => console.log(`BROWSER: ${redact(msg.text())}`));
     
     // Clear localStorage to ensure clean state
     await page.addInitScript(() => window.localStorage.clear());

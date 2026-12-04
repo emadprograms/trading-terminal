@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './mocked-test';
 
 test.describe('Watchlist Synchronization', () => {
   let initialSymbols: string[] = [];
@@ -34,7 +34,7 @@ test.describe('Watchlist Synchronization', () => {
           body: JSON.stringify({ success: true })
         });
       } else {
-        await route.continue();
+        await route.fallback(); // not continue(): that would skip the broker-traffic block
       }
     });
 

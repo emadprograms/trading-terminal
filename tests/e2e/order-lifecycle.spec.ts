@@ -1,8 +1,7 @@
-import { test, expect } from '@playwright/test';
-import { cleanupTestState } from './api-cleanup';
+import { test, expect } from './mocked-test';
 
 test.describe('Order Lifecycle E2E', () => {
-  test.beforeEach(async ({ page, request }) => {
+  test.beforeEach(async ({ page }) => {
     // Mock the session endpoint so the app can "login"
     await page.route('**/api/session', async route => {
       await route.fulfill({
@@ -80,11 +79,6 @@ test.describe('Order Lifecycle E2E', () => {
     await page.waitForLoadState('domcontentloaded');
 
     await page.waitForLoadState('domcontentloaded');
-
-    // We skip actually calling the real cleanup utility because it would try to hit the missing proxy URL with Playwright's APIRequestContext.
-    // However, since we're mocking, we can just intercept Playwright's own request too!
-    // But Playwright's `request` fixture doesn't use `page.route` interceptors.
-    // Instead of calling cleanupTestState(page, request), we'll let the mock test run on a clean mocked state anyway.
   });
 
   test('places market order successfully', async ({ page }) => {

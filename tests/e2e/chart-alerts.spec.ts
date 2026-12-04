@@ -1,4 +1,5 @@
-import { test, expect, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './mocked-test';
 
 const sendTick = (page: Page, epic: string, bid: number) =>
   page.evaluate(([e, b]) => {

@@ -1,5 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { setupLiveApiProxy } from './api-proxy';
+import { DEMO_SKIP_MESSAGE, demoBrokerAllowed } from '../helpers/e2e-gating';
+import { redact } from '../helpers/redact';
+
+test.skip(!demoBrokerAllowed(process.env), DEMO_SKIP_MESSAGE);
 
 test.describe.configure({ mode: 'serial' });
 
@@ -147,7 +151,8 @@ test.describe('Market Data Stitching & Lifecycle E2E', () => {
     await page.keyboard.press('Enter');
     
     await expect.poll(() => {
-      console.log('Test 4 messagesSent:', messagesSent);
+      // Every frame the app sends carries cst and securityToken.
+      console.log('Test 4 messagesSent:', messagesSent.map((m) => redact(m)));
       return messagesSent.some(m => m.includes('unsubscribe') && m.includes(nonWatchlistSymbol1));
     }, { timeout: 15000 }).toBeTruthy();
 

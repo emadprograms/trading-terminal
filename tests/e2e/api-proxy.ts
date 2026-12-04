@@ -1,4 +1,5 @@
 import { Page } from '@playwright/test';
+import { redact } from '../helpers/redact';
 
 export async function setupLiveApiProxy(page: Page) {
   const identifier = process.env.CAPITAL_USER || process.env.VITE_CAPITAL_USER;
@@ -102,8 +103,9 @@ export async function setupLiveApiProxy(page: Page) {
       } else {
           await route.fulfill({ status, headers: allowedHeaders, body: responseBody });
       }
-    } catch (error: any) {
-      console.error(`[Proxy] Fetch failed for ${targetUrl}:`, error.message);
+    } catch (error) {
+      // The error's call log lists the request headers: never print it as is.
+      console.error(`[Proxy] Fetch failed for ${targetUrl}:`, redact(error));
       await route.abort().catch(() => {});
     }
   });

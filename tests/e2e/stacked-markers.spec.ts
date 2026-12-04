@@ -1,4 +1,5 @@
-import { test, expect, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './mocked-test';
 
 /**
  * Stacked Execution Markers — Hover Hit-Zone Regression Tests

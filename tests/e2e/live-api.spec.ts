@@ -1,61 +1,48 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type APIRequestContext, type APIResponse } from '@playwright/test';
+import { DEMO_SKIP_MESSAGE, demoBrokerAllowed } from '../helpers/e2e-gating';
+import { redact } from '../helpers/redact';
+import { RunDeals, creationKind, type CleanupBroker } from '../helpers/run-deals';
+
+test.skip(!demoBrokerAllowed(process.env), DEMO_SKIP_MESSAGE);
+
+const DEMO_REST_URL = 'https://demo-api-capital.backend-capital.com/api/v1';
+
+/** Cleanup calls, authenticated with the headers of this run's own order request. */
+function demoBroker(request: APIRequestContext, headers: Record<string, string>): CleanupBroker {
+  const answer = async (response: APIResponse) => ({
+    status: response.status(),
+    body: await response.json().catch(() => null),
+  });
+  return {
+    confirm: async (dealReference) =>
+      answer(await request.get(`${DEMO_REST_URL}/confirms/${encodeURIComponent(dealReference)}`, { headers })),
+    remove: async (kind, dealId) => {
+      const collection = kind === 'position' ? 'positions' : 'workingorders';
+      return answer(await request.delete(`${DEMO_REST_URL}/${collection}/${encodeURIComponent(dealId)}`, { headers }));
+    },
+  };
+}
 
 test.describe('Live API E2E Validation', () => {
   test.setTimeout(60000);
 
-  test.afterEach(async ({ page, request }) => {
-    console.log("Running afterEach cleanup to flatten positions...");
-    try {
-      const apiKey = process.env.CAPITAL_API_KEY;
-      
-      const localTokens = await page.evaluate(() => {
-        const store = (window as any).__sessionStore?.getState();
-        return {
-          cst: store?.cst || null,
-          securityToken: store?.securityToken || null
-        };
-      });
+  let runDeals: RunDeals;
+  let orderAuth: Record<string, string>;
+  /** Session tokens seen in this run, to keep them out of the output. */
+  let secrets: string[];
 
-      if (!localTokens.cst || !localTokens.securityToken) {
-        console.warn('Missing authentication tokens for cleanup');
-        return;
-      }
+  test.beforeEach(() => {
+    runDeals = new RunDeals();
+    orderAuth = {};
+    secrets = [];
+  });
 
-      const headers = {
-        'CST': localTokens.cst,
-        'X-SECURITY-TOKEN': localTokens.securityToken,
-        'X-CAP-API-KEY': apiKey || '',
-      };
-
-      const baseUrl = 'https://demo-api-capital.backend-capital.com/api/v1';
-
-      // 1. Get all positions
-      const getPosRes = await request.get(`${baseUrl}/positions`, { headers });
-      if (getPosRes.ok()) {
-        const data = await getPosRes.json();
-        const positions = data.positions || [];
-        for (const pos of positions) {
-          const dealId = pos.position.dealId;
-          console.log(`Closing position ${dealId}...`);
-          await request.delete(`${baseUrl}/positions/${dealId}`, { headers });
-        }
-      }
-
-      // 2. Get all working orders
-      const getWoRes = await request.get(`${baseUrl}/workingorders`, { headers });
-      if (getWoRes.ok()) {
-        const data = await getWoRes.json();
-        const orders = data.workingOrders || [];
-        for (const order of orders) {
-          const dealId = order.workingOrderData.dealId;
-          console.log(`Closing working order ${dealId}...`);
-          await request.delete(`${baseUrl}/workingorders/${dealId}`, { headers });
-        }
-      }
-
-      console.log("Cleanup successful.");
-    } catch (e) {
-      console.error("Cleanup failed:", e);
+  // Closes / cancels only what this run itself created. The account may hold
+  // other positions and orders: those are never touched.
+  test.afterEach(async ({ request }, testInfo) => {
+    const report = await runDeals.cleanUp(demoBroker(request, orderAuth), (line) => console.warn(redact(line, secrets)));
+    for (const description of report.unresolved) {
+      testInfo.annotations.push({ type: 'cleanup needs a manual check', description });
     }
   });
 
@@ -97,7 +84,7 @@ test.describe('Live API E2E Validation', () => {
 
       const targetUrl = `https://demo-api-capital.backend-capital.com${targetPath}${url.search}`;
       
-      const headers = { ...req.headers(), 'x-cap-api-key': apiKey! };
+      const headers: Record<string, string> = { ...req.headers(), 'x-cap-api-key': apiKey! };
       delete headers['host'];
       delete headers['origin'];
       delete headers['referer'];
@@ -116,9 +103,18 @@ test.describe('Live API E2E Validation', () => {
         } catch(e) {}
       }
 
-      if (req.method() === 'POST' && url.pathname.includes('positions')) {
-        console.log(`[Proxy] POST positions Headers:`, headers);
-        console.log(`[Proxy] POST positions Payload:`, postData ? postData.toString() : '[NULL]');
+      secrets.push(headers['cst'], headers['x-security-token']);
+
+      // Record requests that create a deal, so cleanup knows what is ours.
+      const kind = creationKind(req.method(), url.pathname);
+      const pending = kind ? runDeals.begin(kind) : null;
+      if (pending) {
+        orderAuth = {
+          'CST': headers['cst'] ?? '',
+          'X-SECURITY-TOKEN': headers['x-security-token'] ?? '',
+          'X-CAP-API-KEY': apiKey!,
+        };
+        console.log(`[Proxy] POST ${url.pathname} Payload:`, redact(postData?.toString() ?? '[NULL]', secrets));
       }
 
       try {
@@ -132,18 +128,21 @@ test.describe('Live API E2E Validation', () => {
         const status = response.status();
         const responseHeaders = response.headers();
         
+        secrets.push(responseHeaders['cst'], responseHeaders['x-security-token']);
+
         let responseBody;
         if (responseHeaders['content-type']?.includes('application/json')) {
           responseBody = await response.json();
           console.log(`[Proxy] ${req.method()} ${url.pathname} -> ${status}`);
           if (status >= 400) {
-            console.log(`[Proxy Error]`, JSON.stringify(responseBody));
+            console.log(`[Proxy Error]`, redact(responseBody, secrets));
           }
         } else {
           responseBody = await response.body();
           console.log(`[Proxy] ${req.method()} ${url.pathname} -> ${status} (binary/text)`);
         }
-        
+        pending?.answered(status, responseBody);
+
         const allowedHeaders: Record<string, string> = {};
         const safeHeaders = ['cst', 'x-security-token', 'content-type'];
         for (const key of Object.keys(responseHeaders)) {
@@ -157,13 +156,15 @@ test.describe('Live API E2E Validation', () => {
         } else {
             await route.fulfill({ status, headers: allowedHeaders, body: responseBody });
         }
-      } catch (error: any) {
-        console.error(`[Proxy] Fetch failed for ${targetUrl}:`, error.message);
-        route.abort();
+      } catch (error) {
+        pending?.failed();
+        // The error's call log lists the request headers: never print it as is.
+        console.error(`[Proxy] Fetch failed for ${targetUrl}:`, redact(error, secrets));
+        await route.abort().catch(() => {});
       }
     });
 
-    page.on('console', msg => console.log(`[Browser] ${msg.text()}`));
+    page.on('console', msg => console.log(`[Browser] ${redact(msg.text(), secrets)}`));
 
     // 1. Navigate. The app will auto-login by hitting our proxy above.
     await page.goto('/');
@@ -174,8 +175,8 @@ test.describe('Live API E2E Validation', () => {
     } catch (e) {
       console.log("TIMED OUT! Dumping body HTML...");
       const html = await page.evaluate(() => document.body.innerHTML);
-      console.log("BODY HTML:", html.substring(0, 5000)); // First 5k chars
-      console.log("BODY END HTML:", html.substring(html.length - 5000)); // Last 5k chars
+      console.log("BODY HTML:", redact(html.substring(0, 5000), secrets)); // First 5k chars
+      console.log("BODY END HTML:", redact(html.substring(html.length - 5000), secrets)); // Last 5k chars
       throw e;
     }
 

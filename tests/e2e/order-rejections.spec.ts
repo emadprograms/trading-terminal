@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './mocked-test';
 
 test.describe('Order Rejections E2E', () => {
   test.beforeEach(async ({ page }) => {

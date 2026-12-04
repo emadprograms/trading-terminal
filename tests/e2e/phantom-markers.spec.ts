@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './mocked-test';
 
 test.describe('Phantom Markers E2E - Dual Sync Dedup', () => {
   test.beforeEach(async ({ page }) => {

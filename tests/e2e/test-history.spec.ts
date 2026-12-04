@@ -1,6 +1,10 @@
 import { test, expect } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { DEMO_SKIP_MESSAGE, demoBrokerAllowed } from '../helpers/e2e-gating';
+import { rethrowRedacted } from '../helpers/redact';
+
+test.skip(!demoBrokerAllowed(process.env), DEMO_SKIP_MESSAGE);
 
 test('fetch activities', async ({ request }) => {
   const envPath = path.resolve(process.cwd(), '.env');
@@ -22,7 +26,7 @@ test('fetch activities', async ({ request }) => {
       identifier: process.env.CAPITAL_IDENTIFIER || 'test',
       password: process.env.CAPITAL_PASSWORD || 'test'
     }
-  });
+  }).catch(rethrowRedacted); // a request error's call log lists the headers
 
   const cst = loginRes.headers()['cst'];
   const xSec = loginRes.headers()['x-security-token'];
@@ -37,7 +41,7 @@ test('fetch activities', async ({ request }) => {
       'CST': cst,
       'X-SECURITY-TOKEN': xSec
     }
-  });
+  }).catch(rethrowRedacted);
 
   const activities = await activitiesRes.json();
   console.log("ACTIVITIES:", JSON.stringify(activities, null, 2));
