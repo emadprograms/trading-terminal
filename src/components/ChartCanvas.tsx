@@ -61,17 +61,25 @@ export function ChartCanvas({
         </button>
       )}
 
-      {markers.filter(m => m.type !== 'EXECUTION').map((marker) => (
-        <BadgeWrapper 
-          key={marker.id} 
-          marker={marker} 
-          onRegister={onRegisterBadge} 
-          onClose={onCloseTrade ? () => onCloseTrade(marker.id) : undefined} 
-          onDragMarker={onDragMarker}
-          onDropMarker={onDropMarker}
-          onHoverMarker={onHoverMarker}
-        />
-      ))}
+      {/* Badges (zIndex 20) would float above the loading overlay (zIndex 10), e.g. showing the previous
+          symbol's positions while the chart reloads, so they are hidden until the chart is hydrated.
+          They stay mounted (display: contents keeps the chart container as their containing block). */}
+      <div
+        data-testid="trade-badges"
+        style={{ display: 'contents', visibility: isHydrated ? undefined : 'hidden' }}
+      >
+        {markers.filter(m => m.type !== 'EXECUTION').map((marker) => (
+          <BadgeWrapper
+            key={marker.id}
+            marker={marker}
+            onRegister={onRegisterBadge}
+            onClose={onCloseTrade ? () => onCloseTrade(marker.id) : undefined}
+            onDragMarker={onDragMarker}
+            onDropMarker={onDropMarker}
+            onHoverMarker={onHoverMarker}
+          />
+        ))}
+      </div>
       
       <CrosshairAlertButton chartContainerRef={chartContainerRef} chartRef={chartRef} priceSeriesRef={priceSeriesRef} />
     </div>

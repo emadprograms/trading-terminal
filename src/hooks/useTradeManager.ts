@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo, useCallback } from 'react';
+import React, { useEffect, useMemo, useCallback, useRef, useState } from 'react';
 import { useTradeStore } from '../store/useTradeStore';
-import { usePriceStore } from '../store/usePriceStore';
-import type { ISeriesApi, Time } from 'lightweight-charts';
-import type { ChartBar } from '../types';
-import type { TradePlugin, ChartMarker } from '../lib/TradePlugin';
+import type { DataChangedScope, ISeriesApi, MismatchDirection } from 'lightweight-charts';
+import type { ChartBar, Timeframe } from '../types';
+import { findSeriesBarAtTime, getExecutionArrowScale, type TradePlugin, type ChartMarker } from '../lib/TradePlugin';
+import { barTimeToSeconds, buildExecutionMarkers, indexSeriesBars } from '../lib/executionMarkers';
 
 interface UseTradeManagerParams {
   ticker: string;
+  timeframe: Timeframe;
+  showEth?: boolean;
   chartData: ChartBar[];
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
   chartRef: React.MutableRefObject<any>; // IChartApi
@@ -15,8 +17,93 @@ interface UseTradeManagerParams {
   pluginVersion: number;
 }
 
+/** How long a position/market-order badge is kept after it disappeared (backend netting anti-flicker). */
+export const BADGE_EXIT_DELAY_MS = 500;
+
+interface ExitDelayState<T> {
+  key: string;
+  items: T[];
+  /** id -> timestamp (ms) at which the item disappeared from the raw list; only lingering items */
+  goneAt: Map<string, number>;
+}
+
+/**
+ * Anti-flicker for Capital.com netting, which deletes the legs before it creates the netted leg.
+ * When the raw list becomes empty, the previously displayed items stay visible for `delayMs`
+ * measured from the moment EACH item disappeared (new raw arrays do not restart the delay).
+ * Any non-empty raw list is shown immediately, and a new `key` (ticker) resets the state.
+ */
+export function reduceExitDelay<T>(
+  prev: ExitDelayState<T> | null,
+  raw: T[],
+  key: string,
+  now: number,
+  delayMs: number,
+  getId: (item: T) => string
+): ExitDelayState<T> {
+  if (!prev || prev.key !== key || raw.length > 0) {
+    return { key, items: raw, goneAt: new Map() };
+  }
+
+  const items: T[] = [];
+  const goneAt = new Map<string, number>();
+  let changed = false;
+  for (const item of prev.items) {
+    const id = getId(item);
+    const since = prev.goneAt.get(id);
+    if (since === undefined) changed = true;
+    const disappearedAt = since ?? now;
+    if (now - disappearedAt < delayMs) {
+      items.push(item);
+      goneAt.set(id, disappearedAt);
+    } else {
+      changed = true;
+    }
+  }
+  return changed ? { key, items, goneAt } : prev;
+}
+
+function useExitDelayedItems<T>(raw: T[], key: string, getId: (item: T) => string, delayMs = BADGE_EXIT_DELAY_MS): T[] {
+  const committedRef = useRef<ExitDelayState<T> | null>(null);
+  const [expiryTick, setExpiryTick] = useState(0);
+
+  // Derived during render so a ticker switch never shows the previous ticker's items, not even for one frame
+  const state = useMemo(
+    () => reduceExitDelay(committedRef.current, raw, key, Date.now(), delayMs, getId),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [raw, key, expiryTick, delayMs]
+  );
+
+  useEffect(() => {
+    committedRef.current = state;
+    if (state.goneAt.size === 0) return;
+    const nextExpiry = Math.min(...state.goneAt.values()) + delayMs;
+    const timer = setTimeout(() => setExpiryTick(t => t + 1), Math.max(0, nextExpiry - Date.now()));
+    return () => clearTimeout(timer);
+  }, [state, delayMs]);
+
+  return state.items;
+}
+
+const nettedItemId = (item: any): string => String(item.dealId || item.dealReference || '');
+
+/** Time of the last bar in the series, O(log n) and without copying the data array. */
+function getLastSeriesBarTime(series: ISeriesApi<'Candlestick'>): unknown {
+  try {
+    if (typeof series.dataByIndex === 'function') {
+      return series.dataByIndex(Number.MAX_SAFE_INTEGER, -1 as MismatchDirection /* NearestLeft */)?.time;
+    }
+    const data = series.data();
+    return data.length ? data[data.length - 1].time : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function useTradeManager({
   ticker,
+  timeframe,
+  showEth = false,
   chartData,
   chartContainerRef,
   chartRef,
@@ -80,29 +167,76 @@ export function useTradeManager({
     return [...longs, ...shorts];
   }, [tickerPositions, tickerOrders]);
 
-  // Prevent flicker during Capital.com backend netting (which deletes legs before creating the netted leg)
-  const [debouncedNettedItems, setDebouncedNettedItems] = React.useState(rawNettedItems);
-  const nettingTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
-
-  useEffect(() => {
-    if (rawNettedItems.length === 0 && debouncedNettedItems.length > 0) {
-      nettingTimeoutRef.current = setTimeout(() => {
-        setDebouncedNettedItems(rawNettedItems);
-      }, 500);
-    } else {
-      if (nettingTimeoutRef.current) clearTimeout(nettingTimeoutRef.current);
-      setDebouncedNettedItems(rawNettedItems);
-    }
-    return () => {
-      if (nettingTimeoutRef.current) clearTimeout(nettingTimeoutRef.current);
-    };
-  }, [rawNettedItems]);
+  // Prevent flicker during Capital.com backend netting (which deletes legs before creating the netted leg).
+  // Keyed by ticker so a symbol switch drops the previous symbol's badges immediately.
+  const debouncedNettedItems = useExitDelayedItems(rawNettedItems, ticker, nettedItemId);
 
   const nonMarketOrders = useMemo(() => 
     tickerOrders.filter(o => o.type !== 'MARKET'),
   [tickerOrders]);
 
   const [dragPreview, setDragPreview] = React.useState<{ id: string, price: number } | null>(null);
+
+  // --- EXECUTION MARKERS ---
+  // Live candles are added with series.update() and never reach chartData, so executions are resolved
+  // against the series data. Re-resolve when the series gets a new bar or is reset (setData); ticks
+  // inside the current candle don't matter here because TradePlugin anchors arrows to the live bar.
+  const [seriesDataVersion, setSeriesDataVersion] = useState(0);
+  const hasExecutionsRef = useRef(false);
+  useEffect(() => {
+    hasExecutionsRef.current = tickerExecutions.length > 0;
+  }, [tickerExecutions]);
+
+  const priceSeries = priceSeriesRef.current;
+  useEffect(() => {
+    const series = priceSeriesRef.current;
+    if (!series || typeof series.subscribeDataChanged !== 'function') return;
+
+    let lastBarTime = getLastSeriesBarTime(series);
+    const handleDataChanged = (scope: DataChangedScope) => {
+      const currentLast = getLastSeriesBarTime(series);
+      if (scope === 'update' && currentLast === lastBarTime) return; // tick inside the current candle
+      lastBarTime = currentLast;
+      if (hasExecutionsRef.current) setSeriesDataVersion(v => v + 1);
+    };
+
+    series.subscribeDataChanged(handleDataChanged);
+    // The series may have received data (setData earlier in this commit) before we subscribed
+    if (hasExecutionsRef.current) setSeriesDataVersion(v => v + 1);
+    return () => {
+      try { series.unsubscribeDataChanged(handleDataChanged); } catch (_) {}
+    };
+  }, [priceSeriesRef, priceSeries, pluginVersion]);
+
+  const lastExecutionMarkersRef = useRef<{ key: string; markers: ChartMarker[] }>({ key: '', markers: [] });
+  const executionMarkers = useMemo((): ChartMarker[] => {
+    const contextKey = `${ticker}|${timeframe}|${showEth}`;
+    if (tickerExecutions.length === 0) return [];
+
+    const series = priceSeriesRef.current;
+    if (!series || typeof series.data !== 'function' || !chartData || chartData.length === 0) return [];
+
+    const seriesBars = series.data();
+    // setData() runs in an effect AFTER this render: until then the series still holds the previous
+    // chartData (possibly another symbol). Don't resolve against it; the dataChanged subscription
+    // re-runs this once the series is updated. Live bars are only ever appended, so the first bar matches.
+    const firstChartTime = barTimeToSeconds(chartData[0].time);
+    const firstSeriesTime = seriesBars.length > 0 ? barTimeToSeconds(seriesBars[0].time) : null;
+    if (firstChartTime === null || firstSeriesTime !== firstChartTime) {
+      const previous = lastExecutionMarkersRef.current;
+      return previous.key === contextKey ? previous.markers : [];
+    }
+
+    const markers = buildExecutionMarkers(tickerExecutions, {
+      ticker,
+      timeframe,
+      showEth,
+      bars: indexSeriesBars(seriesBars),
+    });
+    lastExecutionMarkersRef.current = { key: contextKey, markers };
+    return markers;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tickerExecutions, ticker, timeframe, showEth, chartData, seriesDataVersion, priceSeries]);
 
   // Map to ChartMarkers
   // Calculate base markers synchronously via useMemo to prevent race conditions and missing updates
@@ -181,69 +315,8 @@ export function useTradeManager({
         };
       });
 
-      const parseTime = (time: any) => {
-        if (typeof time === 'number') return time * 1000;
-        if (typeof time === 'string') {
-          if (time.includes(' ')) return new Date(time.replace(' ', 'T') + 'Z').getTime();
-          if (time.includes('T')) return new Date(time).getTime();
-          return new Date(time + 'T00:00:00Z').getTime();
-        }
-        if (time && typeof time === 'object' && 'year' in time) {
-          return new Date(Date.UTC(time.year, time.month - 1, time.day)).getTime();
-        }
-        return 0;
-      };
-
-      const executionMarkers: ChartMarker[] = tickerExecutions.map(e => {
-         // Binary search for closest bar <= execution timestamp
-         if (!chartData || chartData.length === 0) {
-           return {
-             id: e.id,
-             epic: e.epic,
-             price: e.price,
-             direction: e.direction,
-             size: e.size,
-             type: 'EXECUTION',
-             time: e.timestamp / 1000 as Time // fallback to exact seconds
-           };
-         }
-
-         let matchBar: ChartBar | undefined = undefined;
-         
-         // Only search if the execution is not older than our oldest chart data
-         if (e.timestamp >= parseTime(chartData[0].time)) {
-             matchBar = chartData[0];
-             let left = 0;
-             let right = chartData.length - 1;
-
-             while (left <= right) {
-               const mid = Math.floor((left + right) / 2);
-               const barTimeMs = parseTime(chartData[mid].time);
-               
-               if (barTimeMs <= e.timestamp) {
-                 matchBar = chartData[mid];
-                 left = mid + 1; // Try to find a closer one on the right
-               } else {
-                 right = mid - 1;
-               }
-             }
-         }
-         
-         return {
-           id: e.id,
-           epic: e.epic,
-           price: e.price,
-           candleLow: matchBar ? matchBar.low : undefined,
-           candleHigh: matchBar ? matchBar.high : undefined,
-           direction: e.direction,
-           size: e.size,
-           type: 'EXECUTION',
-           time: matchBar ? (Math.floor(parseTime(matchBar.time) / 1000) as Time) : (Math.floor(e.timestamp / 1000) as Time),
-          };
-      });
-
       return [...posMarkers, ...marketOrderMarkers, ...limitOrderMarkers, ...executionMarkers];
-  }, [debouncedNettedItems, nonMarketOrders, tickerExecutions, chartData]);
+  }, [debouncedNettedItems, nonMarketOrders, executionMarkers]);
 
   const markers = useMemo(() => {
     if (!dragPreview) return baseMarkers;
@@ -291,12 +364,21 @@ export function useTradeManager({
     }
   }, [markers, tradePluginRef, pluginVersion]);
 
+  // Toggle the crosshair's horizontal line only when its state changes: applyOptions() repaints the
+  // whole chart and the crosshair handler runs on every mouse move.
+  const horzLineHiddenRef = useRef(false);
+  const setHorzLineVisible = useCallback((visible: boolean) => {
+    if (horzLineHiddenRef.current === !visible || !chartRef?.current) return;
+    horzLineHiddenRef.current = !visible;
+    chartRef.current.applyOptions({ crosshair: { horzLine: { visible, labelVisible: visible } } });
+  }, [chartRef]);
+
   // Subscribe to crosshair move to detect hover over executions
   useEffect(() => {
     if (chartRef?.current && tradePluginRef?.current) {
       const handleCrosshairMove = (param: any) => {
         if (!param.time || !param.point || !priceSeriesRef?.current || !tradePluginRef?.current) {
-          chartRef.current.applyOptions({ crosshair: { horzLine: { visible: true, labelVisible: true } } });
+          setHorzLineVisible(true);
           if (tradePluginRef?.current && typeof tradePluginRef.current.setHoveredExecutions === 'function') {
             tradePluginRef.current.setHoveredExecutions([]);
           }
@@ -321,19 +403,8 @@ export function useTradeManager({
           let closestExec = null;
           let minDistance = Infinity;
 
-          let scale = 1;
-          if (chartRef.current) {
-            const timeScale = chartRef.current.timeScale();
-            const logicalRange = timeScale.getVisibleLogicalRange();
-            if (logicalRange) {
-              const width = timeScale.width();
-              const barsVisible = logicalRange.to - logicalRange.from;
-              const barSpacing = width / barsVisible;
-              if (barSpacing < 8) {
-                scale = Math.max(0.3, barSpacing / 8);
-              }
-            }
-          }
+          // Same scale and anchoring as TradePlugin so the hit zone matches the drawn arrow
+          const scale = getExecutionArrowScale(chartRef.current);
 
           const executionCounts = new Map<string, number>();
 
@@ -353,11 +424,15 @@ export function useTradeManager({
             const x = chartRef.current!.timeScale().timeToCoordinate(hMarker.time!);
             if (x === null) continue;
 
-            let arrowY = y;
-            if (hMarker.direction === 'BUY' && hMarker.candleLow !== undefined) {
-              arrowY = priceSeriesRef.current!.priceToCoordinate(hMarker.candleLow) ?? y;
-            } else if (hMarker.direction === 'SELL' && hMarker.candleHigh !== undefined) {
-              arrowY = priceSeriesRef.current!.priceToCoordinate(hMarker.candleHigh) ?? y;
+            // Anchor to the live bar (the forming candle's high/low keeps moving), like TradePlugin
+            const liveBar = findSeriesBarAtTime(chartRef.current, priceSeriesRef.current, hMarker.time);
+            const candleLow = liveBar ? liveBar.low : hMarker.candleLow;
+            const candleHigh = liveBar ? liveBar.high : hMarker.candleHigh;
+            let arrowY: number = y;
+            if (hMarker.direction === 'BUY' && candleLow !== undefined) {
+              arrowY = priceSeriesRef.current!.priceToCoordinate(candleLow) ?? y;
+            } else if (hMarker.direction === 'SELL' && candleHigh !== undefined) {
+              arrowY = priceSeriesRef.current!.priceToCoordinate(candleHigh) ?? y;
             }
 
             const directionKey = hMarker.direction;
@@ -375,7 +450,7 @@ export function useTradeManager({
 
             const offset = 6 * scale;
             const h = 8 * scale;
-            let markerCenterY = arrowY;
+            let markerCenterY: number = arrowY;
             if (hMarker.direction === 'BUY') {
               markerCenterY += offset + h / 2;
             } else {
@@ -401,20 +476,20 @@ export function useTradeManager({
           }
 
           if (closestExec) {
-            chartRef.current.applyOptions({ crosshair: { horzLine: { visible: false, labelVisible: false } } });
+            setHorzLineVisible(false);
             if (typeof tradePluginRef.current.setHoveredExecutions === 'function') {
               tradePluginRef.current.setHoveredExecutions([closestExec]);
               if (typeof window !== 'undefined') (window as any).__TEST_HOVERED_EXECUTIONS__ = [closestExec];
             }
           } else {
-            chartRef.current.applyOptions({ crosshair: { horzLine: { visible: true, labelVisible: true } } });
+            setHorzLineVisible(true);
             if (typeof tradePluginRef.current.setHoveredExecutions === 'function') {
               tradePluginRef.current.setHoveredExecutions([]);
               if (typeof window !== 'undefined') (window as any).__TEST_HOVERED_EXECUTIONS__ = [];
             }
           }
         } else {
-          chartRef.current.applyOptions({ crosshair: { horzLine: { visible: true, labelVisible: true } } });
+          setHorzLineVisible(true);
           if (typeof tradePluginRef.current.setHoveredExecutions === 'function') {
             tradePluginRef.current.setHoveredExecutions([]);
             if (typeof window !== 'undefined') (window as any).__TEST_HOVERED_EXECUTIONS__ = [];
@@ -429,7 +504,7 @@ export function useTradeManager({
         } catch(e) {}
       };
     }
-  }, [tickerExecutions, markers, priceSeriesRef, chartRef, tradePluginRef, pluginVersion]);
+  }, [tickerExecutions, markers, priceSeriesRef, chartRef, tradePluginRef, pluginVersion, setHorzLineVisible]);
 
   // Register badge refs
   const handleRegisterBadge = useCallback((id: string, ref: React.RefObject<HTMLDivElement | null>) => {
