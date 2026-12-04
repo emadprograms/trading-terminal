@@ -14,7 +14,9 @@ Trading Terminal is a professional-grade, lightning-fast live market terminal co
 
 The terminal is heavily optimized for keyboard-driven execution to ensure traders never miss an entry.
 
-**Shortcuts are off while you are typing in a field.** While focus is in a text, number or other typed input (order size, stop distance, level, search boxes), a text area, a drop-down list or editable text, or while an input method (IME) is composing, nothing below places, closes or changes anything, and the keys behave as they normally do in that field. Click outside the field (for example on a chart) or tab out of it to use shortcuts again. Checkboxes, radio buttons, buttons and sliders do not turn shortcuts off. The one exception is `Escape`, which still closes the ticker/timeframe prompt while you type in it.
+**Shortcuts are off while you are typing in a field.** While focus is in a text, number or other typed input (order size, stop distance, level, search boxes), a text area, a drop-down list or editable text, or while an input method (IME) is composing, nothing below places, closes or changes anything, and the keys behave as they normally do in that field. Click outside the field (for example on a chart) or tab out of it to use shortcuts again. The one exception is `Escape`, which still closes the ticker/timeframe prompt while you type in it.
+
+With a checkbox, radio button, slider or button-type input focused, `Alt + Q/W/A/S` still trade; all other keys (including `Space`, `Backspace` and the double-taps) are left to that control.
 
 ### Order Placement
 - **`Alt + Q`**: Buy (Full Size)

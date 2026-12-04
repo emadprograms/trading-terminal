@@ -30,7 +30,9 @@ interface UseKeyboardShortcutsParams {
 // No shortcut acts while the user is typing (focus in a text-entry control, or
 // IME composition). Such events are left completely alone, so the character or
 // native editing behaviour still happens. The only exception is Escape closing
-// the ticker/timeframe prompt from its own input.
+// the ticker/timeframe prompt from its own input. Inputs that take no typing
+// (checkbox, radio, range, ...) accept the Alt trade chords only; every other
+// key stays with the control.
 // ---------------------------------------------------------------------------
 
 /** Max gap between the two presses, and max hold time of each press. */
@@ -125,14 +127,19 @@ function isTextEntryTarget(target: EventTarget | null): boolean {
   return !!el.closest?.('[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
 }
 
+/** Any INPUT, whatever its type, or text-entry control: its keys belong to it. */
+function isFieldTarget(target: EventTarget | null): boolean {
+  return (target as Element | null)?.tagName === 'INPUT' || isTextEntryTarget(target);
+}
+
 /** The keystroke is being consumed by an input method (229 covers browsers that only flag it so). */
 function isImeKeystroke(e: KeyboardEvent): boolean {
   return e.isComposing || e.keyCode === 229;
 }
 
-/** The keystroke belongs to text entry: no shortcut may act on it or cancel it. */
-function isTyping(e: KeyboardEvent): boolean {
-  return isImeKeystroke(e) || isTextEntryTarget(e.target);
+/** Keystrokes that are never part of a double-tap, and whose modifiers are not cancelled. */
+function isFieldKeystroke(e: KeyboardEvent): boolean {
+  return isImeKeystroke(e) || isFieldTarget(e.target);
 }
 
 /** A modifier pressed on its own: no other modifier held. */
@@ -151,13 +158,13 @@ function trackTapKeyDown(e: KeyboardEvent) {
     !e.repeat &&
     isTapModifier(e.key) &&
     isBareModifierPress(e) &&
-    !isTyping(e);
+    !isFieldKeystroke(e);
   if (startsTap) {
     pendingTap = { key: e.key as TapModifier, downAt: Date.now() };
     return;
   }
   // Any other key (incl. a second modifier or the other Shift key), auto-repeat,
-  // chorded modifier, or text-entry keystroke: whatever was in flight is not a tap.
+  // chorded modifier, or field keystroke: whatever was in flight is not a tap.
   resetTaps();
 }
 
@@ -169,7 +176,7 @@ function trackTapKeyUp(e: KeyboardEvent): TapModifier | null {
     tap !== null &&
     e.key === tap.key &&
     Date.now() - tap.downAt < DOUBLE_TAP_WINDOW_MS &&
-    !isTyping(e);
+    !isFieldKeystroke(e);
   if (!isCleanTap) {
     lastTap = null;
     return null;
@@ -225,7 +232,7 @@ function onWindowKeyDown(e: KeyboardEvent) {
   if (!target) return;
   if (isTapModifier(e.key)) {
     // A bare modifier press is never an action by itself (double-taps fire on release).
-    e.preventDefault();
+    if (!isFieldTarget(e.target)) e.preventDefault();
     return;
   }
   target.handleKeyDown(e);
@@ -233,7 +240,7 @@ function onWindowKeyDown(e: KeyboardEvent) {
 
 function onWindowKeyUp(e: KeyboardEvent) {
   const doubleTap = trackTapKeyUp(e);
-  if (!isTapModifier(e.key) || isTyping(e)) return;
+  if (!isTapModifier(e.key) || isFieldKeystroke(e)) return;
   const target = resolveActiveTarget();
   if (!target) return;
   // Stops Windows browsers from moving focus to the menu bar on Alt release.
@@ -340,6 +347,9 @@ export function useKeyboardShortcuts({
       // Alt only: AltGr is reported as Ctrl+Alt (AltGr+Q types "@" on German layouts).
       const isAltOnlyChord = e.altKey && !e.ctrlKey && !e.metaKey && !e.getModifierState?.('AltGraph');
       const tradeKey = isAltOnlyChord ? readTradeKey(e) : null;
+
+      // Only inputs that take no typing get this far; they keep all but the trade chords.
+      if (!tradeKey && isFieldTarget(e.target)) return;
 
       if (e.altKey || e.ctrlKey) {
         const keyLower = e.key.toLowerCase();

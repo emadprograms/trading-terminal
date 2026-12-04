@@ -731,11 +731,9 @@ const TEXT_ENTRY_CONTROLS: [string, ControlFactory][] = [
   ['element nested in a contenteditable', editable('true', true)],
 ];
 
-const NON_TYPING_CONTROLS: [string, ControlFactory][] = [
-  ...['checkbox', 'radio', 'button', 'range', 'submit', 'reset']
-    .map((type): [string, ControlFactory] => [`input type=${type}`, input(type)]),
-  ['button element', element('button')],
-];
+const NON_TYPING_INPUTS: [string, ControlFactory][] =
+  ['checkbox', 'radio', 'button', 'range', 'submit', 'reset']
+    .map((type): [string, ControlFactory] => [`input type=${type}`, input(type)]);
 
 const W = { key: 'w', code: 'KeyW' };
 const A = { key: 'a', code: 'KeyA' };
@@ -852,41 +850,82 @@ describe('shortcuts are disabled during IME composition', () => {
   });
 });
 
-describe('controls that do not accept typing leave shortcuts on', () => {
-  describe.each(NON_TYPING_CONTROLS)('focus on %s', (_name, create) => {
-    const mountFocused = () => {
-      const chart = mountChart({ ticker: 'AAPL', selected: true, hovered: true });
-      const control = create(chart.el);
-      control.focus();
-      expect(document.activeElement).toBe(control);
-      return chart;
-    };
+function mountFocused(create: ControlFactory) {
+  const chart = mountChart({ ticker: 'AAPL', selected: true, hovered: true });
+  const control = create(chart.el);
+  control.focus();
+  expect(document.activeElement).toBe(control);
+  return chart;
+}
 
+const prevented = (events: KeyboardEvent[]) =>
+  events.filter((e) => e.defaultPrevented).map((e) => `${e.type} ${e.key}`);
+
+describe('inputs that take no typing: trade chords work, the control keeps every other key', () => {
+  const NON_TRADING = [
+    'Alt+J', 'Ctrl+J', 'Alt+Shift+R', 'Ctrl+Shift+R', 'Alt+Shift+E', 'Ctrl+Shift+E',
+    'Space', 'Shift+Space', 'Backspace', 'Delete', 'a letter', 'a digit',
+  ];
+
+  describe.each(NON_TYPING_INPUTS)('focus on %s', (_name, create) => {
     it('Alt+Q places an order', () => {
-      mountFocused();
+      mountFocused(create);
       chord(['Alt'], Q);
       expect(trade.placeOrder).toHaveBeenCalledTimes(1);
     });
 
-    it('double-taps close positions', () => {
-      mountFocused();
-      for (const mod of ['Control', 'Alt', 'Shift'] as Mod[]) {
-        doubleTap(mod)();
-        tick(600);
-      }
-      expect(trade.flattenSymbol).toHaveBeenCalledTimes(1);
-      expect(trade.flattenHalfSymbol).toHaveBeenCalledTimes(1);
-      expect(trade.closeClosestPosition).toHaveBeenCalledTimes(1);
+    it.each(GESTURES.filter(([name]) => NON_TRADING.includes(name)))('%s is left to the control', (_gesture, perform) => {
+      const chart = mountFocused(create);
+
+      const events = perform();
+
+      expect(chart.onUpdateDrawings).not.toHaveBeenCalled();
+      expect(chart.onNavigateWatchlist).not.toHaveBeenCalled();
+      expect(chart.setShowEth).not.toHaveBeenCalled();
+      expect(chart.hook.result.current.isDrawingMode).toBe(false);
+      expect(chart.hook.result.current.keyboardAction.active).toBe(false);
+      expect(prevented(events)).toEqual([]);
     });
 
-    it('Space, Backspace and Alt+J work', () => {
-      const chart = mountFocused();
-      chord([], SPACE);
-      chord([], BACKSPACE);
+    it('Escape leaves the drawing tool alone', () => {
+      const chart = mountChart({ ticker: 'AAPL', selected: true });
       chord(['Alt'], J);
-      expect(chart.onNavigateWatchlist).toHaveBeenCalledWith(1);
-      expect(chart.onUpdateDrawings).toHaveBeenCalledWith('AAPL', 'rays', []);
+      create(chart.el).focus();
+      const events = chord([], ESCAPE);
       expect(chart.hook.result.current.isDrawingMode).toBe(true);
+      expect(prevented(events)).toEqual([]);
     });
+
+    it.each(['Control', 'Alt', 'Shift'] as Mod[])('double %s does not fire (unchanged for any input)', (mod) => {
+      mountFocused(create);
+      const events = doubleTap(mod)();
+      expectNoFlatten();
+      expect(prevented(events)).toEqual([]);
+    });
+  });
+});
+
+describe('a focused <button> element leaves shortcuts on', () => {
+  it('Alt+Q places an order and double-taps close positions', () => {
+    mountFocused(element('button'));
+    chord(['Alt'], Q);
+    for (const mod of ['Control', 'Alt', 'Shift'] as Mod[]) {
+      tick(600);
+      doubleTap(mod)();
+    }
+    expect(trade.placeOrder).toHaveBeenCalledTimes(1);
+    expect(trade.flattenSymbol).toHaveBeenCalledTimes(1);
+    expect(trade.flattenHalfSymbol).toHaveBeenCalledTimes(1);
+    expect(trade.closeClosestPosition).toHaveBeenCalledTimes(1);
+  });
+
+  it('Space, Backspace and Alt+J work', () => {
+    const chart = mountFocused(element('button'));
+    chord([], SPACE);
+    chord([], BACKSPACE);
+    chord(['Alt'], J);
+    expect(chart.onNavigateWatchlist).toHaveBeenCalledWith(1);
+    expect(chart.onUpdateDrawings).toHaveBeenCalledWith('AAPL', 'rays', []);
+    expect(chart.hook.result.current.isDrawingMode).toBe(true);
   });
 });
