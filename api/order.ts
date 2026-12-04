@@ -85,7 +85,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           updatePositionSchema.parse(jsonBody);
         }
       } catch (err: any) {
-        console.error('[StabilityTrace] Validation error:', err);
+        // The error itself is not logged: a JSON SyntaxError quotes the body.
+        console.error(`[StabilityTrace] Order body rejected (${err?.name})`);
         if (err instanceof z.ZodError || err.name === 'ZodError') {
           if (!res.headersSent) {
             res.statusCode = 400;
@@ -116,9 +117,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   } catch (err) {
     console.error('[StabilityTrace] Order handler CRASH:', err);
     if (!res.headersSent) {
-      res.statusCode = 500;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ error: 'Internal Server Error', message: (err as Error).message }));
+      sendJson(res, 500, { error: 'Internal Server Error' });
     }
   }
 }

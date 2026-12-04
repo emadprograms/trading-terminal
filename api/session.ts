@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { Agent, request } from 'undici';
-import { authorizeEnvironment, authorizeRoute, forwardUpstreamHeaders, type AllowedRoute } from './_security.js';
+import { authorizeEnvironment, authorizeRoute, forwardUpstreamHeaders, sendJson, type AllowedRoute } from './_security.js';
 
 /**
  * Capital.com API base URLs
@@ -63,7 +63,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
             identifier: parsed.identifier || process.env.CAPITAL_USER || process.env.VITE_CAPITAL_USER,
             password: parsed.password || process.env.CAPITAL_PASSWORD || process.env.VITE_CAPITAL_PASSWORD,
           };
-          console.log('[StabilityTrace] Enriched payload identifier:', enriched.identifier);
           finalBody = Buffer.from(JSON.stringify(enriched));
         }
       } catch (e) {
@@ -115,9 +114,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   } catch (err) {
     console.error('[StabilityTrace] Session handler CRASH:', err);
     if (!res.headersSent) {
-      res.statusCode = 500;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ error: 'Session Error', message: (err as Error).message }));
+      // The details stay in the server log above.
+      sendJson(res, 500, { error: 'Session Error', message: 'The session request failed.' });
     }
   }
 }

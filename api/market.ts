@@ -1,5 +1,5 @@
 import { proxyRequest } from './_utils.js';
-import { authorizeRoute, type AllowedRoute } from './_security.js';
+import { authorizeRoute, sendJson, type AllowedRoute } from './_security.js';
 import type { IncomingMessage, ServerResponse } from 'http';
 
 /** Market data is read-only. */
@@ -35,9 +35,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   } catch (err) {
     console.error('[StabilityTrace] Market handler CRASH:', err);
     if (!res.headersSent) {
-      res.statusCode = 500;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ error: 'Internal Server Error', message: (err as Error).message }));
+      sendJson(res, 500, { error: 'Internal Server Error' });
     }
   }
 }

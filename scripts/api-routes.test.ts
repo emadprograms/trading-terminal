@@ -6,7 +6,7 @@ describe('resolveApiRoute', () => {
     ['/api/ping', 'api/ping.ts'],
     ['/api/ping?_t=123', 'api/ping.ts'],
     ['/api/session', 'api/session.ts'],
-    ['/api/debug', 'api/debug.ts'],
+    ['/api/config', 'api/config.ts'],
     ['/api/watchlist', 'api/watchlist.ts'],
   ])('maps exact route %s -> %s', (url, file) => {
     expect(resolveApiRoute(url)).toBe(file);
@@ -17,7 +17,6 @@ describe('resolveApiRoute', () => {
     ['/api/market/v1/prices/US100?resolution=MINUTE&max=10', 'api/market.ts'],
     ['/api/order/v1/positions/DEAL-1', 'api/order.ts'],
     ['/api/accounts/v1/accounts', 'api/accounts.ts'],
-    ['/api/debug/anything', 'api/debug.ts'],
     ['/api/watchlist/123/AAPL', 'api/watchlist.ts'],
     ['/api/watchlist/', 'api/watchlist.ts'],
   ])('maps sub-path route %s -> %s', (url, file) => {
@@ -35,6 +34,8 @@ describe('resolveApiRoute', () => {
     '/api/..',
     '/api/../vite.config',
     '/api/ping/extra',
+    '/api/config/extra',
+    '/api/debug/anything',
     '/api/unknown/sub',
     '/api',
     '/api/',

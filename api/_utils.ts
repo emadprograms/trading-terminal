@@ -78,20 +78,6 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
   // Resolve Capital.com target directly (no intermediate proxy)
   const { baseUrl, apiKey } = getCapitalTarget(environment);
 
-  // Error Injection for Testing
-  const injectError = req.headers['x-inject-error'];
-  if (injectError) {
-    const statusCode = parseInt(injectError as string, 10) || 500;
-    console.log(`[StabilityTrace] Injecting mock error: ${statusCode}`);
-    res.statusCode = statusCode;
-    res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({
-      errorCode: 'mock_error_injected',
-      developerMessage: `Mocked error injected by x-inject-error header: ${statusCode}`
-    }));
-    return;
-  }
-
   if (!apiKey) {
     console.error('[StabilityTrace] FATAL: CAPITAL_API_KEY is not defined in environment');
     res.statusCode = 500;
@@ -137,9 +123,6 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
         requestBody = await readBody(req);
       }
       console.log(`[StabilityTrace] Body size: ${requestBody?.length || 0} bytes`);
-      if (requestBody) {
-        console.log(`[StabilityTrace] Body content: ${requestBody.toString().substring(0, 200)}`);
-      }
     }
 
     console.log('[StabilityTrace] Sending request to Capital.com via undici');
@@ -166,12 +149,8 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
   } catch (error) {
     console.error(`[StabilityTrace] [Proxy Error] ${path}:`, error);
     if (!res.headersSent) {
-      res.statusCode = 502;
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({
-        error: 'Proxy Error',
-        message: (error as Error).message,
-      }));
+      // The details stay in the server log above.
+      sendJson(res, 502, { error: 'Proxy Error', message: 'The request to the broker failed.' });
     }
   }
 }
