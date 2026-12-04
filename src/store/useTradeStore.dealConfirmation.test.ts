@@ -339,6 +339,19 @@ describe('close', () => {
     expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/confirmed/i));
   });
 
+  it('a verdict from a poll that was still out when the wait gave up is not thrown away', async () => {
+    hold(pos('P1'));
+    confirms.p_P1 = () => new Promise(resolve => setTimeout(() => resolve(accepted({ level: 107 })()), 9000));
+    const run = await finish(store().flattenPosition('P1'), 8500);
+    expect(run.error.status).toBe('UNKNOWN');
+
+    await tick(1000);
+
+    expect(positionIds()).toEqual([]);
+    expect(exits()).toMatchObject([{ price: 107 }]);
+    expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/confirmed/i));
+  });
+
   it('a late REJECTED after the position seemed gone undoes the recently-closed mark and restores it', async () => {
     hold(pos('P1'));
     http.delete.mockImplementation(async () => { broker.positions = []; return res(200, { dealReference: 'p_P1' }); });

@@ -111,7 +111,9 @@ export function awaitDealConfirmation(request: DealRequest): Promise<DealOutcome
     const poll = async (attempt: number) => {
       try {
         const raw = await tradeApi.getConfirmation(dealReference);
-        if (!tracker.waiting || tracker.offer(normalizeConfirmation({ ...raw, dealReference }))) return;
+        // Offered even if the wait has ended meanwhile (that is a late verdict); refused once
+        // the tracker is disposed.
+        if (tracker.offer(normalizeConfirmation({ ...raw, dealReference }))) return;
       } catch (error) {
         // Normal right after the request: the confirmation is not there yet.
         console.warn(`[DealTracker] No confirmation for ${dealReference} yet:`, error);
