@@ -2,9 +2,26 @@ import { useSessionStore } from '../store/useSessionStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { useTradeStore } from '../store/useTradeStore';
 
+// WebSocket readyState values (spelled out so test doubles without the static
+// constants still compare correctly).
+const WS_CONNECTING = 0;
+const WS_OPEN = 1;
+
+const STREAMING_URL = 'wss://api-streaming-capital.backend-capital.com/connect';
+/** Batch window for marketData.subscribe / marketData.unsubscribe. */
+const BATCH_WINDOW_MS = 50;
+/** A connection must stay up this long before the reconnect backoff resets. */
+const STABLE_CONNECTION_MS = 10_000;
+/** Capital.com drops idle streaming sessions after ~10 minutes; ping well inside that. */
+const STREAMING_PING_INTERVAL_MS = 5 * 60 * 1000;
+
+const noop = () => {};
+
 class WebSocketManager {
   private static instance: WebSocketManager;
   private socket: WebSocket | null = null;
+  /** Identity of the session the current socket was opened for (env|cst|token). */
+  private socketKey: string | null = null;
   private activeEpics: Map<string, number> = new Map();
   private bufferedTicks: Map<string, any[]> = new Map();
   private bufferingEpics: Set<string> = new Set();
@@ -12,16 +29,20 @@ class WebSocketManager {
   private maxReconnectDelay = 30000;
   private baseReconnectDelay = 1000;
 
+  // Pending subscribe/unsubscribe batches. An epic is never in both sets: the
+  // most recent call wins, so sub -> unsub -> sub inside one window nets out to
+  // "subscribed" (and vice versa) regardless of timer ordering.
   private pendingSubscribes: Set<string> = new Set();
-  private subscribeTimeout: number | null = null;
   private pendingUnsubscribes: Set<string> = new Set();
-  private unsubscribeTimeout: number | null = null;
+  private batchTimeout: ReturnType<typeof setTimeout> | null = null;
 
   private onConnectListeners: Set<() => void> = new Set();
   private onDisconnectListeners: Set<() => void> = new Set();
   private onReconnectListeners: Set<() => void> = new Set();
 
-  private reconnectTimeout: number | null = null;
+  private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
+  private stableTimeout: ReturnType<typeof setTimeout> | null = null;
+  private pingInterval: ReturnType<typeof setInterval> | null = null;
 
   private constructor() {
     if (typeof window !== 'undefined') {
@@ -34,11 +55,8 @@ class WebSocketManager {
 
       window.addEventListener('online', () => {
         console.log('[WSManager] Network online detected');
-        if (!this.isExplicitlyDisconnected && this.socket?.readyState !== WebSocket.OPEN && this.socket?.readyState !== WebSocket.CONNECTING) {
-          if (this.reconnectTimeout !== null) {
-            window.clearTimeout(this.reconnectTimeout);
-            this.reconnectTimeout = null;
-          }
+        if (!this.isExplicitlyDisconnected && this.socket?.readyState !== WS_OPEN && this.socket?.readyState !== WS_CONNECTING) {
+          this.clearReconnectTimer();
           this.reconnectAttempts = Math.max(1, this.reconnectAttempts);
           this.connect();
         }
@@ -74,6 +92,14 @@ class WebSocketManager {
     return WebSocketManager.instance;
   }
 
+  /**
+   * Opens the streaming connection for the current session.
+   *
+   * Idempotent: a no-op while the current socket is OPEN or CONNECTING for the
+   * same environment + tokens. Otherwise the previous socket's handlers are
+   * detached before it is closed, so its (asynchronous) close event can never
+   * schedule a reconnect or deliver messages into the stores.
+   */
   public connect(): void {
     const { cst, securityToken, environment } = useSessionStore.getState();
 
@@ -82,16 +108,29 @@ class WebSocketManager {
       return;
     }
 
+    const key = `${environment}|${cst}|${securityToken}`;
+    const state = this.socket?.readyState;
+    if (this.socket && this.socketKey === key && (state === WS_OPEN || state === WS_CONNECTING)) {
+      this.isExplicitlyDisconnected = false;
+      return;
+    }
+
+    this.clearReconnectTimer();
+    this.teardownSocket();
     this.isExplicitlyDisconnected = false;
-    const url = 'wss://api-streaming-capital.backend-capital.com/connect';
 
-    console.log(`[WSManager] Connecting to ${url}...`);
-    this.socket = new WebSocket(url);
+    console.log(`[WSManager] Connecting to ${STREAMING_URL}...`);
+    const socket = new WebSocket(STREAMING_URL);
+    // Assign before wiring handlers: every handler checks it still owns the manager.
+    this.socket = socket;
+    this.socketKey = key;
 
-    this.socket.onopen = () => {
+    socket.onopen = () => {
+      if (socket !== this.socket) return;
       console.log('[WSManager] Connection established');
+      this.clearReconnectTimer();
       useSessionStore.getState().setIsWsConnected(true);
-      
+
       if (this.reconnectAttempts > 0) {
         this.onReconnectListeners.forEach(cb => {
           try {
@@ -101,16 +140,24 @@ class WebSocketManager {
           }
         });
       }
-      
-      this.reconnectAttempts = 0;
-      this.authenticate(cst, securityToken);
-      
+
+      // Only forgive past failures once the connection has proven stable; a server
+      // that accepts then immediately drops us (e.g. expired CST) must back off.
+      this.clearStableTimer();
+      this.stableTimeout = setTimeout(() => {
+        this.stableTimeout = null;
+        if (socket === this.socket) this.reconnectAttempts = 0;
+      }, STABLE_CONNECTION_MS);
+
+      this.sendPing();
+      this.startPingInterval();
+
       this.subscribeToConfirmations();
 
-      // Auto-resubscribe to active epics upon reconnection
+      // Auto-resubscribe to active epics upon (re)connection
       Array.from(this.activeEpics.keys()).forEach(epic => {
         console.log(`[WSManager] Auto-resubscribing to ${epic}`);
-        this._sendSubscribe(epic);
+        this.queueSubscribe(epic);
       });
 
       // Notify connection listeners
@@ -123,12 +170,16 @@ class WebSocketManager {
       });
     };
 
-    this.socket.onmessage = (event) => {
+    socket.onmessage = (event) => {
+      if (socket !== this.socket) return;
       this.handleMessage(event.data);
     };
 
-    this.socket.onclose = (event) => {
+    socket.onclose = (event) => {
+      if (socket !== this.socket) return;
       console.log(`[WSManager] Connection closed. Code: ${event.code}`);
+      this.clearStableTimer();
+      this.clearPingInterval();
       useSessionStore.getState().setIsWsConnected(false);
       if (!this.isExplicitlyDisconnected) {
         this.onDisconnectListeners.forEach(cb => {
@@ -142,9 +193,68 @@ class WebSocketManager {
       }
     };
 
-    this.socket.onerror = (error) => {
+    socket.onerror = (error) => {
+      if (socket !== this.socket) return;
       console.error('[WSManager] WebSocket error:', error);
     };
+  }
+
+  /** Detach and close the current socket and stop every per-socket timer. */
+  private teardownSocket(): void {
+    const old = this.socket;
+    this.socket = null;
+    this.socketKey = null;
+    this.clearStableTimer();
+    this.clearPingInterval();
+    this.clearBatches();
+    if (old) {
+      old.onopen = noop;
+      old.onmessage = noop;
+      old.onclose = noop;
+      old.onerror = noop;
+      try {
+        old.close();
+      } catch (e) {
+        console.warn('[WSManager] Error closing previous socket:', e);
+      }
+    }
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimeout !== null) {
+      clearTimeout(this.reconnectTimeout);
+      this.reconnectTimeout = null;
+    }
+  }
+
+  private clearStableTimer(): void {
+    if (this.stableTimeout !== null) {
+      clearTimeout(this.stableTimeout);
+      this.stableTimeout = null;
+    }
+  }
+
+  private clearPingInterval(): void {
+    if (this.pingInterval !== null) {
+      clearInterval(this.pingInterval);
+      this.pingInterval = null;
+    }
+  }
+
+  private clearBatches(): void {
+    if (this.batchTimeout !== null) {
+      clearTimeout(this.batchTimeout);
+      this.batchTimeout = null;
+    }
+    // A fresh socket resubscribes every active epic on open, so queued work for
+    // the old socket is obsolete.
+    this.pendingSubscribes.clear();
+    this.pendingUnsubscribes.clear();
+  }
+
+  private startPingInterval(): void {
+    this.clearPingInterval();
+    this.pingInterval = setInterval(() => this.sendPing(), STREAMING_PING_INTERVAL_MS);
   }
 
   private getTokens() {
@@ -152,14 +262,16 @@ class WebSocketManager {
     return { cst, securityToken };
   }
 
-  private authenticate(cst: string, securityToken: string): void {
-    const authPayload = {
+  /** Streaming keep-alive (also the first frame after open). */
+  private sendPing(): void {
+    const { cst, securityToken } = this.getTokens();
+    if (!cst || !securityToken) return;
+    this.send({
       destination: 'ping',
       correlationId: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(),
       cst,
       securityToken,
-    };
-    this.send(authPayload);
+    });
   }
 
   private subscribeToConfirmations(): void {
@@ -223,28 +335,58 @@ class WebSocketManager {
     return buffer;
   }
 
-  private _sendSubscribe(epic: string) {
-    if (this.socket?.readyState === WebSocket.OPEN) {
-      this.pendingSubscribes.add(epic);
-      if (this.subscribeTimeout === null) {
-        this.subscribeTimeout = window.setTimeout(() => {
-          const epics = Array.from(this.pendingSubscribes);
-          this.pendingSubscribes.clear();
-          this.subscribeTimeout = null;
-          
-          const { cst, securityToken } = this.getTokens();
-          if (!cst || !securityToken) return;
-          
-          console.log(`[WSManager] Batch subscribing to: ${epics.join(', ')}`);
-          this.send({
-            destination: 'marketData.subscribe',
-            correlationId: crypto.randomUUID(),
-            cst,
-            securityToken,
-            payload: { epics }
-          });
-        }, 50);
-      }
+  /** Queue a server-side subscribe; cancels a pending unsubscribe for the same epic. */
+  private queueSubscribe(epic: string) {
+    this.pendingUnsubscribes.delete(epic);
+    // While not OPEN, onopen resubscribes every active epic.
+    if (this.socket?.readyState !== WS_OPEN) return;
+    this.pendingSubscribes.add(epic);
+    this.scheduleBatchFlush();
+  }
+
+  /** Queue a server-side unsubscribe; cancels a pending subscribe for the same epic. */
+  private queueUnsubscribe(epic: string) {
+    this.pendingSubscribes.delete(epic);
+    if (this.socket?.readyState !== WS_OPEN) return;
+    this.pendingUnsubscribes.add(epic);
+    this.scheduleBatchFlush();
+  }
+
+  private scheduleBatchFlush() {
+    if (this.batchTimeout !== null) return;
+    this.batchTimeout = setTimeout(() => this.flushBatches(), BATCH_WINDOW_MS);
+  }
+
+  private flushBatches() {
+    this.batchTimeout = null;
+    const unsubscribes = Array.from(this.pendingUnsubscribes);
+    const subscribes = Array.from(this.pendingSubscribes);
+    this.pendingUnsubscribes.clear();
+    this.pendingSubscribes.clear();
+
+    const { cst, securityToken } = this.getTokens();
+    if (!cst || !securityToken) return;
+
+    // The two sets are disjoint, so their relative order cannot change the outcome.
+    if (unsubscribes.length > 0) {
+      console.log(`[WSManager] Batch unsubscribing from: ${unsubscribes.join(', ')}`);
+      this.send({
+        destination: 'marketData.unsubscribe',
+        correlationId: crypto.randomUUID(),
+        cst,
+        securityToken,
+        payload: { epics: unsubscribes }
+      });
+    }
+    if (subscribes.length > 0) {
+      console.log(`[WSManager] Batch subscribing to: ${subscribes.join(', ')}`);
+      this.send({
+        destination: 'marketData.subscribe',
+        correlationId: crypto.randomUUID(),
+        cst,
+        securityToken,
+        payload: { epics: subscribes }
+      });
     }
   }
 
@@ -252,12 +394,12 @@ class WebSocketManager {
     if (bufferFirst) {
       this.setBuffering(epic, true);
     }
-    
+
     const count = this.activeEpics.get(epic) || 0;
     this.activeEpics.set(epic, count + 1);
-    
+
     if (count === 0) {
-      this._sendSubscribe(epic);
+      this.queueSubscribe(epic);
     }
   }
 
@@ -265,50 +407,27 @@ class WebSocketManager {
     const count = this.activeEpics.get(epic) || 0;
     if (count <= 1) {
       this.activeEpics.delete(epic);
-      if (this.socket?.readyState === WebSocket.OPEN) {
-        this.pendingUnsubscribes.add(epic);
-        if (this.unsubscribeTimeout === null) {
-          this.unsubscribeTimeout = window.setTimeout(() => {
-            const epics = Array.from(this.pendingUnsubscribes);
-            this.pendingUnsubscribes.clear();
-            this.unsubscribeTimeout = null;
-            
-            const { cst, securityToken } = this.getTokens();
-            if (!cst || !securityToken) return;
-            
-            console.log(`[WSManager] Batch unsubscribing from: ${epics.join(', ')}`);
-            this.send({
-              destination: 'marketData.unsubscribe',
-              correlationId: crypto.randomUUID(),
-              cst,
-              securityToken,
-              payload: { epics }
-            });
-          }, 50);
-        }
-      }
+      this.queueUnsubscribe(epic);
     } else {
       this.activeEpics.set(epic, count - 1);
     }
   }
 
   private send(payload: any): void {
-    if (this.socket?.readyState === WebSocket.OPEN) {
+    if (this.socket?.readyState === WS_OPEN) {
       this.socket.send(JSON.stringify(payload));
     }
   }
 
   private scheduleReconnect(): void {
-    if (this.reconnectTimeout !== null) {
-      window.clearTimeout(this.reconnectTimeout);
-      this.reconnectTimeout = null;
-    }
+    this.clearReconnectTimer();
     const delay = Math.min(
       this.baseReconnectDelay * Math.pow(2, this.reconnectAttempts),
       this.maxReconnectDelay
     );
     console.log(`[WSManager] Reconnecting in ${delay}ms...`);
-    this.reconnectTimeout = window.setTimeout(() => {
+    this.reconnectTimeout = setTimeout(() => {
+      this.reconnectTimeout = null;
       this.reconnectAttempts++;
       this.connect();
     }, delay);
@@ -316,22 +435,32 @@ class WebSocketManager {
 
   private isExplicitlyDisconnected: boolean = false;
 
+  /** Close the stream and cancel any pending reconnect, ping or batch. */
   public disconnect(): void {
     this.isExplicitlyDisconnected = true;
-    if (this.socket) {
-      this.socket.close();
-      this.socket = null;
+    this.clearReconnectTimer();
+    const hadSocket = this.socket !== null;
+    this.teardownSocket();
+    if (hadSocket) {
+      // The detached onclose will not run, so publish the state here.
+      useSessionStore.getState().setIsWsConnected(false);
     }
   }
 
   /**
-   * Re-establishes connection and resubscribes to all active epics.
-   * Called when environment changes.
+   * Force a fresh connection (new socket) and resubscribe all active epics.
+   * Used after an account switch, where tokens are unchanged but the session's
+   * account context is.
    */
-  public syncEnvironment(): void {
-    console.log('[WSManager] Syncing environment...');
+  public restart(): void {
+    console.log('[WSManager] Restarting stream...');
     this.disconnect();
     this.connect();
+  }
+
+  /** @deprecated use restart(); kept for existing callers. */
+  public syncEnvironment(): void {
+    this.restart();
   }
 }
 
