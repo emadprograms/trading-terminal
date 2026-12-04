@@ -2,10 +2,13 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { accountApi } from '../services/account';
 import { useSessionStore } from '../store/useSessionStore';
+import { switchAccount } from '../lib/session-lifecycle';
 import { ChevronDown } from 'lucide-react';
 
 export const AccountSelector: React.FC = () => {
   const { isAuthenticated, environment, selectedAccountId, setSelectedAccountId } = useSessionStore();
+  // Account the user picked while the server-side switch is in flight.
+  const [pendingAccountId, setPendingAccountId] = React.useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['accounts-list', environment],
@@ -18,22 +21,37 @@ export const AccountSelector: React.FC = () => {
 
   const accounts = data || [];
 
-  // Auto-select first account if none selected
+  // Fallback only: login normally publishes the session's currentAccountId.
+  // A new Capital.com session starts on the preferred account.
   React.useEffect(() => {
     if (accounts.length > 0 && !selectedAccountId) {
-      setSelectedAccountId(accounts[0].accountId);
+      const active = accounts.find((a) => a.preferred) || accounts[0];
+      setSelectedAccountId(active.accountId);
     }
   }, [accounts, selectedAccountId, setSelectedAccountId]);
+
+  const handleChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const next = e.target.value;
+    if (!next || next === selectedAccountId) return;
+    setPendingAccountId(next);
+    try {
+      // PUT /session {accountId}; on failure the selection stays (reverts) and a toast is shown.
+      await switchAccount(next);
+    } finally {
+      setPendingAccountId(null);
+    }
+  };
 
   if (!isAuthenticated) return null;
 
   return (
     <div className="account-selector-container">
       <div className="selector-wrapper">
-        <select 
+        <select
           className="account-dropdown"
-          value={selectedAccountId || ''}
-          onChange={(e) => setSelectedAccountId(e.target.value)}
+          value={pendingAccountId ?? selectedAccountId ?? ''}
+          disabled={pendingAccountId !== null}
+          onChange={handleChange}
         >
           {accounts.map((acc) => (
             <option key={acc.accountId} value={acc.accountId}>

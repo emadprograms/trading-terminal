@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useQuery, keepPreviousData } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { accountApi } from '../services/account';
 import { useSessionStore } from '../store/useSessionStore';
 
@@ -50,7 +50,9 @@ export const AccountHeader: React.FC = () => {
     },
     enabled: isAuthenticated,
     refetchInterval: 10000,
-    placeholderData: keepPreviousData,
+    // No placeholderData/keepPreviousData: the key changes only when the account
+    // or environment changes, and the previous account's balance must not be
+    // shown under the new one. Same-key background refetches keep their data anyway.
   });
 
   const formatCurrency = (val: any) => {

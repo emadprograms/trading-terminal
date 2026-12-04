@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Globe, FlaskConical, Loader2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useSessionStore } from '../store/useSessionStore';
 import { api } from '../services/client';
 
@@ -26,7 +27,10 @@ export const EnvToggle: React.FC<EnvToggleProps> = ({ login, isLoggingIn }) => {
     try {
       await login({ environment: env });
     } catch (error) {
+      // The current session is kept (login happens before anything is replaced).
       console.error('[UAT] Failed to switch environment:', error);
+      const message = error instanceof Error ? error.message : String(error);
+      toast.error(`Could not switch to ${env}: ${message}. Still on ${environment}.`);
     }
   };
 

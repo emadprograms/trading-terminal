@@ -1,68 +1,55 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { api } from '../services/client';
+import { api, createSession } from '../services/client';
 import { useSessionStore } from '../store/useSessionStore';
 import { wsManager } from '../lib/ws-manager';
 import { useTradeStore } from '../store/useTradeStore';
+import { installSessionLifecycle } from '../lib/session-lifecycle';
 
 export function useSession(tickers: string[]) {
-  const { cst, securityToken, isAuthenticated, setTokens, clearTokens, environment } = useSessionStore();
-  
+  const { cst, securityToken, isAuthenticated, clearTokens, environment } = useSessionStore();
+
   const [sessionTicker, setSessionTicker] = useState<string>(() => localStorage.getItem('lastUsedTicker') || 'SPY');
 
-  // Initialize WebSocket and Sync State on authentication
+  // Scope the trade store to the session's environment + account (reset on
+  // env/account change, logout and lost sessions).
+  useEffect(() => installSessionLifecycle(), []);
+
+  // The single owner of the stream. A new session (tokens and/or environment,
+  // always published together) tears the old socket down and opens one new
+  // socket; wsManager.connect() is idempotent per env+token, so there is no
+  // separate "sync environment" restart.
   useEffect(() => {
-    if (isAuthenticated && cst && securityToken) {
-      console.log('[StabilityTrace] Initializing WebSocket connection and syncing positions...');
-      wsManager.connect();
-      useTradeStore.getState().syncPositions();
-      useTradeStore.getState().syncExecutions(7);
-    }
+    if (!(isAuthenticated && cst && securityToken)) return;
+    console.log('[StabilityTrace] Initializing WebSocket connection and syncing positions...');
+    wsManager.connect();
+    useTradeStore.getState().syncPositions();
+    useTradeStore.getState().syncExecutions(7);
     return () => {
       wsManager.disconnect();
     };
-  }, [isAuthenticated, cst, securityToken]);
-
-  // Sync WebSocket on environment change
-  useEffect(() => {
-    if (isAuthenticated) {
-      wsManager.syncEnvironment();
-    }
-  }, [environment, isAuthenticated]);
+  }, [isAuthenticated, cst, securityToken, environment]);
 
   // Auth Mutation
   const loginMutation = useMutation({
     mutationFn: async (params?: { credentials?: { identifier: string; password: string }, environment?: 'DEMO' | 'LIVE' }) => {
-      const { setEnvironment, clearTokens, environment } = useSessionStore.getState();
-      const targetEnv = params?.environment || environment;
-      
-      if (params?.environment) {
-        setEnvironment(params.environment);
-        clearTokens();
-      }
+      const targetEnv = params?.environment || useSessionStore.getState().environment;
 
-      try {
-        console.log('[StabilityTrace] Awaiting api.post session...');
-        const response = await api.post('session', { 
-          json: params?.credentials || { 
-            identifier: import.meta.env.VITE_CAPITAL_USER, 
-            password: import.meta.env.VITE_CAPITAL_PASSWORD 
-          },
-          headers: {
-            'X-Environment': targetEnv
-          }
-        });
-        console.log('[StabilityTrace] api.post session returned! Awaiting response.json()...');
-        const data = await response.json();
-        console.log('[StabilityTrace] response.json() returned!');
-        return data;
-      } catch (e) {
-        if (params?.environment) {
-          // Revert environment if login failed
-          setEnvironment(environment);
-        }
-        throw e;
-      }
+      // Log in to the target environment FIRST. The current session is only
+      // replaced once the new one exists, so a failed switch leaves it intact.
+      // No credentials are sent unless explicitly typed: the local proxy injects
+      // CAPITAL_USER / CAPITAL_PASSWORD server-side.
+      console.log(`[StabilityTrace] Creating ${targetEnv} session...`);
+      const session = await createSession(targetEnv, params?.credentials);
+
+      // One atomic update: tokens + environment + account.
+      useSessionStore.getState().setSession({
+        cst: session.cst,
+        securityToken: session.securityToken,
+        environment: targetEnv,
+        accountId: session.currentAccountId,
+      });
+      return session.body;
     },
     onSuccess: () => {
       console.log('[StabilityTrace] Login handshake successful.');
@@ -78,6 +65,7 @@ export function useSession(tickers: string[]) {
 
   const logout = useCallback(() => {
     console.log('[StabilityTrace] Logging out and clearing session.');
+    // The session lifecycle resets the trade state when isAuthenticated drops.
     clearTokens();
   }, [clearTokens]);
 

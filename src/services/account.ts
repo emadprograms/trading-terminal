@@ -17,6 +17,8 @@ export interface Account {
   currency: string;
   canTransferFrom: boolean;
   canTransferTo: boolean;
+  /** The default account a new session starts on. */
+  preferred?: boolean;
 }
 
 export interface AccountsResponse {
