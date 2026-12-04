@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Critical Path E2E - Data Integrity', () => {
   test('places an order, switches charts, and views history seamlessly', async ({ page }) => {
-    // Navigate to the live Vercel URL
+    // Navigate to the app (baseURL from playwright.config.ts)
     await page.goto('/');
 
     // Wait for the main UI to load

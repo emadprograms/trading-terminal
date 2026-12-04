@@ -68,8 +68,8 @@ test.describe('Live API E2E Validation', () => {
       test.skip(true, 'Missing Capital.com live credentials in .env.local');
     }
 
-    // Since Vite (npm run dev) doesn't run the Vercel serverless proxy locally,
-    // we use a transparent Playwright proxy to forward `/api` to the real Capital.com demo API.
+    // Transparent Playwright proxy forwarding `/api` straight to the real Capital.com demo API.
+    // (Predates the local /api server in vite.config.ts; `npm run dev` now serves /api itself.)
     await page.route('**/api/**', async (route, req) => {
       const url = new URL(req.url());
       const urlPath = url.pathname;

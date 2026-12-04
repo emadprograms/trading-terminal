@@ -1,12 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { Agent, request } from 'undici';
 
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-};
-
 /**
  * Capital.com API base URLs
  */
@@ -53,18 +47,12 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
     let bodyBuffer: Buffer | undefined;
     if (['POST', 'PUT', 'PATCH'].includes(method)) {
-      if ((req as any).body) {
-        // Vercel CLI might have already parsed it
-        const b = (req as any).body;
-        bodyBuffer = typeof b === 'string' ? Buffer.from(b) : Buffer.from(JSON.stringify(b));
-      } else {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) {
-          chunks.push(chunk as Buffer);
-        }
-        if (chunks.length > 0) {
-          bodyBuffer = Buffer.concat(chunks);
-        }
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) {
+        chunks.push(chunk as Buffer);
+      }
+      if (chunks.length > 0) {
+        bodyBuffer = Buffer.concat(chunks);
       }
     }
 

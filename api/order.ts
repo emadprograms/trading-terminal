@@ -2,12 +2,6 @@ import { proxyRequest, readBody } from './_utils.js';
 import type { IncomingMessage, ServerResponse } from 'http';
 import { z } from 'zod';
 
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-};
-
 const marketOrderSchema = z.object({
   epic: z.string().min(1, 'epic is required'),
   direction: z.enum(['BUY', 'SELL']),

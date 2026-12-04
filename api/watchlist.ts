@@ -1,12 +1,6 @@
 import { proxyRequest } from './_utils.js';
 import type { IncomingMessage, ServerResponse } from 'http';
 
-export const config = {
-  api: {
-    bodyParser: false,
-  },
-};
-
 /**
  * Proxy handler for Watchlist Data.
  * Handles /api/watchlist/... -> Capital.com /api/v1/watchlists/...

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 
 /**
- * Debug endpoint for verifying Vercel environment configuration.
+ * Debug endpoint for verifying the local API server's environment configuration.
  * Returns environment variable presence (not values) and request metadata.
  */
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
