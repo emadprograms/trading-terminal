@@ -89,6 +89,11 @@ started: unknown / since introduction.
   found: CONFIRMED. RED: 4 failed (result depended on which time of a DST day was classified first). GREEN with an offset cache per UTC hour; shading performance test still passes.
   implication: classification is order independent and correct across both transitions.
 
+- timestamp: 2026-12-04T16:03:00Z
+  checked: defect 7 - ChartUnit passed `allDrawings[ticker] || { rays: [], rects: [] }` and an inline onFocus
+  found: CONFIRMED. RED: 2 failed / 1 passed in tests/unit/ChartUnit.stability.test.tsx. GREEN with a module constant and useCallback.
+  implication: useChartLifecycle's own stabilisers remain as a backstop.
+
 ## Decisions
 
 - D5 Added one batched read-only request (GET market/v1/markets?epics=) for epics on screen; failure falls back to price decimals and retries only on a later mount / new session.
