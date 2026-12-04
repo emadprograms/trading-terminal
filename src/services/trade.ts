@@ -18,6 +18,74 @@ export interface LimitOrderParams extends MarketOrderParams {
   type: 'LIMIT' | 'STOP';
 }
 
+/**
+ * Error raised by trade API calls.
+ * `status` is the HTTP status code, or `undefined` when no HTTP response was
+ * received at all (network error, timeout, blocked request) - i.e. the outcome
+ * of the request on the broker side is unknown.
+ */
+export class TradeApiError extends Error {
+  readonly status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = 'TradeApiError';
+    this.status = status;
+  }
+}
+
+/** A position as currently reported by the broker (authoritative, not the local store snapshot). */
+export interface LivePosition {
+  dealId: string;
+  epic: string;
+  size: number;
+  direction: OrderDirection;
+}
+
+export interface ClosePositionResult {
+  dealReference: string;
+  usedFallback: boolean;
+  /** True when the close request failed but the broker no longer lists the position (already closed). */
+  alreadyClosed?: boolean;
+}
+
+/**
+ * True when we cannot know whether the broker executed the request:
+ * no HTTP response (network error / timeout), 408, or any 5xx (the gateway may
+ * already have forwarded the request upstream).
+ */
+function isOutcomeUnknown(error: unknown): boolean {
+  const status = error instanceof TradeApiError ? error.status : undefined;
+  return status === undefined || status === 408 || status >= 500;
+}
+
+/**
+ * True when the broker definitively answered that the deal does not exist: HTTP 404, or another
+ * 4xx whose error code says "not found" (e.g. error.not-found.dealId). Requires an actual HTTP
+ * response so a network failure such as "getaddrinfo ENOTFOUND" is never mistaken for it.
+ */
+function isNotFound(error: unknown): boolean {
+  if (!(error instanceof TradeApiError) || error.status === undefined) return false;
+  if (error.status === 404) return true;
+  return error.status >= 400 && error.status < 500 && /not[-_. ]?found/i.test(error.message);
+}
+
+function toLivePosition(raw: any): LivePosition {
+  const p = raw?.position || raw || {};
+  const m = raw?.market || raw || {};
+  return {
+    dealId: p.dealId,
+    epic: m.epic || p.epic,
+    size: Number(p.size),
+    direction: p.direction,
+  };
+}
+
+// Single-flight guard: concurrent close requests for the same dealId (e.g. click + keyboard
+// shortcut, or flattenPosition racing flattenSymbol/flattenAll) share one DELETE instead of
+// letting the loser hit 404 on an already-closed deal.
+const inFlightCloses = new Map<string, Promise<ClosePositionResult>>();
+
 async function fetchTradeApi(method: 'get'|'post'|'put'|'delete', path: string, jsonParams?: any): Promise<any> {
   let response;
   try {
@@ -27,8 +95,8 @@ async function fetchTradeApi(method: 'get'|'post'|'put'|'delete', path: string, 
     }
     response = await api[method](path, options);
   } catch (error: any) {
-    // Network errors or blocked requests
-    throw new Error(sanitizeErrorMessage(error));
+    // Network errors or blocked requests: no HTTP status, outcome unknown
+    throw new TradeApiError(sanitizeErrorMessage(error));
   }
   
   const textBody = await response.text();
@@ -54,7 +122,7 @@ async function fetchTradeApi(method: 'get'|'post'|'put'|'delete', path: string, 
       msg = textBody ? textBody.substring(0, 200) : `HTTP ${response.status}`;
     }
     console.error(`[TradeAPI] ${method.toUpperCase()} ${path} FAILED:`, msg);
-    throw new Error(msg);
+    throw new TradeApiError(msg, response.status);
   }
   
   return data || {};
@@ -100,41 +168,52 @@ export const tradeApi = {
   /**
    * Close an active position using the proper DELETE endpoint.
    * DELETE /api/v1/positions/{dealId}
-   * 
-   * Falls back to placing an opposite market order if DELETE fails.
+   *
+   * SAFETY INVARIANT: a close must never be able to open an opposite position.
+   * - 404 / "not found": the deal is already closed -> resolves `alreadyClosed`, no order.
+   * - Any other DELETE failure: the opposite-direction counter-order fallback fires ONLY when
+   *   1. the broker definitively rejected the DELETE (a 4xx response other than 404/408 -
+   *      not a timeout, network error or 5xx whose outcome is unknown), AND
+   *   2. a fresh positions fetch confirms the deal is still open,
+   *   and it is sized from that confirmed live position, never from the caller's
+   *   (possibly stale) snapshot. If the broker no longer lists the position it is
+   *   treated as already closed and no order is sent. If its state cannot be
+   *   verified, or the DELETE outcome is unknown, the call rejects without sending any order.
+   * - Concurrent calls for the same dealId share a single request.
+   *
+   * @param position Optional local snapshot; informational only.
    */
-  async closePosition(dealId: string, position?: any): Promise<{ dealReference: string, usedFallback: boolean }> {
-    console.log(`[TradeAPI] closePosition DELETE order/v1/positions/${dealId}`);
-    
-    // Try the proper DELETE endpoint first
-    try {
-      const data = await fetchTradeApi('delete', `order/v1/positions/${dealId}`);
-      console.log('[TradeAPI] closePosition DELETE success:', data);
-      return { dealReference: data.dealReference || dealId, usedFallback: false };
-    } catch (deleteError: any) {
-      console.warn(`[TradeAPI] closePosition DELETE failed, trying counter-order fallback...`);
-      
-      // Fallback: place an opposite market order to net the position
-      if (!position) {
-        throw new Error('Position details required to close via counter-order fallback.');
-      }
-      
-      const oppositeDirection = position.direction === 'BUY' ? 'SELL' : 'BUY';
-      const data = await fetchTradeApi('post', 'order/v1/positions', { 
-        epic: position.epic,
-        size: position.size,
-        direction: oppositeDirection
-      });
-      console.log('[TradeAPI] closePosition counter-order success:', data.dealReference);
-      return { dealReference: data.dealReference, usedFallback: true };
+  closePosition(dealId: string, position?: any): Promise<ClosePositionResult> {
+    const inFlight = inFlightCloses.get(dealId);
+    if (inFlight) {
+      console.warn(`[TradeAPI] closePosition ${dealId} already in flight - joining existing request`);
+      return inFlight;
     }
+    const attempt = closePositionOnce(dealId, position).finally(() => {
+      inFlightCloses.delete(dealId);
+    });
+    inFlightCloses.set(dealId, attempt);
+    return attempt;
   },
 
   /**
    * @deprecated Use closePosition instead. Kept for backward compatibility.
    */
-  async flattenPosition(dealId: string, position?: any): Promise<{ dealReference: string, usedFallback: boolean }> {
+  async flattenPosition(dealId: string, position?: any): Promise<ClosePositionResult> {
     return this.closePosition(dealId, position);
+  },
+
+  /**
+   * Fetch open positions from the broker, THROWING on any failure.
+   * Use this (not fetchPositions, which swallows errors and returns []) whenever a
+   * decision to send an order depends on what is actually open.
+   */
+  async fetchLivePositions(): Promise<LivePosition[]> {
+    const data = await fetchTradeApi('get', `order/v1/positions?_t=${Date.now()}`);
+    if (!Array.isArray(data?.positions)) {
+      throw new TradeApiError('Positions response did not include a positions list');
+    }
+    return data.positions.map(toLivePosition);
   },
 
   /**
@@ -218,3 +297,71 @@ export const tradeApi = {
     }
   },
 };
+
+async function closePositionOnce(dealId: string, position?: any): Promise<ClosePositionResult> {
+  console.log(`[TradeAPI] closePosition DELETE order/v1/positions/${dealId}`);
+
+  // Try the proper DELETE endpoint first
+  try {
+    const data = await fetchTradeApi('delete', `order/v1/positions/${dealId}`);
+    console.log('[TradeAPI] closePosition DELETE success:', data);
+    return { dealReference: data.dealReference || dealId, usedFallback: false };
+  } catch (deleteError: any) {
+    const reason = deleteError?.message || 'Unknown error';
+
+    if (isNotFound(deleteError)) {
+      // The broker says this deal does not exist: it is already closed (SL/TP hit, closed
+      // elsewhere, or a ghost resurrected in local state by a stale sync / late confirmation).
+      // A counter-order here would OPEN a reverse position.
+      console.warn(`[TradeAPI] closePosition: ${dealId} not found at the broker (${reason}); treating as already closed, no counter-order`);
+      return { dealReference: dealId, usedFallback: false, alreadyClosed: true };
+    }
+
+    console.warn(`[TradeAPI] closePosition DELETE failed (${reason}); re-verifying position ${dealId} before any fallback`, position);
+
+    // Positively confirm what the broker still holds before even considering an order.
+    let live: LivePosition | undefined;
+    try {
+      const livePositions = await tradeApi.fetchLivePositions();
+      live = livePositions.find(p => p.dealId === dealId);
+    } catch (verifyError: any) {
+      console.error(`[TradeAPI] closePosition could not re-verify ${dealId}; NOT sending a counter-order`, verifyError);
+      throw new TradeApiError(
+        `Close failed (${reason}) and the position could not be re-verified. No counter-order was placed - check your positions before retrying.`,
+        deleteError instanceof TradeApiError ? deleteError.status : undefined
+      );
+    }
+
+    if (!live) {
+      // Already closed (SL/TP hit, closed elsewhere, or the DELETE actually executed
+      // before the error surfaced). Sending a counter-order now would OPEN a reverse position.
+      console.warn(`[TradeAPI] closePosition: ${dealId} is no longer open at the broker; treating as closed, no counter-order`);
+      return { dealReference: dealId, usedFallback: false, alreadyClosed: true };
+    }
+
+    if (isOutcomeUnknown(deleteError)) {
+      // The broker may still be processing the close (timeout / network error / 5xx).
+      // A counter-order here could double-close into a reverse position.
+      console.error(`[TradeAPI] closePosition: outcome of DELETE ${dealId} is unknown and it is still listed; NOT sending a counter-order`);
+      throw new TradeApiError(
+        `Close was not confirmed (${reason}) and the position is still listed as open; it may still be closing. No counter-order was placed - please retry.`,
+        deleteError instanceof TradeApiError ? deleteError.status : undefined
+      );
+    }
+
+    if (!live.epic || !(live.size > 0) || (live.direction !== 'BUY' && live.direction !== 'SELL')) {
+      throw new TradeApiError(`Close failed (${reason}) and the live position data is incomplete. No counter-order was placed.`);
+    }
+
+    // Definitive rejection + confirmed still open: net it out with the CONFIRMED live size.
+    const oppositeDirection: OrderDirection = live.direction === 'BUY' ? 'SELL' : 'BUY';
+    console.warn(`[TradeAPI] closePosition: DELETE rejected and ${dealId} confirmed open (${live.direction} ${live.size}); sending counter-order ${oppositeDirection} ${live.size}`);
+    const data = await fetchTradeApi('post', 'order/v1/positions', {
+      epic: live.epic,
+      size: live.size,
+      direction: oppositeDirection
+    });
+    console.log('[TradeAPI] closePosition counter-order success:', data.dealReference);
+    return { dealReference: data.dealReference, usedFallback: true };
+  }
+}
