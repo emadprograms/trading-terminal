@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { setupLiveApiProxy } from './api-proxy';
+import { DEMO_SKIP_MESSAGE, demoBrokerAllowed } from '../helpers/e2e-gating';
+
+test.skip(!demoBrokerAllowed(process.env), DEMO_SKIP_MESSAGE);
 
 test.describe('Chart Switching Latency Performance', () => {
   test('smashing spacebar to switch charts should load within acceptable latency', async ({ page }) => {

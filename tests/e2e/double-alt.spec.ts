@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { DEMO_SKIP_MESSAGE, demoBrokerAllowed } from '../helpers/e2e-gating';
+
+test.skip(!demoBrokerAllowed(process.env), DEMO_SKIP_MESSAGE);
 
 test.describe('Double Alt Execution Lock Resilience', () => {
   test('spamming double alt does not freeze the UI', async ({ page }) => {

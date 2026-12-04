@@ -1,4 +1,5 @@
-import { test, expect, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { test, expect } from './mocked-test';
 
 /** Push a quote through the real WebSocket message path (ws-manager -> usePriceStore -> alert engine). */
 const sendTick = (page: Page, epic: string, bid: number) =>

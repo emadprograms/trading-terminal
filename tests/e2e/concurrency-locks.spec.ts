@@ -1,5 +1,4 @@
-import { test, expect } from '@playwright/test';
-import { cleanupTestState } from './api-cleanup';
+import { test, expect } from './mocked-test';
 
 test.describe('Concurrency and Locks E2E', () => {
   test.beforeEach(async ({ page }) => {

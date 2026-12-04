@@ -1,4 +1,7 @@
 import { test, expect } from '@playwright/test';
+import { DEMO_SKIP_MESSAGE, demoBrokerAllowed } from '../helpers/e2e-gating';
+
+test.skip(!demoBrokerAllowed(process.env), DEMO_SKIP_MESSAGE);
 
 test.describe('API Stress Test', () => {
   test('issues high-frequency requests to discover demo API bounds', async ({ request }) => {

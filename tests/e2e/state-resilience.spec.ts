@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './mocked-test';
 
 test.describe('State Resilience & Self-Healing', () => {
   test.beforeEach(async ({ page }) => {

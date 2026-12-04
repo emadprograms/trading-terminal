@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { LIVE_SKIP_MESSAGE, liveAccountAllowed } from '../helpers/e2e-gating';
+import { redact, rethrowRedacted } from '../helpers/redact';
 
+test.skip(!liveAccountAllowed(process.env), LIVE_SKIP_MESSAGE);
 
 test.describe('Live Account Verification', () => {
   test('Logs in with real credentials, fetches BTCUSD, and verifies real markers are drawn', async ({ page }) => {
@@ -17,7 +20,7 @@ test.describe('Live Account Verification', () => {
         identifier: process.env.VITE_CAPITAL_USER,
         password: process.env.VITE_CAPITAL_PASSWORD
       }
-    });
+    }).catch(rethrowRedacted); // the error's call log lists the API key
 
     expect(loginResponse.ok()).toBeTruthy();
     const cst = loginResponse.headers()['cst'];
@@ -47,8 +50,14 @@ test.describe('Live Account Verification', () => {
       // Intercept all other /api requests and forward them to the LIVE API, NOT the proxy (which goes to DEMO)
       await page.route('**/api/**', async route => {
         const url = new URL(route.request().url());
+        const method = route.request().method();
+        // Real money: read only. The one POST allowed is the app's login, answered below.
+        if (method !== 'GET' && !(method === 'POST' && url.pathname.endsWith('/session'))) {
+          console.warn(`Blocked ${method} ${url.pathname}: this spec only reads from the LIVE account.`);
+          return route.abort('blockedbyclient');
+        }
         if (url.pathname.endsWith('/session')) return route.fallback();
-        
+
         let targetPath = url.pathname;
         if (url.pathname.startsWith('/api/order')) {
           const subPath = url.pathname.replace(/^\/api\/order/, '');
@@ -65,25 +74,30 @@ test.describe('Live Account Verification', () => {
 
         const targetUrl = `https://api-capital.backend-capital.com${targetPath}${url.search}`;
         
-        const response = await page.request.fetch(targetUrl, {
-          method: route.request().method(),
-          headers: {
-            ...route.request().headers(),
-            'X-CAP-API-KEY': process.env.CAPITAL_API_KEY || '',
-            'CST': cst,
-            'X-SECURITY-TOKEN': xst
-          },
-          data: route.request().postData() || undefined
-        });
-        
-        const headers = response.headers();
-        headers['access-control-allow-origin'] = '*';
-        headers['access-control-expose-headers'] = '*';
-        
-        route.fulfill({
-          response,
-          headers
-        });
+        try {
+          const response = await page.request.fetch(targetUrl, {
+            method,
+            headers: {
+              ...route.request().headers(),
+              'X-CAP-API-KEY': process.env.CAPITAL_API_KEY || '',
+              'CST': cst,
+              'X-SECURITY-TOKEN': xst
+            },
+          });
+
+          const headers = response.headers();
+          headers['access-control-allow-origin'] = '*';
+          headers['access-control-expose-headers'] = '*';
+
+          await route.fulfill({
+            response,
+            headers
+          });
+        } catch (error) {
+          // The error's call log lists the request headers: never print it as is.
+          console.error(`LIVE read of ${url.pathname} failed:`, redact(error, [cst, xst]));
+          await route.abort().catch(() => {});
+        }
       });
     await page.addInitScript(() => {
       window.localStorage.setItem('workspace-storage', JSON.stringify({

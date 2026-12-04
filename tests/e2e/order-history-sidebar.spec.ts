@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './mocked-test';
 
 test.describe('Order History Sidebar (TDD)', () => {
   test('should render a closed trade and adjust chart range on click', async ({ page }) => {
