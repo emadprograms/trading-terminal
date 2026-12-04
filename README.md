@@ -1,77 +1,163 @@
-# Trading Terminal 🚀
+<!-- generated-by: gsd-doc-writer -->
+# Trading Terminal
 
-Trading Terminal is a professional-grade, lightning-fast live market terminal connected directly to Capital.com. It is designed for maximum speed, utilizing advanced data caching and a serverless proxy architecture to provide sub-second trade execution and chart switching.
+A keyboard-driven live market terminal for trading a Capital.com account (Demo or Live), run entirely on your own machine.
 
-## 🏗️ Architecture
+The app is a React single-page application served by Vite. The same local Vite server answers `/api/*` and forwards those requests to Capital.com, adding your API key and login credentials on the server side. Live prices stream to the browser over a Capital.com WebSocket. The app is hosted locally only; no separate backend process, hosting CLI or cloud deployment is needed.
 
-- **Local API Proxy:** Replaces legacy middleware (like Hono/Cloudflare Tunnels) with lightweight Node request handlers (`api/*.ts`) served by the Vite server itself (`scripts/vite-api-plugin.ts`). Requests are proxied via `undici` to securely inject Capital.com API credentials without exposing them to the client.
-- **In-Memory Caching Engine:** The `syncCoordinator` manages thousands of historical candles and real-time ticks entirely in-memory using an optimized `Map` to ensure zero-lag switching, keeping the main React thread free without the overhead of database transactions. (SQLite WASM is still available but restricted to static backtesting playback).
-- **Intelligent Data Stitching:** Automatically prepends historical REST data via infinite scroll, stitches it with live WebSocket streams, and features a custom resampling engine to generate accurate 1D (Daily) candles strictly for Regular Trading Hours (RTH) using 30-minute intraday data.
-- **High-Performance Rendering:** Powered by `lightweight-charts` for fluid price updates, zero-flicker chart reuse, and immediate rendering upon symbol switching.
-- **Visual FIFO Netting Engine:** An instantaneous UI-layer netting engine intercepting optimistic counter-orders. It mathematically nets opposing positions in-memory to prevent visual UI flicker and psychological ghost positions while the broker backend executes the actual cleanup.
+## Features
 
-## ⚡ Keyboard Shortcuts & Execution
+- Multi-chart workspace with layouts of one to four charts, color-linked symbol groups and `1min`, `5min`, `15min`, `30min`, `1H` and `1D` timeframes (`lightweight-charts`).
+- Market, limit and stop orders with stop distance and guaranteed stop settings per ticker.
+- Keyboard order entry and position management.
+- Watchlists synced with Capital.com, price alerts, trade log and order history.
+- Ray and rectangle drawings, volume profile and session shading.
+- Regular-hours filtering for US shares and ETFs, with a toggle for extended hours. With extended hours hidden, recent daily candles are built from regular-hours 30-minute bars.
 
-The terminal is heavily optimized for keyboard-driven execution to ensure traders never miss an entry.
+## Installation
 
-**Shortcuts are off while you are typing in a field.** While focus is in a text, number or other typed input (order size, stop distance, level, search boxes), a text area, a drop-down list or editable text, or while an input method (IME) is composing, nothing below places, closes or changes anything, and the keys behave as they normally do in that field. Click outside the field (for example on a chart) or tab out of it to use shortcuts again. The one exception is `Escape`, which still closes the ticker/timeframe prompt while you type in it.
+You need:
+
+- Node.js `>= 22.19.0` (required by the `undici` dependency). Use a 22 LTS or 24+ release.
+- Git. The app must run from a git checkout, because `vite.config.ts` reads the current commit hash at startup.
+- A Capital.com account (Demo or Live) with an API key.
+
+```bash
+git clone https://github.com/emadprograms/trading-terminal.git
+cd trading-terminal
+npm install
+```
+
+## Quick Start
+
+1. Create a `.env.local` file in the project root with your own values:
+
+   ```bash
+   CAPITAL_API_KEY_DEMO=your_demo_api_key
+   CAPITAL_USER=your_capital_login
+   CAPITAL_PASSWORD=your_capital_password
+   ```
+
+2. Start the development server:
+
+   ```bash
+   npm run dev
+   ```
+
+3. Open http://127.0.0.1:3001. The app starts in the DEMO environment and logs in automatically.
+
+For a production-like run, `npm start` builds the app and serves it with `vite preview` on the same address, including `/api/*`.
+
+Both servers bind to `127.0.0.1` only.
+
+## Configuration
+
+Variables are read from `.env*` files in the project root (such as `.env.local`) or from the shell. Values already set in the shell take precedence.
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `CAPITAL_API_KEY_DEMO` | For DEMO | API key used for DEMO requests. |
+| `CAPITAL_API_KEY_LIVE` | For LIVE | API key used for LIVE requests. |
+| `CAPITAL_API_KEY` | No | Fallback when the environment-specific key is not set. |
+| `CAPITAL_USER` | Yes | Login identifier, added to the login request by the local server. `VITE_CAPITAL_USER` is accepted as a fallback. |
+| `CAPITAL_PASSWORD` | Yes | Login password, added the same way. `VITE_CAPITAL_PASSWORD` is accepted as a fallback. |
+| `ALLOW_LIVE_TRADING` | For LIVE | Must be exactly `true` to permit LIVE requests. |
+| `VITE_CF_ACCESS_CLIENT_ID` | No | Sent as the `CF-Access-Client-Id` header on broker requests when set. |
+| `VITE_CF_ACCESS_CLIENT_SECRET` | No | Sent as the `CF-Access-Client-Secret` header on broker requests when set. |
+
+See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for more detail.
+
+### LIVE trading is opt-in
+
+The server refuses every `LIVE` request (login included) with HTTP 403 unless `ALLOW_LIVE_TRADING` is exactly `true` in its environment. Without it only DEMO works. The app asks the server (`GET /api/config`) and disables the LIVE button accordingly; reload the page after changing the value.
+
+### Local API protection
+
+`/api` uses your key and credentials, so it only serves the app itself:
+
+- The `Host` header must be `localhost`, `127.0.0.1` or `[::1]`, and the `Origin`, when sent, must match it. No CORS access is granted.
+- Each handler forwards only the broker methods and paths the app uses. A new broker call must be added to the `ROUTES` list of its `api/*.ts` handler.
+- `VITE_CAPITAL_*` and `VITE_CF_ACCESS_*` variables are withheld from `import.meta.env`, so client code cannot read them.
+
+## Keyboard Shortcuts
+
+Shortcuts act on exactly one chart: the one under the pointer, otherwise the one holding focus, one with an open symbol or interval prompt, or the selected chart.
+
+Trade shortcuts send orders immediately, with no confirmation step.
+
+**Shortcuts are off while you are typing in a field.** While focus is in a text, number or other typed input (order size, stop distance, level, search boxes), a text area, a drop-down list or editable text, or while an input method (IME) is composing, nothing below places, closes or changes anything, and the keys behave as they normally do in that field. Click outside the field (for example on a chart) or tab out of it to use shortcuts again. The one exception is `Escape`, which still closes the symbol or interval prompt while you type in it.
 
 With a checkbox, radio button, slider or button-type input focused, `Alt + Q/W/A/S` still trade; all other keys (including `Space`, `Backspace` and the double-taps) are left to that control.
 
-### Order Placement
-- **`Alt + Q`**: Buy (Full Size)
-- **`Alt + W`**: Buy (Half Size)
-- **`Alt + A`**: Sell (Full Size)
-- **`Alt + S`**: Sell (Half Size)
+### Order placement
 
-### Position Management
-- **`Double Ctrl` (Tap twice)**: Flatten Symbol (Close all positions for the active ticker)
-- **`Double Shift` (Tap twice)**: Scratch Closest (Close the single position closest to the current market price)
-- **`Double Alt` (Tap twice)**: Flatten Half (Dynamically scale out 50% of your position. Features **Smart Fractional Halving** that automatically matches the original order's step size constraints and safely falls back to a full close if the halved size violates the broker's minimum limits).
+These place market orders using the ticker's configured order size, stop distance and guaranteed stop setting.
 
-### Chart & Navigation
-- **`Type Letters`**: Instantly switch ticker (e.g., type "AAPL")
-- **`Type Numbers`**: Instantly change timeframe (e.g., type "15" for 15m)
-- **`Space` / `Shift + Space`**: Navigate forward/backward through your Watchlist
-- **`Alt + J`**: Toggle Ray drawing tool
-- **`Alt + Shift + R`**: Toggle Rectangle drawing tool
-- **`Alt + Shift + E`**: Toggle Extended Trading Hours (ETH) visibility
-- **`Backspace` / `Delete`**: Clear all drawings on the current chart
-- **`Escape`**: Cancel drawing / Cancel keyboard input
+| Shortcut | Action |
+|----------|--------|
+| `Alt + Q` | Buy, full size |
+| `Alt + W` | Buy, half size |
+| `Alt + A` | Sell, full size |
+| `Alt + S` | Sell, half size |
 
-## 🚀 Getting Started
+Adding `Shift` to any of these doubles the configured stop distance. If the typed character does not match the key's QWERTY position (for example on an AZERTY layout), no order is placed and a warning is shown.
 
-### Prerequisites
-- A Capital.com account (Demo or Live).
-- Environment variables configured in `.env.local` (read server-side only by the `/api` handlers):
-  - `CAPITAL_API_KEY_DEMO`
-  - `CAPITAL_API_KEY_LIVE`
-  - `CAPITAL_USER` / `CAPITAL_PASSWORD` (optional, injected into the login request; `VITE_CAPITAL_USER` / `VITE_CAPITAL_PASSWORD` are accepted as fallbacks)
-  - `ALLOW_LIVE_TRADING=true` (optional; **required for LIVE**, see below)
+### Position management
 
-### LIVE trading is opt-in
-The server refuses every `LIVE` request (login included) with HTTP 403 unless `ALLOW_LIVE_TRADING` is exactly `true` in its environment (`.env.local` or the shell). Without it only DEMO works. The app asks the server (`GET /api/config`) and disables the LIVE button accordingly; reload the page after changing the value.
+A double-tap is two clean presses of the modifier on its own, in quick succession.
 
-### Running Locally
-1. Install dependencies: `npm install`.
-2. Development: `npm run dev` (http://127.0.0.1:3001). The Vite server also serves `/api/*` by running the handlers in `api/*.ts` with the keys from `.env.local`; handler edits apply on the next request.
-3. Production-like run: `npm start` (builds, then `vite preview` on http://127.0.0.1:3001, serving `/api/*` the same way).
+| Shortcut | Action |
+|----------|--------|
+| Double `Ctrl` | Flatten symbol: close all open positions on the chart's ticker |
+| Double `Shift` | Scratch one position: close the one with the worst entry price in the net direction, without reversing the net position |
+| Double `Alt` | Flatten half: reduce the net position by half, closing worst entries first and trimming the remainder with an opposite market order. Closes the whole symbol if the half is too small or the broker rejects its size |
 
-Both servers bind to `127.0.0.1` only; no separate backend process or hosting CLI is needed.
+### Chart and navigation
 
-### Local API protection
-`/api` uses your key and credentials, so it only serves the app itself:
-- the `Host` must be `localhost`, `127.0.0.1` or `[::1]`, and the `Origin`, when sent, must match it (no CORS is granted to anything);
-- each handler forwards only the broker methods and paths the app uses. A new broker call must be added to the `ROUTES` list of its `api/*.ts` handler;
-- `VITE_CAPITAL_*` and `VITE_CF_ACCESS_*` are withheld from `import.meta.env`, so client code cannot read them.
+| Shortcut | Action |
+|----------|--------|
+| Type letters, then `Enter` | Switch ticker (for example `AAPL`) |
+| Type a number, then `Enter` | Switch timeframe (`1`, `5`, `15`, `30`, `60`, `1H`, `1D`) |
+| `Space` / `Shift + Space` | Next / previous watchlist symbol |
+| `Alt + J` | Toggle the ray drawing tool |
+| `Alt + Shift + R` | Toggle the rectangle drawing tool |
+| `Alt + Shift + E` | Toggle extended trading hours (ETH) |
+| `Backspace` / `Delete` | Clear all drawings for the chart's ticker |
+| `Escape` | Close the prompt, or cancel drawing mode |
 
-## 🛠️ Tech Stack
+## Development
 
-- **Frontend**: React 18, Vite, Lightweight Charts, Zustand (State), React Query.
-- **Backend Proxy**: Node request handlers (`api/`) served by Vite (dev and preview), Undici.
-- **Data/Cache**: In-Memory `Map` via `syncCoordinator` (Live), Web Worker + `sql.js` (Static Playback).
-- **Real-time**: WebSockets for live pricing and account synchronization.
+| Command | Description |
+|---------|-------------|
+| `npm run dev` | Start the Vite dev server with the local `/api` handlers. Handler edits apply on the next request. |
+| `npm start` | Build, then serve the build with `vite preview`. |
+| `npm run build` | Build to `dist/`. |
+| `npm run preview` | Serve an existing build. |
+| `npm test` | Run the Vitest suite once. |
+| `npm run test:watch` | Run Vitest in watch mode. |
 
-## 📄 License
+Playwright specs are separate from `npm test`. A bare `npx playwright test` runs only the mocked specs, with unmocked broker traffic blocked. Specs that use your real demo account need `E2E_ALLOW_DEMO_BROKER=true` set in the shell and can place or close orders. The **LIVE** account spec needs `E2E_ALLOW_LIVE_ACCOUNT=i-accept-real-money-risk` and `ALLOW_LIVE_TRADING=true`. Read a spec before opting in, and see [docs/TESTING.md](docs/TESTING.md) and [tests/e2e/README.md](tests/e2e/README.md).
 
-MIT
+## Project Layout
+
+| Path | Contents |
+|------|----------|
+| `src/` | React app: `components/`, `hooks/`, `store/` (Zustand), `services/` (API client), `lib/` (data sync, WebSocket, chart plugins) |
+| `api/` | Node request handlers that proxy to Capital.com using `undici` |
+| `scripts/` | Vite plugin, routing and request guard that serve `api/` locally |
+| `tests/` | Unit, integration, performance and Playwright tests (more unit tests sit beside source files) |
+
+Historical candles are cached in memory by `src/lib/sync-coordinator.ts` and stitched with live ticks. Settings, workspace, watchlist, alerts and trade state persist in the browser's `localStorage`; drawings do not survive a page reload.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together.
+
+## Tech Stack
+
+- **Frontend:** React 18, Vite, TypeScript, Lightweight Charts, Zustand, TanStack Query, ky.
+- **Local API:** Node request handlers served by Vite (dev and preview), Undici, Zod.
+- **Real-time:** Capital.com WebSocket streaming.
+- **Testing:** Vitest, Testing Library, MSW, Playwright.
+
+## License
+
+MIT <!-- VERIFY: MIT license; the repository has no LICENSE file and package.json has no license field -->
