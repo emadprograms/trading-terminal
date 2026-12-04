@@ -6,18 +6,40 @@ import { tradeApi, MarketOrderParams, LimitOrderParams } from '../services/trade
 import {
   nextSyncSeq, isStaleSync, markSyncApplied, mapRawPosition, mergePositions, reconcilePendingOrders,
   pruneTerminalOrders, isConfirmableDealReference, mapActivitiesToExecutions, mergeExecutions,
+  markRecentlyClosed, isRecentlyClosed, resetTradeSyncState,
 } from './tradeSync';
+import { isOutcomeUnknownError } from '../services/client';
+import {
+  confirmationKeys,
+  evaluateConfirmation,
+  findBufferedConfirmation,
+  isLiveWorkingOrder,
+  isWorkingOrderType,
+  normalizeConfirmation,
+  validateWorkingOrder,
+} from './orderConfirmation';
 
-// Sync-integrity API (see ./tradeSync). markRecentlyClosed is for the flatten/close/cancel paths.
+// Sync-integrity API (see ./tradeSync).
 export {
   markRecentlyClosed, isRecentlyClosed, clearRecentlyClosed,
   RECENTLY_CLOSED_TTL_MS, MAX_TERMINAL_ORDERS, TERMINAL_ORDER_TTL_MS,
 } from './tradeSync';
 
+/** Thrown by placeOrder when the broker may or may not have executed the order (timeout / network). */
+export class OrderOutcomeUnknownError extends Error {
+  readonly outcome = 'UNKNOWN' as const;
+  constructor(readonly originalError?: unknown, message = 'Order status unknown, reconciling…') {
+    super(message);
+    this.name = 'OrderOutcomeUnknownError';
+  }
+}
+
 interface TradeState {
   pendingOrders: Record<string, Order>;
   positions: Position[];
   confirmationBuffer: Record<string, TradeConfirmation>;
+  /** `ref:<dealReference>` / `deal:<dealId>` -> processed-at; makes confirmations idempotent */
+  processedConfirmations: Record<string, number>;
   watchdogTimers: Record<string, any>;
   executingOperations: Set<string>;
   closingDealIds: Set<string>;
@@ -31,6 +53,10 @@ interface TradeState {
   addPendingOrder: (dealReference: string, order: Order) => void;
   updateOrderStatus: (dealReference: string, status: OrderStatus, details?: Partial<Order>) => void;
   handleConfirmation: (payload: TradeConfirmation) => void;
+  /** Shared confirmation processing for the buffered, registered and watchdog paths */
+  applyConfirmation: (dealReference: string, confirmation: TradeConfirmation) => void;
+  /** After an order POST with an unknown outcome: claim a buffered confirmation or reconcile with the broker */
+  reconcileUnknownOrder: (order: Order, startedAt: number) => Promise<string | null>;
   addPosition: (position: Position) => void;
   removePosition: (dealId: string) => void;
   clearOrders: () => void;
@@ -63,9 +89,13 @@ let tradeGeneration = 0;
 
 const BUFFER_TTL = 30000; // 30 seconds
 const WATCHDOG_DELAY = 2000; // 2 seconds
-const SLIPPAGE_LIMIT = 0.005; // 0.5%
 const BATCH_THROTTLE = 100; // 100ms between calls
+const PROCESSED_CONFIRMATION_TTL = 60 * 60 * 1000; // remember processed confirmations for 1h
+const UNKNOWN_OUTCOME_RECHECK_DELAY = 5000; // second reconcile pass after an unknown order outcome
 const SIZE_EPSILON = 0.0001;
+
+/** Second reconcile passes scheduled after unknown order outcomes (cancelled by resetTradeState). */
+const unknownOutcomeTimers = new Set<ReturnType<typeof setTimeout>>();
 
 // ---------------------------------------------------------------------------
 // Close/flatten helpers shared by every close action.
@@ -130,6 +160,8 @@ async function recordExitExecution(get: TradeGet, position: Position): Promise<v
  * Close a single deal with per-deal claim and local bookkeeping.
  * - Returns 'skipped' (and sends nothing) if another close action already owns this dealId.
  * - On success removes the position locally and records an EXIT marker.
+ * - When the broker accepts the close (or reports it already closed) the dealId is marked
+ *   recently closed, so a stale snapshot or late confirmation cannot resurrect it.
  * - On failure releases the claim (clearing confirmed ghosts locally) and rethrows.
  * Pass `alreadyClaimed` when the caller claimed the deal itself (e.g. flattenHalfSymbol).
  */
@@ -145,10 +177,14 @@ async function closeDealTracked(
     return 'skipped';
   }
 
+  const generation = tradeGeneration;
   let removeLocally = false;
   try {
     const result: any = await tradeApi.flattenPosition(dealId, position);
+    // Environment/account changed mid-close: nothing from the old account goes into the new view.
+    if (generation !== tradeGeneration) return 'closed';
     removeLocally = true;
+    markRecentlyClosed(dealId);
     // If the broker reported it as already closed we don't know the real exit price;
     // syncExecutions supplies the authoritative EXIT marker.
     if (position && !result?.alreadyClosed) {
@@ -160,7 +196,9 @@ async function closeDealTracked(
     }
     return 'closed';
   } catch (error) {
-    // A ghost position (already closed at the broker) is cleared locally.
+    // A ghost position (already closed at the broker) is cleared locally. Not marked recently
+    // closed: tradeApi resolves confirmed "already closed" outcomes, so an error is no proof,
+    // and the next snapshot must be able to bring the position back.
     removeLocally = isGhostCloseError(error);
     throw error;
   } finally {
@@ -174,12 +212,29 @@ async function closeDealTracked(
   }
 }
 
+/**
+ * The broker accepted the cancellation of working order `apiOrderId`: drop every local entry
+ * for it (including a sync-created copy) and keep a stale snapshot from bringing it back.
+ */
+function forgetCancelledOrder(set: TradeSet, apiOrderId: string, dealReference: string): void {
+  markRecentlyClosed(apiOrderId);
+  set(state => {
+    const next = { ...state.pendingOrders };
+    delete next[dealReference];
+    Object.entries(next).forEach(([key, o]) => {
+      if (key === apiOrderId || o.dealId === apiOrderId || o.workingOrderId === apiOrderId) delete next[key];
+    });
+    return { pendingOrders: next };
+  });
+}
+
 export const useTradeStore = create<TradeState>()(
   persist(
     (set, get) => ({
       pendingOrders: {},
       positions: [],
       confirmationBuffer: {},
+      processedConfirmations: {},
       watchdogTimers: {},
       executingOperations: new Set<string>(),
       closingDealIds: new Set<string>(),
@@ -198,6 +253,7 @@ export const useTradeStore = create<TradeState>()(
       placeOrder: async (params) => {
         const lockKey = `placeOrder_${params.epic}`;
         if (get().executingOperations.has(lockKey)) return Promise.reject(new Error('Operation in progress'));
+        const generation = tradeGeneration;
         set(state => {
           const ops = new Set(state.executingOperations);
           ops.add(lockKey);
@@ -205,7 +261,30 @@ export const useTradeStore = create<TradeState>()(
         });
         try {
           const { bid, ofr, type, ...apiParams } = params;
-          
+          const orderType = type || 'MARKET';
+          const isWorkingOrder = isWorkingOrderType(orderType);
+
+          // A guaranteed stop needs an actual stop: Capital.com rejects guaranteedStop:true without one.
+          const hasStop = (!!params.stopDistance && params.stopDistance > 0) || (!!params.stopLevel && params.stopLevel > 0);
+          if (params.guaranteedStop && !hasStop) {
+            throw new Error('A guaranteed stop needs a stop loss: set a stop distance or turn off GSL.');
+          }
+
+          // Never silently change an explicit LIMIT/STOP choice: validate it against the live quote.
+          if (isWorkingOrder) {
+            const priceStore = (await import('./usePriceStore')).usePriceStore;
+            const live = priceStore.getState().prices[params.epic];
+            const problem = validateWorkingOrder({
+              epic: params.epic,
+              direction: params.direction,
+              type: orderType,
+              level: params.level,
+              ask: live?.ask > 0 ? live.ask : ofr,
+              bid: live?.bid > 0 ? live.bid : bid,
+            });
+            if (problem) throw new Error(problem);
+          }
+
           // Respect user preference for Guaranteed Stop
           const finalParams: any = { ...apiParams };
           if (params.guaranteedStop) {
@@ -239,52 +318,59 @@ export const useTradeStore = create<TradeState>()(
             }
           });
 
-          let dealReference: string;
-          const orderType = type || 'MARKET';
+          console.log(`[Surgical-Verify] Routing order type ${orderType} to ${isWorkingOrder ? 'workingorders' : 'positions'}`);
 
-          console.log(`[Surgical-Verify] Routing order type ${orderType} to ${orderType === 'LIMIT' || orderType === 'STOP' ? 'workingorders' : 'positions'}`);
-
-          if (orderType === 'LIMIT' || orderType === 'STOP') {
-            const priceStore = (await import('./usePriceStore')).usePriceStore;
-            const currentPriceObj = priceStore.getState().prices[params.epic];
-            const currentAsk = ofr || currentPriceObj?.ask || 0;
-            const currentBid = bid || currentPriceObj?.bid || 0;
-            const requestedLevel = (params as LimitOrderParams).level;
-
-            // Auto-correct order type based on standard financial rules:
-            // BUY below price = LIMIT, BUY above price = STOP
-            // SELL above price = LIMIT, SELL below price = STOP
-            let correctedType = orderType;
-            if (params.direction === 'BUY') {
-                correctedType = requestedLevel > currentAsk ? 'STOP' : 'LIMIT';
-            } else {
-                // SELL
-                correctedType = requestedLevel < currentBid ? 'STOP' : 'LIMIT';
-            }
-
-            finalParams.type = correctedType;
-            finalParams.level = requestedLevel;
-            dealReference = await tradeApi.placeLimitOrder(finalParams as LimitOrderParams);
-          } else {
-            console.warn('[PlaceOrder-Debug] FINAL market order payload:', JSON.stringify(finalParams));
-            dealReference = await tradeApi.placeMarketOrder(finalParams as MarketOrderParams);
+          if (isWorkingOrder) {
+            finalParams.type = orderType;
+            finalParams.level = params.level;
           }
-          
-          get().addPendingOrder(dealReference, {
-            dealReference,
+
+          const orderTemplate: Order = {
+            dealReference: '',
             epic: params.epic,
             size: params.size,
-            type: finalParams.type || orderType,
+            type: orderType,
             direction: params.direction,
             status: 'PENDING',
-            level: orderType === 'MARKET' ? (params.direction === 'BUY' ? ofr : bid) : (params as LimitOrderParams).level,
+            level: isWorkingOrder ? params.level : (params.direction === 'BUY' ? ofr : bid),
             timestamp: Date.now(),
             guaranteedStop: finalParams.guaranteedStop,
             stopLevel: finalParams.stopLevel,
             stopDistance: params.stopDistance,
             bid,
             ofr
-          });
+          };
+
+          // The environment/account changed while preparing: the request would go to the new one.
+          if (generation !== tradeGeneration) {
+            throw new Error('Session changed before the order was sent. No order was placed.');
+          }
+
+          const startedAt = Date.now();
+          let dealReference: string;
+          try {
+            if (isWorkingOrder) {
+              dealReference = await tradeApi.placeLimitOrder(finalParams as LimitOrderParams);
+            } else {
+              console.warn('[PlaceOrder-Debug] FINAL market order payload:', JSON.stringify(finalParams));
+              dealReference = await tradeApi.placeMarketOrder(finalParams as MarketOrderParams);
+            }
+          } catch (error) {
+            if (!isOutcomeUnknownError(error)) throw error;
+            // Timeout / dropped connection: the broker may have filled the order. Do NOT report
+            // "failed" (the user would re-send and double the size) - reconcile while holding the lock.
+            console.warn(`[TradeStore] Order outcome UNKNOWN for ${orderType} ${params.direction} ${params.epic}:`, error);
+            // Sent to a previous environment/account: nothing to reconcile in the current view.
+            if (generation !== tradeGeneration) throw new OrderOutcomeUnknownError(error);
+            const adoptedReference = await get().reconcileUnknownOrder(orderTemplate, startedAt);
+            if (adoptedReference) return adoptedReference;
+            throw new OrderOutcomeUnknownError(error);
+          }
+
+          // Sent to a previous environment/account: do not register it in the current view.
+          if (generation !== tradeGeneration) return dealReference;
+
+          get().addPendingOrder(dealReference, { ...orderTemplate, dealReference });
 
           // Sync positions after a short delay to get the real data from Capital.com
           // (including the stopLevel that the confirmation response doesn't include)
@@ -293,14 +379,15 @@ export const useTradeStore = create<TradeState>()(
           }, 3000);
 
           return dealReference;
-        } catch (error) {
-          throw error;
         } finally {
-          set(state => {
-            const ops = new Set(state.executingOperations);
-            ops.delete(`placeOrder_${params.epic}`);
-            return { executingOperations: ops };
-          });
+          // After a reset the lock set was cleared; the same key may now belong to a new order.
+          if (generation === tradeGeneration) {
+            set(state => {
+              const ops = new Set(state.executingOperations);
+              ops.delete(lockKey);
+              return { executingOperations: ops };
+            });
+          }
         }
       },
 
@@ -431,6 +518,7 @@ export const useTradeStore = create<TradeState>()(
           return { executingOperations: ops };
         });
 
+        const generation = tradeGeneration;
         let fallbackToFullFlatten = false;
         try {
             const priceStore = (await import('./usePriceStore')).usePriceStore;
@@ -467,6 +555,8 @@ export const useTradeStore = create<TradeState>()(
                 // orders that never filled). Never trim more than the broker confirms is still open
                 // in netDirection, otherwise the "trim" opens a reverse position.
                 const livePositions = await tradeApi.fetchLivePositions();
+                // Environment/account changed mid-way: a trim would now hit the other account.
+                if (generation !== tradeGeneration) return;
                 const liveNet = livePositions
                     .filter(p => p.epic === epic)
                     .reduce((net, p) => net + (p.direction === 'BUY' ? p.size : -p.size), 0);
@@ -484,6 +574,8 @@ export const useTradeStore = create<TradeState>()(
                           ofr: currentPriceObj?.ask
                         });
                     } catch (trimError: any) {
+                        // The trim may have executed: never follow it with a full flatten.
+                        if (trimError instanceof OrderOutcomeUnknownError) throw trimError;
                         const msg = trimError.message?.toLowerCase() || '';
                         // If the order was rejected by Capital.com for being under the minimum size
                         if (msg.includes('size') || msg.includes('min') || msg.includes('step') || msg.includes('amount')) {
@@ -499,7 +591,11 @@ export const useTradeStore = create<TradeState>()(
             }
         } catch (error: any) {
             console.error(`Failed to halve position:`, error);
-            toast.error(`Failed to halve position: ${error.message || 'Unknown error'}`);
+            if (error instanceof OrderOutcomeUnknownError) {
+              toast.warning(`Halve position: ${error.message}`); // not "failed": it may have executed
+            } else {
+              toast.error(`Failed to halve position: ${error.message || 'Unknown error'}`);
+            }
         } finally {
           releaseDealClaims(set, claimedIds);
           set(state => {
@@ -509,7 +605,7 @@ export const useTradeStore = create<TradeState>()(
           });
         }
 
-        if (fallbackToFullFlatten) {
+        if (fallbackToFullFlatten && generation === tradeGeneration) {
           // Runs after our claims are released so flattenSymbol can close the remaining legs.
           toast.info('Half size rejected by broker. Closing full position instead.');
           await get().flattenSymbol(epic); // Flatten all legs for this symbol
@@ -733,21 +829,19 @@ export const useTradeStore = create<TradeState>()(
           ops.add(lockKey);
           return { executingOperations: ops };
         });
+        const generation = tradeGeneration;
         try {
           const apiOrderId = order?.workingOrderId || order?.dealId || workingOrderId;
           await tradeApi.cancelWorkingOrder(apiOrderId);
-          
+
           // Successfully cancelled! Remove it locally.
+          if (generation === tradeGeneration) {
+            forgetCancelledOrder(set, apiOrderId, order?.dealReference ?? workingOrderId);
+          }
           set(state => {
-            const newOrders = { ...state.pendingOrders };
-            if (order) {
-                delete newOrders[order.dealReference];
-            } else {
-                delete newOrders[workingOrderId];
-            }
             const ops = new Set(state.executingOperations);
             ops.delete(lockKey);
-            return { pendingOrders: newOrders, executingOperations: ops };
+            return { executingOperations: ops };
           });
         } catch (error) {
           console.error(`Failed to cancel working order ${workingOrderId}:`, error);
@@ -762,7 +856,7 @@ export const useTradeStore = create<TradeState>()(
 
       cancelAllWorkingOrders: async () => {
         const { pendingOrders } = get();
-        const workingOrders = Object.values(pendingOrders).filter(o => o.status === 'PENDING' && (o.type === 'LIMIT' || o.type === 'STOP'));
+        const workingOrders = Object.values(pendingOrders).filter(isLiveWorkingOrder);
         
         if (workingOrders.length === 0) return;
 
@@ -774,11 +868,18 @@ export const useTradeStore = create<TradeState>()(
           ops.add(lockKey);
           return { executingOperations: ops };
         });
+        const generation = tradeGeneration;
+        const requested = new Set<string>();
         try {
           for (const order of workingOrders) {
+            // Environment/account changed: the remaining ids belong to the previous one.
+            if (generation !== tradeGeneration) break;
             const id = order.workingOrderId || order.dealId || order.dealReference;
+            if (requested.has(id)) continue; // two local entries for one broker order
+            requested.add(id);
             try {
               await tradeApi.cancelWorkingOrder(id);
+              if (generation === tradeGeneration) forgetCancelledOrder(set, id, order.dealReference);
             } catch (e) {
               console.error(`Failed to cancel order ${id}:`, e);
             }
@@ -895,56 +996,33 @@ export const useTradeStore = create<TradeState>()(
 
 
       addPendingOrder: (dealReference, order) => {
+        const existing = get().pendingOrders[dealReference];
+        if (existing && existing.status !== 'PENDING') {
+          // Already confirmed: re-registering must not reset it to PENDING (that would re-open it to duplicates)
+          console.warn(`[TradeStore] Ignoring re-registration of already ${existing.status} order ${dealReference}`);
+          return;
+        }
+
+        const buffered = get().confirmationBuffer[dealReference];
         set((state) => {
-          const buffered = state.confirmationBuffer[dealReference];
-          
-          if (buffered) {
-            const updatedOrder = { 
-              ...order, 
-              status: buffered.status,
-              dealId: buffered.dealId,
-              workingOrderId: buffered.workingOrderId,
-              reason: buffered.reason
-            };
-
-            if (buffered.status === 'ACCEPTED' && buffered.dealId && buffered.entryPrice) {
-              setTimeout(() => {
-                get().addPosition({
-                  dealId: buffered.dealId!,
-                  epic: buffered.epic,
-                  size: buffered.size,
-                  direction: order.direction,
-                  entryPrice: buffered.entryPrice!,
-                  stopLevel: buffered.stopLevel || order.stopLevel,
-                  timestamp: buffered.timestamp,
-                });
-              }, 0);
-            }
-
-            const newBuffer = { ...state.confirmationBuffer };
-            delete newBuffer[dealReference];
-
-            return {
-              
-              pendingOrders: {
-                ...state.pendingOrders,
-                [dealReference]: updatedOrder,
-              },
-              confirmationBuffer: newBuffer
-            };
-          }
-
-          setTimeout(() => {
-            get().startWatchdog(dealReference);
-          }, 0);
-
+          const newBuffer = { ...state.confirmationBuffer };
+          delete newBuffer[dealReference];
           return {
             pendingOrders: {
               ...state.pendingOrders,
               [dealReference]: { ...order, status: 'PENDING' },
             },
+            confirmationBuffer: newBuffer,
           };
         });
+
+        if (buffered) {
+          // The WS confirmation beat the HTTP response: process it exactly like a late one.
+          get().applyConfirmation(dealReference, buffered);
+          return;
+        }
+
+        get().startWatchdog(dealReference);
       },
 
       startWatchdog: (dealReference) => {
@@ -953,13 +1031,16 @@ export const useTradeStore = create<TradeState>()(
           clearTimeout(watchdogTimers[dealReference]);
         }
 
+        const generation = tradeGeneration;
         const timer = setTimeout(async () => {
           const currentOrder = get().pendingOrders[dealReference];
           if (currentOrder && currentOrder.status === 'PENDING') {
             try {
               const confirmation = await tradeApi.getConfirmation(dealReference);
+              // A late answer for a previous environment/account must not be buffered here.
+              if (generation !== tradeGeneration) return;
               if (confirmation) {
-                get().handleConfirmation(confirmation);
+                get().handleConfirmation({ ...confirmation, dealReference: confirmation.dealReference || dealReference });
               }
             } catch (error) {
               console.error(`[Watchdog] Polling failed for ${dealReference}:`, error);
@@ -1006,128 +1087,135 @@ export const useTradeStore = create<TradeState>()(
           console.log('[DEBUG-PAYLOAD] Raw confirmation payload received:', JSON.stringify(rawPayload, null, 2));
         }
 
-        let extractedReason = rawPayload.reason || rawPayload.rejectReason || rawPayload.errorCode || rawPayload.developerMessage || rawPayload.message || rawPayload.error;
-        
-        // Map common Capital.com backend rejection errors to user-friendly messages
-        if (extractedReason === 'INVALID_ORDER_QTY') {
-          extractedReason = 'Invalid Quantity (instrument limits or fractional sizes not allowed on Demo)';
-        } else if (extractedReason === 'RC_INSTRUMENT_CLIENT_MOP') {
-          extractedReason = 'Instrument restricted for this account type';
-        }
-
-        // Normalize Capital.com payload which might use dealStatus and level
-        const payload: TradeConfirmation = {
-          ...rawPayload,
-          status: rawPayload.dealStatus || rawPayload.status,
-          reason: extractedReason,
-          entryPrice: rawPayload.level || rawPayload.entryPrice || rawPayload.price,
-          stopLevel: rawPayload.stopLevel,
-          // Sometimes Capital.com hides the dealId in affectedDeals
-          dealId: rawPayload.dealId || (rawPayload.affectedDeals && rawPayload.affectedDeals[0] && rawPayload.affectedDeals[0].dealId)
-        };
-
+        // Normalize Capital.com payload (dealStatus/level/affectedDeals, friendly rejection reasons)
+        const payload = normalizeConfirmation(rawPayload);
         console.log('[DEBUG-PAYLOAD] Normalized payload:', JSON.stringify(payload, null, 2));
 
-        const { dealReference, status, dealId, workingOrderId, reason, entryPrice, epic, size, timestamp } = payload;
-        
-        const { watchdogTimers } = get();
-        if (watchdogTimers[dealReference]) {
-          clearTimeout(watchdogTimers[dealReference]);
+        const { dealReference } = payload;
+        if (!dealReference) {
+          console.warn('[TradeStore] Confirmation without dealReference ignored');
+          return;
         }
 
-        set((state) => {
-          const order = state.pendingOrders[dealReference];
-          const newTimers = { ...state.watchdogTimers };
-          delete newTimers[dealReference];
+        const timer = get().watchdogTimers[dealReference];
+        if (timer) {
+          clearTimeout(timer);
+          set((state) => {
+            const newTimers = { ...state.watchdogTimers };
+            delete newTimers[dealReference];
+            return { watchdogTimers: newTimers };
+          });
+        }
 
-          if (!order) {
-            const newBuffer = {
+        if (!get().pendingOrders[dealReference]) {
+          if (get().confirmationBuffer[dealReference]) {
+            console.info(`[TradeStore] Duplicate buffered confirmation for ${dealReference} ignored`);
+            return;
+          }
+          // The WS confirmation beat the HTTP response: hold it until addPendingOrder registers the order.
+          set((state) => ({
+            confirmationBuffer: {
               ...state.confirmationBuffer,
-              [dealReference]: payload
-            };
-
-            setTimeout(() => {
-              set((s) => {
-                if (s.confirmationBuffer[dealReference]) {
-                  const cleanedBuffer = { ...s.confirmationBuffer };
-                  delete cleanedBuffer[dealReference];
-                  return { confirmationBuffer: cleanedBuffer };
-                }
-                return s;
-              });
-            }, BUFFER_TTL);
-
-            return { 
-              
-              confirmationBuffer: newBuffer,
-              watchdogTimers: newTimers
-            };
-          }
-
-          let finalStatus = status;
-          let finalReason = reason;
-
-          if (status === 'ACCEPTED' && entryPrice) {
-            if (order.type === 'MARKET') {
-              const targetPrice = order.direction === 'BUY' ? order.ofr : order.bid;
-              if (targetPrice) {
-                const slippage = Math.abs(entryPrice - targetPrice) / targetPrice;
-                if (slippage > SLIPPAGE_LIMIT) {
-                  finalReason = finalReason || `Slippage: ${(slippage * 100).toFixed(2)}%`;
-                }
-              }
-            }
-
-            if (order.stopLevel) {
-              const stopDistance = Math.abs(entryPrice - order.stopLevel);
-              const stopPercent = stopDistance / entryPrice;
-              if (stopPercent < 0.001) {
-                finalReason = finalReason || 'SL risk: fill price too close to stop level';
-              }
-            }
-          }
-
-          const updatedOrder = {
-            ...order,
-            status: finalStatus,
-            dealId,
-            workingOrderId,
-            reason: finalReason
-          };
-
-          // Notify user of confirmation outcome
-          if (finalStatus === 'REJECTED') {
-            toast.error(`Order Rejected: ${finalReason || 'Unknown reason'}`);
-            console.error(`[TradeStore] Order ${dealReference} rejected:`, payload);
-          } else if (finalStatus === 'ACCEPTED') {
-            toast.success(`Order Confirmed: ${order.type} ${order.direction}`);
-          }
-
-          if (status === 'ACCEPTED' && dealId && entryPrice) {
-            if (order.type === 'MARKET') {
-              setTimeout(() => {
-                get().addPosition({
-                  dealId,
-                  epic,
-                  size,
-                  direction: order.direction,
-                  entryPrice,
-                  stopLevel: payload.stopLevel || order.stopLevel,
-                  timestamp,
-                });
-              }, 0);
-            }
-          }
-
-          return {
-            
-            pendingOrders: {
-              ...state.pendingOrders,
-              [dealReference]: updatedOrder,
+              [dealReference]: { ...payload, receivedAt: Date.now() },
             },
-            watchdogTimers: newTimers
+          }));
+
+          setTimeout(() => {
+            set((s) => {
+              if (s.confirmationBuffer[dealReference]) {
+                const cleanedBuffer = { ...s.confirmationBuffer };
+                delete cleanedBuffer[dealReference];
+                return { confirmationBuffer: cleanedBuffer };
+              }
+              return s;
+            });
+          }, BUFFER_TTL);
+          return;
+        }
+
+        get().applyConfirmation(dealReference, payload);
+      },
+
+      applyConfirmation: (dealReference, confirmation) => {
+        const state = get();
+        const order = state.pendingOrders[dealReference];
+        if (!order) return;
+
+        // Idempotent per dealReference / dealId: duplicates (e.g. duplicated WS frames, a watchdog
+        // poll racing the WS) must not toast twice or (re)create positions.
+        const keys = confirmationKeys(dealReference, confirmation);
+        if (order.status !== 'PENDING' || keys.some(key => state.processedConfirmations[key])) {
+          console.info(`[TradeStore] Duplicate confirmation for ${dealReference} ignored (order is ${order.status})`);
+          return;
+        }
+
+        const outcome = evaluateConfirmation(order, confirmation, state.positions);
+        const now = Date.now();
+
+        set((s) => {
+          const processed: Record<string, number> = {};
+          Object.entries(s.processedConfirmations).forEach(([key, at]) => {
+            if (now - at < PROCESSED_CONFIRMATION_TTL) processed[key] = at;
+          });
+          keys.forEach(key => { processed[key] = now; });
+
+          // A first-time but late confirmation (e.g. watchdog) must not re-open a deal that the
+          // broker has meanwhile accepted a close for.
+          const position = outcome.position && !isRecentlyClosed(outcome.position.dealId)
+            ? outcome.position
+            : undefined;
+          const current = s.pendingOrders[dealReference] ?? order;
+          return {
+            processedConfirmations: processed,
+            pendingOrders: {
+              ...s.pendingOrders,
+              [dealReference]: { ...current, ...outcome.orderPatch },
+            },
+            positions: position && !s.positions.some(p => p.dealId === position.dealId)
+              ? [...s.positions, position]
+              : s.positions,
           };
         });
+
+        if (outcome.orderPatch.status === 'REJECTED') {
+          console.error(`[TradeStore] Order ${dealReference} rejected:`, confirmation);
+        }
+        outcome.notices.forEach(notice => toast[notice.kind](notice.message));
+
+        if (outcome.reconcile) {
+          // e.g. the fill reduced/netted an existing position: let the broker state decide
+          setTimeout(() => { get().syncPositions(); }, 0);
+        }
+      },
+
+      reconcileUnknownOrder: async (order, startedAt) => {
+        const generation = tradeGeneration;
+        // If the WS already delivered the confirmation, the dealReference is known: register it.
+        const claimBuffered = (): string | null => {
+          const reference = findBufferedConfirmation(get().confirmationBuffer, order, startedAt);
+          if (!reference) return null;
+          console.info(`[TradeStore] Unknown-outcome ${order.direction} ${order.epic} matched confirmation ${reference}`);
+          get().addPendingOrder(reference, { ...order, dealReference: reference });
+          return reference;
+        };
+
+        const immediate = claimBuffered();
+        if (immediate) return immediate;
+
+        // Otherwise ask the broker what actually happened.
+        await Promise.allSettled([get().syncPositions(), get().syncExecutions(1)]);
+        if (generation !== tradeGeneration) return null;
+        const afterSync = claimBuffered();
+        if (afterSync) return afterSync;
+
+        // A late WS confirmation or a slow broker: one more pass shortly after.
+        const timer = setTimeout(() => {
+          unknownOutcomeTimers.delete(timer);
+          if (claimBuffered()) return;
+          get().syncPositions();
+        }, UNKNOWN_OUTCOME_RECHECK_DELAY);
+        unknownOutcomeTimers.add(timer);
+        return null;
       },
 
       addPosition: (position) => {
@@ -1143,17 +1231,21 @@ export const useTradeStore = create<TradeState>()(
           positions: state.positions.filter((p) => p.dealId !== dealId),
         })),
 
-      clearOrders: () => set({ pendingOrders: {} }),
+      clearOrders: () => set({ pendingOrders: {}, processedConfirmations: {} }),
       clearPositions: () => set({ positions: [] }),
       clearBuffer: () => set({ confirmationBuffer: {} }),
 
       resetTradeState: () => {
         tradeGeneration++;
         Object.values(get().watchdogTimers).forEach(timer => clearTimeout(timer));
+        unknownOutcomeTimers.forEach(timer => clearTimeout(timer));
+        unknownOutcomeTimers.clear();
+        resetTradeSyncState();
         set({
           pendingOrders: {},
           positions: [],
           confirmationBuffer: {},
+          processedConfirmations: {},
           watchdogTimers: {},
           executingOperations: new Set<string>(),
           closingDealIds: new Set<string>(),

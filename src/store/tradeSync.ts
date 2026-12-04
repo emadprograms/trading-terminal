@@ -9,6 +9,7 @@
  *    response older than one already applied is dropped.
  */
 import type { Execution, Order, OrderDirection, OrderType, Position } from '../types/trade';
+import { isWorkingOrderType, reconcileWorkingOrders } from './orderConfirmation';
 
 /** How long a locally closed/cancelled dealId is shielded from stale broker snapshots. */
 export const RECENTLY_CLOSED_TTL_MS = 30_000;
@@ -69,6 +70,16 @@ export function isStaleSync(seq: number): boolean {
 
 export function markSyncApplied(seq: number): void {
   if (seq > lastAppliedSyncSeq) lastAppliedSyncSeq = seq;
+}
+
+/**
+ * Forget everything remembered about the previous account (environment/account change).
+ * Sequence numbers keep increasing so an old request can never share one with a new one;
+ * results of old requests are dropped by the store's generation guard.
+ */
+export function resetTradeSyncState(): void {
+  recentlyClosed.clear();
+  lastAppliedSyncSeq = 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -190,6 +201,22 @@ export function mergePositions(
 // Working orders merge + terminal pruning
 // ---------------------------------------------------------------------------
 
+/** Not terminal: awaiting confirmation (PENDING) or resting at the broker (WORKING). */
+export const isOpenOrder = (order: Pick<Order, 'status'>): boolean =>
+  order.status === 'PENDING' || order.status === 'WORKING';
+
+/**
+ * True when the local entry `key` already represents the broker working order `s`.
+ * Capital's working orders carry no dealReference, so an order we placed (keyed by its
+ * dealReference) is recognised by the dealId its confirmation gave it.
+ */
+function representsSnapshotOrder(key: string, o: Order, s: SnapshotOrder): boolean {
+  if (key === s.key) return true;
+  if (!isWorkingOrderType(o.type) || o.status === 'REJECTED' || o.status === 'CANCELLED') return false;
+  const id = s.order.dealId;
+  return !!id && (o.dealId === id || o.workingOrderId === id);
+}
+
 /**
  * Keep every live order and only the MAX_TERMINAL_ORDERS most recent terminal ones that are
  * younger than TERMINAL_ORDER_TTL_MS (an entry without a timestamp has an unknown age: it is
@@ -198,7 +225,7 @@ export function mergePositions(
 export function pruneTerminalOrders(
   orders: Record<string, Order>,
   now: number,
-  isLive: (key: string, order: Order) => boolean = (_key, order) => order.status === 'PENDING',
+  isLive: (key: string, order: Order) => boolean = (_key, order) => isOpenOrder(order),
 ): Record<string, Order> {
   const terminal = Object.entries(orders).filter(([key, o]) => !isLive(key, o));
   const keep = new Set(
@@ -220,6 +247,9 @@ export function pruneTerminalOrders(
 /**
  * Merge a successful working-orders snapshot into pendingOrders (same before/current rules
  * as mergePositions), then prune terminal entries.
+ *
+ * WORKING orders are matched by dealId (no duplicate sync-created PENDING copy) and are
+ * dropped once a successful snapshot no longer lists them, after STALE_PENDING_ORDER_MS.
  */
 export function reconcilePendingOrders(
   rawOrders: any[],
@@ -228,7 +258,7 @@ export function reconcilePendingOrders(
   now: number,
 ): Record<string, Order> {
   const snapshot = rawOrders.map(mapRawWorkingOrder).filter((s): s is SnapshotOrder => s !== null);
-  const snapshotByKey = new Map(snapshot.map(s => [s.key, s]));
+  const findSnapshot = (key: string, o: Order) => snapshot.find(s => representsSnapshotOrder(key, o, s));
   const liveIds = new Set<string>();
   snapshot.forEach(s => {
     liveIds.add(s.key);
@@ -248,11 +278,15 @@ export function reconcilePendingOrders(
       result[key] = local;
       continue;
     }
-    const srv = snapshotByKey.get(key);
+    const srv = findSnapshot(key, local);
     if (srv) {
       // Broker-owned fields are authoritative; local metadata (status, SL, bid/ofr...) is kept.
+      // A LIMIT/STOP marked ACCEPTED (persisted by an older version) that the broker still
+      // lists as a working order is resting, not filled.
+      const resting = local.status === 'ACCEPTED' && isWorkingOrderType(srv.brokerType || local.type);
       result[key] = {
         ...local,
+        ...(resting ? { status: 'WORKING' as const } : {}),
         dealId: srv.order.dealId,
         workingOrderId: srv.order.dealId,
         type: srv.brokerType || local.type,
@@ -269,17 +303,23 @@ export function reconcilePendingOrders(
     result[key] = local;
   }
 
+  const representedIn = (orders: Record<string, Order>, s: SnapshotOrder) =>
+    Object.entries(orders).some(([key, o]) => representsSnapshotOrder(key, o, s));
+
   for (const s of snapshot) {
-    if (s.key in current) continue;
-    if (s.key in before) continue; // removed locally (cancelled) while the request was in flight
+    if (representedIn(current, s)) continue;
+    if (representedIn(before, s)) continue; // removed locally (cancelled) while the request was in flight
     if (isRecentlyClosed(s.key) || isRecentlyClosed(s.order.dealId)) continue;
     result[s.key] = s.order;
   }
 
+  // WORKING orders: absorb sync-created copies, drop the ones filled/cancelled elsewhere.
+  reconcileWorkingOrders(result, rawOrders, now, STALE_PENDING_ORDER_MS, changedSinceRequest);
+
   return pruneTerminalOrders(
     result,
     now,
-    (key, o) => o.status === 'PENDING' || changedSinceRequest.has(key) || inSnapshot(key, o),
+    (key, o) => isOpenOrder(o) || changedSinceRequest.has(key) || inSnapshot(key, o),
   );
 }
 

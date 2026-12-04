@@ -1,6 +1,7 @@
 import { api } from './client';
 import { OrderDirection, OrderType } from '../types/trade';
 import { sanitizeErrorMessage } from '../lib/api-utils';
+import { TradeApiError } from './tradeError';
 
 export interface MarketOrderParams {
   epic: string;
@@ -18,21 +19,7 @@ export interface LimitOrderParams extends MarketOrderParams {
   type: 'LIMIT' | 'STOP';
 }
 
-/**
- * Error raised by trade API calls.
- * `status` is the HTTP status code, or `undefined` when no HTTP response was
- * received at all (network error, timeout, blocked request) - i.e. the outcome
- * of the request on the broker side is unknown.
- */
-export class TradeApiError extends Error {
-  readonly status?: number;
-
-  constructor(message: string, status?: number) {
-    super(message);
-    this.name = 'TradeApiError';
-    this.status = status;
-  }
-}
+export { TradeApiError };
 
 /** A position as currently reported by the broker (authoritative, not the local store snapshot). */
 export interface LivePosition {
@@ -160,9 +147,16 @@ export const tradeApi = {
   /**
    * Get confirmation for a specific deal.
    * GET /api/v1/confirms/{dealReference}
+   *
+   * Rejects on ANY failure, including a 200 that is not a confirmation (empty or
+   * non-JSON body): that must not be applied to an order as its outcome.
    */
   async getConfirmation(dealReference: string): Promise<any> {
-    return await fetchTradeApi('get', `order/v1/confirms/${dealReference}`);
+    const data = await fetchTradeApi('get', `order/v1/confirms/${dealReference}`);
+    if (!data.dealStatus && !data.status) {
+      throw new TradeApiError(`GET order/v1/confirms/${dealReference}: response has no deal status`);
+    }
+    return data;
   },
 
   /**

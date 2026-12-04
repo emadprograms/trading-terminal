@@ -121,7 +121,8 @@ export function useTradeManager({
   );
 
   const tickerOrders = useMemo(() => 
-    Object.values(pendingOrders).filter(o => o.epic === ticker && o.status === 'PENDING'),
+    // PENDING = awaiting confirmation (market + working); WORKING = resting LIMIT/STOP at the broker
+    Object.values(pendingOrders).filter(o => o.epic === ticker && (o.status === 'PENDING' || o.status === 'WORKING')),
     [pendingOrders, ticker]
   );
 
