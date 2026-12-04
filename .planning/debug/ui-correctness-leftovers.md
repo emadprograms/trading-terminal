@@ -84,6 +84,11 @@ started: unknown / since introduction.
   found: CONFIRMED. RED: 2 failed (AAPL tick at Dec 3 19:30 ET created a Dec 4 candle) / 24h control passed. GREEN: rule moved into getBucketTime(ts, tf, ticker); getExecutionBucketTime delegates to it. 10 files / 64 related tests green.
   implication: live ticks and execution markers now share one bucketing rule.
 
+- timestamp: 2026-12-04T16:02:00Z
+  checked: defect 6 - src/lib/timezones.ts getSessionType cached one NY offset per UTC day (lastDay/dayOffset)
+  found: CONFIRMED. RED: 4 failed (result depended on which time of a DST day was classified first). GREEN with an offset cache per UTC hour; shading performance test still passes.
+  implication: classification is order independent and correct across both transitions.
+
 ## Decisions
 
 - D5 Added one batched read-only request (GET market/v1/markets?epics=) for epics on screen; failure falls back to price decimals and retries only on a later mount / new session.
