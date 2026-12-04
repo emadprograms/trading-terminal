@@ -22,15 +22,21 @@ describe('useTradeStore Risk & Position Management', () => {
   it('should include guaranteedStop: true in placeOrder', async () => {
     (tradeApi.placeMarketOrder as any).mockResolvedValue('ref-123');
     
+    // A guaranteed stop needs a stop (Capital.com rejects guaranteedStop:true without one),
+    // so the preference is exercised together with a stop distance.
     await useTradeStore.getState().placeOrder({
       epic: 'AAPL',
       size: 1,
       direction: 'BUY',
       guaranteedStop: true,
+      stopDistance: 5,
+      bid: 149.5,
+      ofr: 150.5,
     });
 
     expect(tradeApi.placeMarketOrder).toHaveBeenCalledWith(expect.objectContaining({
       guaranteedStop: true,
+      stopLevel: 145.5,
     }));
   });
 

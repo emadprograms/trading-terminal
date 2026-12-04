@@ -1,7 +1,44 @@
-import ky from 'ky'
+import ky, { isNetworkError, isTimeoutError, type Options } from 'ky'
 import { useSessionStore } from '../store/useSessionStore'
 
 const DEFAULT_PREFIX = '/api'
+
+/** ky's default per-request timeout, kept for idempotent requests (GET/PUT/DELETE). */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 10_000
+/**
+ * POSTs (order placement, counter-orders) are not idempotent: a client-side timeout does not
+ * stop the broker from filling the order, it only hides the result. Give them a longer
+ * timeout so a slow fill is not reported as a failure (and then re-sent by the user).
+ */
+export const ORDER_REQUEST_TIMEOUT_MS = 30_000
+
+/** ky `init` hook: choose the timeout from the method unless the caller set one explicitly. */
+export function applyRequestTimeout(options: Options): void {
+  if (options.timeout !== undefined) return
+  const method = String(options.method ?? 'GET').toUpperCase()
+  options.timeout = method === 'POST' ? ORDER_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS
+}
+
+const OUTCOME_UNKNOWN_PATTERNS = [
+  /request timed out/i, // ky TimeoutError (message survives trade.ts sanitizing)
+  /network error/i, // ky NetworkError
+  /failed to fetch/i, // Chrome
+  /load failed/i, // Safari
+  /networkerror when attempting to fetch/i, // Firefox
+  /FUNCTION_INVOCATION_TIMEOUT/, // serverless proxy timed out after forwarding
+  /^HTTP 50[24]$/, // empty-bodied gateway errors from the proxy
+]
+
+/**
+ * True when a request failed in a way that does NOT tell us whether the server acted on it
+ * (timeout, connection drop, gateway timeout). For order POSTs this is an UNKNOWN outcome,
+ * not a failure.
+ */
+export function isOutcomeUnknownError(error: unknown): boolean {
+  if (isTimeoutError(error) || isNetworkError(error)) return true
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  return OUTCOME_UNKNOWN_PATTERNS.some(pattern => pattern.test(message))
+}
 
 /**
  * API client configured to use the Vercel serverless proxy.
@@ -16,6 +53,7 @@ export const api = ky.create({
   prefix: isVitest ? 'http://localhost/api' : DEFAULT_PREFIX,
   retry: 0,
   hooks: {
+    init: [applyRequestTimeout],
     beforeRequest: [
       (requestWrapper: any) => {
         const request = requestWrapper.request || requestWrapper;
