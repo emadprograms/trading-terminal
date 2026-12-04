@@ -16,7 +16,6 @@ export const SUBPATH_HANDLERS: ReadonlySet<string> = new Set([
   'market',
   'order',
   'accounts',
-  'debug',
   'watchlist',
 ]);
 

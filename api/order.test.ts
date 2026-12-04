@@ -83,6 +83,33 @@ describe('Order Proxy Handler', () => {
     expect(utils.proxyRequest).not.toHaveBeenCalled();
   });
 
+  it('reports each validation issue as readable text (Zod v4 err.issues)', async () => {
+    const req = createMockReq('POST', '/api/order/v1/positions');
+    const res = createMockRes();
+    vi.spyOn(utils, 'readBody').mockResolvedValue(Buffer.from(JSON.stringify({
+      epic: '',
+      direction: 'BUY',
+      size: -1
+    })));
+
+    await handler(req, res);
+
+    const { developerMessage } = JSON.parse(vi.mocked(res.end).mock.calls[0][0] as any);
+    expect(developerMessage).toBe('epic: epic is required, size: size must be positive');
+  });
+
+  it('reports a body that is not an object without a field prefix', async () => {
+    const req = createMockReq('POST', '/api/order/v1/positions');
+    const res = createMockRes();
+    vi.spyOn(utils, 'readBody').mockResolvedValue(Buffer.from('42'));
+
+    await handler(req, res);
+
+    const { developerMessage } = JSON.parse(vi.mocked(res.end).mock.calls[0][0] as any);
+    expect(developerMessage).toBe('Invalid input: expected object, received number');
+    expect(utils.proxyRequest).not.toHaveBeenCalled();
+  });
+
   it('passes valid market order to proxyRequest', async () => {
     const req = createMockReq('POST', '/api/order/v1/positions');
     const res = createMockRes();

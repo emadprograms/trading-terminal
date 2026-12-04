@@ -42,7 +42,11 @@ The terminal is heavily optimized for keyboard-driven execution to ensure trader
 - Environment variables configured in `.env.local` (read server-side only by the `/api` handlers):
   - `CAPITAL_API_KEY_DEMO`
   - `CAPITAL_API_KEY_LIVE`
-  - `CAPITAL_USER` / `CAPITAL_PASSWORD` (optional, injected into the login request)
+  - `CAPITAL_USER` / `CAPITAL_PASSWORD` (optional, injected into the login request; `VITE_CAPITAL_USER` / `VITE_CAPITAL_PASSWORD` are accepted as fallbacks)
+  - `ALLOW_LIVE_TRADING=true` (optional; **required for LIVE**, see below)
+
+### LIVE trading is opt-in
+The server refuses every `LIVE` request (login included) with HTTP 403 unless `ALLOW_LIVE_TRADING` is exactly `true` in its environment (`.env.local` or the shell). Without it only DEMO works. The app asks the server (`GET /api/config`) and disables the LIVE button accordingly; reload the page after changing the value.
 
 ### Running Locally
 1. Install dependencies: `npm install`.
@@ -50,6 +54,12 @@ The terminal is heavily optimized for keyboard-driven execution to ensure trader
 3. Production-like run: `npm start` (builds, then `vite preview` on http://127.0.0.1:3001, serving `/api/*` the same way).
 
 Both servers bind to `127.0.0.1` only; no separate backend process or hosting CLI is needed.
+
+### Local API protection
+`/api` uses your key and credentials, so it only serves the app itself:
+- the `Host` must be `localhost`, `127.0.0.1` or `[::1]`, and the `Origin`, when sent, must match it (no CORS is granted to anything);
+- each handler forwards only the broker methods and paths the app uses. A new broker call must be added to the `ROUTES` list of its `api/*.ts` handler;
+- `VITE_CAPITAL_*` and `VITE_CF_ACCESS_*` are withheld from `import.meta.env`, so client code cannot read them.
 
 ## 🛠️ Tech Stack
 

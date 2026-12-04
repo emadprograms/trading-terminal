@@ -1,7 +1,14 @@
 console.log('[StabilityTrace] Loading _utils.ts');
 import { Agent, request } from 'undici';
-import { Readable } from 'stream';
 import type { IncomingMessage, ServerResponse } from 'http';
+import {
+  authorizeEnvironment,
+  forwardUpstreamHeaders,
+  isSafePathname,
+  pathnameOf,
+  sendJson,
+  type TradingEnvironment,
+} from './_security.js';
 
 /**
  * Shared undici Agent configured to force HTTP/1.1.
@@ -17,13 +24,14 @@ export const sharedAgent = new Agent({
 const CAPITAL_DEMO_URL = 'https://demo-api-capital.backend-capital.com';
 const CAPITAL_LIVE_URL = 'https://api-capital.backend-capital.com';
 
+const FORWARDABLE_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE']);
+
 /**
- * Resolve the Capital.com target URL and API key based on the environment.
- * The environment is determined by the X-Environment header from the frontend.
+ * Resolve the Capital.com target URL and API key for an (already authorized)
+ * environment.
  */
-function getCapitalTarget(req: IncomingMessage): { baseUrl: string; apiKey: string } {
-  const envHeader = (req.headers['x-environment'] as string) || 'DEMO';
-  const isLive = envHeader.toUpperCase() === 'LIVE';
+function getCapitalTarget(environment: TradingEnvironment): { baseUrl: string; apiKey: string } {
+  const isLive = environment === 'LIVE';
 
   const apiKey = isLive
     ? (process.env.CAPITAL_API_KEY_LIVE || process.env.CAPITAL_API_KEY || '')
@@ -55,35 +63,19 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
   const method = req.method || 'GET';
   console.log(`[StabilityTrace] proxyRequest called for path: ${path}, method: ${method}`);
   
-  // CORS Preflight
-  if (method === 'OPTIONS') {
-    console.log('[StabilityTrace] Handling OPTIONS preflight');
-    res.statusCode = 200;
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Environment, CST, X-SECURITY-TOKEN, x-env, x-inject-error');
-    res.setHeader('Access-Control-Max-Age', '86400');
-    res.end();
+  // Each handler enforces its own allow-list before calling this. Backstop: never
+  // forward anything outside the broker's REST API or a path that can escape it.
+  const pathname = pathnameOf(path);
+  if (!FORWARDABLE_METHODS.has(method) || !pathname.startsWith('/api/v1/') || !isSafePathname(pathname)) {
+    sendJson(res, 403, { errorCode: 'PROXY_PATH_NOT_ALLOWED', developerMessage: 'The local proxy does not forward this request.' });
     return;
   }
+
+  const environment = authorizeEnvironment(req, res);
+  if (!environment) return;
 
   // Resolve Capital.com target directly (no intermediate proxy)
-  const { baseUrl, apiKey } = getCapitalTarget(req);
-
-  // Error Injection for Testing
-  const injectError = req.headers['x-inject-error'];
-  if (injectError) {
-    const statusCode = parseInt(injectError as string, 10) || 500;
-    console.log(`[StabilityTrace] Injecting mock error: ${statusCode}`);
-    res.statusCode = statusCode;
-    res.setHeader('Content-Type', 'application/json');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.end(JSON.stringify({
-      errorCode: 'mock_error_injected',
-      developerMessage: `Mocked error injected by x-inject-error header: ${statusCode}`
-    }));
-    return;
-  }
+  const { baseUrl, apiKey } = getCapitalTarget(environment);
 
   if (!apiKey) {
     console.error('[StabilityTrace] FATAL: CAPITAL_API_KEY is not defined in environment');
@@ -130,9 +122,6 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
         requestBody = await readBody(req);
       }
       console.log(`[StabilityTrace] Body size: ${requestBody?.length || 0} bytes`);
-      if (requestBody) {
-        console.log(`[StabilityTrace] Body content: ${requestBody.toString().substring(0, 200)}`);
-      }
     }
 
     console.log('[StabilityTrace] Sending request to Capital.com via undici');
@@ -145,15 +134,7 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
 
     console.log(`[StabilityTrace] Capital.com Response: ${statusCode}`);
 
-    // Set response headers
-    Object.entries(headers).forEach(([key, value]) => {
-      if (value && !['transfer-encoding', 'content-length'].includes(key.toLowerCase())) {
-        res.setHeader(key, value);
-      }
-    });
-
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Expose-Headers', 'CST, X-SECURITY-TOKEN');
+    forwardUpstreamHeaders(res, headers);
     res.statusCode = statusCode;
 
     // Stream body to response
@@ -167,13 +148,8 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
   } catch (error) {
     console.error(`[StabilityTrace] [Proxy Error] ${path}:`, error);
     if (!res.headersSent) {
-      res.statusCode = 502;
-      res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.end(JSON.stringify({ 
-        error: 'Proxy Error', 
-        message: (error as Error).message,
-      }));
+      // The details stay in the server log above.
+      sendJson(res, 502, { error: 'Proxy Error', message: 'The request to the broker failed.' });
     }
   }
 }

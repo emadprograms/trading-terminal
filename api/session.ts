@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { Agent, request } from 'undici';
+import { authorizeEnvironment, authorizeRoute, forwardUpstreamHeaders, sendJson, type AllowedRoute } from './_security.js';
 
 /**
  * Capital.com API base URLs
@@ -9,6 +10,9 @@ const CAPITAL_LIVE_URL = 'https://api-capital.backend-capital.com';
 
 const sharedAgent = new Agent({ allowH2: false });
 
+/** Log in (POST) and switch the active account (PUT). Nothing else. */
+const ROUTES: readonly AllowedRoute[] = [{ methods: ['POST', 'PUT'], path: /^\/api\/v1\/session$/ }];
+
 /**
  * Granular proxy handler for Authentication & Session.
  * Calls Capital.com directly, injecting API key and optional credentials from env.
@@ -17,33 +21,24 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const method = req.method || 'GET';
   console.log('[StabilityTrace] Session handler started');
 
-  // CORS Preflight
-  if (method === 'OPTIONS') {
-    res.statusCode = 200;
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Environment, CST, X-SECURITY-TOKEN');
-    res.setHeader('Access-Control-Max-Age', '86400');
-    res.end();
-    return;
-  }
-
   try {
-    const envHeader = (req.headers['x-environment'] as string) || 'DEMO';
-    const isLive = envHeader.toUpperCase() === 'LIVE';
+    // Determine the sub-path (e.g., /api/session/v1/session -> /v1/session)
+    const urlPath = req.url?.split('?')[0] || '';
+    const subPath = urlPath.replace(/^\/api\/session/, '');
+    const targetPath = subPath.startsWith('/v1') ? `/api${subPath}` : `/api/v1/session${subPath}`;
+    if (!authorizeRoute(req, res, targetPath, ROUTES)) return;
+
+    const environment = authorizeEnvironment(req, res);
+    if (!environment) return;
+    const isLive = environment === 'LIVE';
 
     const baseUrl = isLive ? CAPITAL_LIVE_URL : CAPITAL_DEMO_URL;
     const apiKey = isLive
       ? (process.env.CAPITAL_API_KEY_LIVE || process.env.CAPITAL_API_KEY || '')
       : (process.env.CAPITAL_API_KEY_DEMO || process.env.CAPITAL_API_KEY || '');
-
-    // Determine the sub-path (e.g., /api/session/v1/session -> /v1/session)
-    const urlPath = req.url?.split('?')[0] || '';
-    const subPath = urlPath.replace(/^\/api\/session/, '');
-    const targetPath = subPath.startsWith('/v1') ? `/api${subPath}` : `/api/v1/session${subPath}`;
     const targetUrl = `${baseUrl}${targetPath}`;
 
-    console.log(`[StabilityTrace] Session: ${method} -> ${targetUrl}, env=${envHeader}`);
+    console.log(`[StabilityTrace] Session: ${method} -> ${targetUrl}, env=${environment}`);
 
     let bodyBuffer: Buffer | undefined;
     if (['POST', 'PUT', 'PATCH'].includes(method)) {
@@ -68,7 +63,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
             identifier: parsed.identifier || process.env.CAPITAL_USER || process.env.VITE_CAPITAL_USER,
             password: parsed.password || process.env.CAPITAL_PASSWORD || process.env.VITE_CAPITAL_PASSWORD,
           };
-          console.log('[StabilityTrace] Enriched payload identifier:', enriched.identifier);
           finalBody = Buffer.from(JSON.stringify(enriched));
         }
       } catch (e) {
@@ -107,15 +101,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     console.log(`[StabilityTrace] Capital.com session response: ${statusCode}`);
 
     // Forward response headers, especially CST and X-SECURITY-TOKEN
-    Object.entries(headers).forEach(([key, value]) => {
-      if (value && !['transfer-encoding', 'content-length'].includes(key.toLowerCase())) {
-        res.setHeader(key, value);
-      }
-    });
-
-    // CORS headers
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Expose-Headers', 'CST, X-SECURITY-TOKEN, Content-Type');
+    forwardUpstreamHeaders(res, headers);
     res.statusCode = statusCode;
 
     if (body) {
@@ -128,10 +114,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   } catch (err) {
     console.error('[StabilityTrace] Session handler CRASH:', err);
     if (!res.headersSent) {
-      res.statusCode = 500;
-      res.setHeader('Content-Type', 'application/json');
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.end(JSON.stringify({ error: 'Session Error', message: (err as Error).message }));
+      // The details stay in the server log above.
+      sendJson(res, 500, { error: 'Session Error', message: 'The session request failed.' });
     }
   }
 }
