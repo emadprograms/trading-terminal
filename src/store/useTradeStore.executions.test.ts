@@ -87,7 +87,7 @@ describe('useTradeStore - syncExecutions', () => {
     const executions = useTradeStore.getState().executions;
 
     // 'deal-1' (OPENED → ENTRY), 'deal-2' (FILLED → ENTRY), 'deal-1' (CLOSED → EXIT)
-    // With dedup by dealId+action: deal-1 has ENTRY + EXIT = 2, deal-2 has ENTRY = 1. deal-3 (ACCEPTED) is ignored.
+    // One execution per fill: deal-1 has ENTRY + EXIT = 2, deal-2 has ENTRY = 1. deal-3 (WORKING_ORDER) is ignored.
     expect(executions).toHaveLength(3);
 
     expect(executions.map(e => e.dealId)).toContain('deal-1');

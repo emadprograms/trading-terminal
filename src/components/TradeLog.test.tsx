@@ -40,6 +40,28 @@ describe('TradeLog', () => {
     expect(screen.getByText('FLATTEN')).toBeDefined();
   });
 
+  it('lists a WORKING (accepted, resting) order under Working Orders, not under history', () => {
+    (useTradeStore as any).mockImplementation((selector: any) => selector({
+      positions: [],
+      pendingOrders: {
+        'o_ref': { dealReference: 'o_ref', dealId: 'wo-1', workingOrderId: 'wo-1', epic: 'EURUSD', size: 1000, direction: 'BUY', type: 'STOP', level: 1.15, status: 'WORKING', timestamp: Date.now() }
+      },
+      executingOperations: new Set(),
+      closingDealIds: new Set(),
+      flattenPosition: mockFlatten,
+      flattenAll: mockFlattenAll,
+      cancelWorkingOrder: mockCancel,
+      cancelAllWorkingOrders: mockCancelAll,
+    }));
+
+    render(<TradeLog />);
+    expect(screen.getByText('Working Orders (1)')).toBeDefined();
+    expect(screen.getAllByText('WORKING')).toHaveLength(1); // status label in the working-order row only
+    expect(screen.getByText('No history')).toBeDefined();
+    fireEvent.click(screen.getByTitle('Cancel Order'));
+    expect(mockCancel).toHaveBeenCalledWith('wo-1');
+  });
+
   it('calls flattenPosition when FLATTEN is clicked', () => {
     (useTradeStore as any).mockImplementation((selector: any) => selector({
       positions: [{ dealId: 'd1', epic: 'AAPL', size: 1, direction: 'BUY', entryPrice: 150, timestamp: Date.now() }],

@@ -68,7 +68,10 @@ describe('useTradeStore', () => {
       direction: 'BUY',
       // @ts-ignore - testing routing
       type: 'LIMIT',
-      level: 150
+      level: 150,
+      // A working order is validated against a live quote (no quote -> rejected, never flipped)
+      bid: 150.9,
+      ofr: 151
     });
 
     expect(tradeApi.placeLimitOrder).toHaveBeenCalled();

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useTradeStore } from '../store/useTradeStore';
+import { isLiveWorkingOrder } from '../store/orderConfirmation';
 import { XCircle, Activity, Clock, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -13,8 +14,8 @@ export function TradeLog() {
   const cancelWorkingOrder = useTradeStore((state) => state.cancelWorkingOrder);
   const cancelAllWorkingOrders = useTradeStore((state) => state.cancelAllWorkingOrders);
 
-  const pendingList = Object.values(pendingOrders).filter(o => o.status === 'PENDING' && (o.type === 'LIMIT' || o.type === 'STOP'));
-  const historyList = Object.values(pendingOrders).filter(o => o.status !== 'PENDING').sort((a, b) => b.timestamp - a.timestamp);
+  const pendingList = Object.values(pendingOrders).filter(isLiveWorkingOrder);
+  const historyList = Object.values(pendingOrders).filter(o => o.status !== 'PENDING' && o.status !== 'WORKING').sort((a, b) => b.timestamp - a.timestamp);
 
   const handleFlatten = async (dealId: string) => {
     try {
