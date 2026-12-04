@@ -1,13 +1,9 @@
 import { wsManager } from './ws-manager';
 import { getTzForTicker } from './timezones';
 import { fetchMarketData, fetchHistoricalChunk } from './db';
-import { usePriceStore } from '../store/usePriceStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
+import { parseBarTimeMs } from './live-bars';
 import type { RawBar, Timeframe } from '../types';
-
-function parseBarTimeMs(timeStr: string): number {
-  return new Date(timeStr.replace(' ', 'T') + 'Z').getTime();
-}
 
 export class DataStitchingError extends Error {
   description: string;
@@ -140,6 +136,14 @@ export class SyncCoordinator {
    * This is the FOREGROUND path — it is completely independent from
    * the background prefetcher. It never shares promises with it.
    * If the cache is empty, it always does its own fetch with retry.
+   *
+   * Subscriptions: the long-lived WS subscription belongs to the caller (the
+   * chart holds one per symbol). Unless `skipSubscribe` is set, this method adds
+   * its own subscription for the duration of the sync and always releases it, so
+   * the epic refcount is balanced on every exit path.
+   *
+   * Buffering: ticks are captured in a buffer private to this call (token based),
+   * used only for REST/WS gap detection. Live prices and alerts are never paused.
    */
   public async syncTicker(
     ticker: string, 
@@ -151,6 +155,14 @@ export class SyncCoordinator {
     skipSubscribe = false
   ): Promise<RawBar[]> {
     this.activeSyncs++;
+    let subscribed = false;
+    let bufferToken: number | null = null;
+    const takeBuffer = () => {
+      if (bufferToken === null) return [];
+      const ticks = wsManager.endTickBuffer(ticker, bufferToken);
+      bufferToken = null;
+      return ticks;
+    };
 
     try {
       // 1. Check Cache
@@ -164,9 +176,11 @@ export class SyncCoordinator {
         history = undefined; // treat empty arrays as missing
       }
 
-      // 2. Subscribe with buffering enabled
+      // 2. Capture ticks for this sync (and hold a subscription while it runs)
+      bufferToken = wsManager.beginTickBuffer(ticker);
       if (!skipSubscribe) {
-        wsManager.subscribe(ticker, true);
+        wsManager.subscribe(ticker);
+        subscribed = true;
       }
 
       let wasFreshlyFetched = false;
@@ -176,7 +190,6 @@ export class SyncCoordinator {
           await new Promise(r => setTimeout(r, 150));
           if (abortSignal.aborted) {
             console.log(`[SyncCoordinator] Initial fetch aborted for ${ticker} due to rapid switching`);
-            if (!skipSubscribe) wsManager.setBuffering(ticker, false);
             return [];
           }
         }
@@ -184,7 +197,6 @@ export class SyncCoordinator {
         wasFreshlyFetched = true;
 
         if (!history || history.length === 0) {
-          wsManager.setBuffering(ticker, false);
           throw new DataStitchingError("API Failure", "Failed to retrieve historical data or unpredictable response");
         }
         this.cache.set(cacheKey, history);
@@ -194,10 +206,14 @@ export class SyncCoordinator {
 
       if (timeframe === '1D' && getTzForTicker(ticker) !== 'UTC') {
         const intraKey = this.getCacheKey(ticker, '30min');
-        if (!this.cache.has(intraKey)) {
+        const cachedIntra = this.cache.get(intraKey);
+        if (!cachedIntra || cachedIntra.length === 0) {
           const intra = await this.fetchWithRetry(ticker, toIso, 1000, '30min');
-          this.cache.set(intraKey, intra);
-          this.notifyListeners(ticker, '30min');
+          // Only cache a successful companion fetch; an empty result is retried next sync.
+          if (intra && intra.length > 0) {
+            this.cache.set(intraKey, intra);
+            this.notifyListeners(ticker, '30min');
+          }
         }
       }
 
@@ -205,8 +221,7 @@ export class SyncCoordinator {
       const lastRestTimeMs = parseBarTimeMs(lastRestCandle.time);
 
       // 4. Check for buffered ticks to find the "Live Start"
-      const buffer = wsManager.getAndClearBuffer(ticker);
-      wsManager.setBuffering(ticker, false);
+      const buffer = takeBuffer();
 
       const firstWsTimeMs = buffer.length > 0 ? buffer[0].timestamp : Date.now();
 
@@ -260,7 +275,6 @@ export class SyncCoordinator {
           const finalGapMins = Math.round((firstWsTimeMs - newLastRestTimeMs) / 60000);
           console.log(`[SyncCoordinator] Bridge failed to close massive gap for ${ticker}: ${finalGapMins} minutes remaining. Considered an outage.`);
           
-          wsManager.setBuffering(ticker, false);
           throw new DataStitchingError(
             "Timestamp continuity broken", 
             `Unrecoverable outage gap of ${finalGapMins} minutes between REST history and WebSocket ticks.`
@@ -306,16 +320,14 @@ export class SyncCoordinator {
         }
       }
 
-      // 6. Replay buffered ticks to ensure store is up to date
-      if (buffer.length > 0) {
-        console.log(`[SyncCoordinator] Replaying ${buffer.length} buffered ticks for ${ticker}.`);
-        buffer.forEach(tick => {
-          usePriceStore.getState().updatePrice(ticker, tick.bid, tick.ofr, tick.timestamp);
-        });
-      }
+      // 6. No replay: buffered ticks were already delivered live to the price
+      // store/alerts (and the chart's live-bar store). Replaying them would move
+      // the shared price backwards through stale quotes.
 
       return history;
     } finally {
+      takeBuffer();
+      if (subscribed) wsManager.unsubscribe(ticker);
       this.activeSyncs--;
     }
   }

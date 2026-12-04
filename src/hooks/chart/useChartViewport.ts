@@ -1,18 +1,27 @@
-import { useEffect, useRef, useCallback } from 'react';
-import { IChartApi, ISeriesApi, LogicalRange } from 'lightweight-charts';
+import { useRef, useCallback } from 'react';
+import { IChartApi, ISeriesApi } from 'lightweight-charts';
 import type { HistoryPrependState } from '../../types';
+import { parseBarTimeSec } from '../../lib/live-bars';
 
 interface UseChartViewportParams {
   chartRef: React.MutableRefObject<IChartApi | null>;
   priceSeriesRef: React.MutableRefObject<ISeriesApi<'Candlestick'> | null>;
-  chartData: any[];
   pendingHistoryPrependRef: React.MutableRefObject<HistoryPrependState | null>;
+}
+
+/** Normalises a prepend anchor to unix seconds (series time). Legacy callers passed API strings. */
+function toSeriesTime(time: unknown): number | null {
+  if (typeof time === 'number') return time;
+  if (typeof time === 'string') {
+    const sec = parseBarTimeSec(time);
+    return Number.isFinite(sec) ? sec : null;
+  }
+  return null;
 }
 
 export function useChartViewport({
   chartRef,
   priceSeriesRef,
-  chartData,
   pendingHistoryPrependRef,
 }: UseChartViewportParams) {
   const lastDataCountRef = useRef(0);
@@ -34,27 +43,40 @@ export function useChartViewport({
     }
   }, [chartRef]);
 
-  const syncViewport = useCallback((isSameContext: boolean) => {
-    if (!chartRef.current || !priceSeriesRef.current || chartData.length === 0) return;
+  /**
+   * Restores/adjusts the visible range after a setData.
+   * @param bars       the bars just written to the series (unix-second times, incl. live bars)
+   * @param prevCount  number of bars the series held before the setData (defaults to the last call's count)
+   */
+  const syncViewport = useCallback((isSameContext: boolean, bars: ReadonlyArray<{ time: unknown }>, prevCount?: number) => {
+    if (!chartRef.current || !priceSeriesRef.current || bars.length === 0) return;
 
+    const previousCount = prevCount ?? lastDataCountRef.current;
     const ts = chartRef.current.timeScale();
     const oldLogicalRange = ts.getVisibleLogicalRange();
+    // Series times are unix seconds; the prepend anchor is the series' old first time.
+    const indexOfTime = (time: unknown) => {
+      const target = toSeriesTime(time);
+      if (target === null) return -1;
+      return bars.findIndex(b => toSeriesTime(b.time) === target);
+    };
 
     if (isSameContext && oldLogicalRange) {
-      const wasAtEnd = oldLogicalRange.to >= lastDataCountRef.current - 0.5;
+      const wasAtEnd = oldLogicalRange.to >= previousCount - 0.5;
 
       if (pendingHistoryPrependRef.current) {
         // Priority 1: Prepend History
         const { oldFirstTime, oldLogicalRange: prependRange } = pendingHistoryPrependRef.current;
-        
+
         if (oldFirstTime === null) {
           pendingHistoryPrependRef.current = null;
           ts.setVisibleLogicalRange(oldLogicalRange);
+          lastDataCountRef.current = bars.length;
           return;
         }
 
-        const newFirstIndex = chartData.findIndex(d => d.time === oldFirstTime);
-        
+        const newFirstIndex = indexOfTime(oldFirstTime);
+
         if (newFirstIndex > 0 && prependRange) {
             ts.setVisibleLogicalRange({
                 from: prependRange.from + newFirstIndex,
@@ -66,7 +88,7 @@ export function useChartViewport({
         pendingHistoryPrependRef.current = null;
       } else if (wasAtEnd) {
         // Priority 2: Manual Shift (End-of-chart)
-        const shift = chartData.length - lastDataCountRef.current;
+        const shift = bars.length - previousCount;
         if (shift > 0) {
           ts.setVisibleLogicalRange({
             from: oldLogicalRange.from + shift,
@@ -81,8 +103,8 @@ export function useChartViewport({
     } else if (pendingHistoryPrependRef.current) {
         // Handle prepend even if context changed
         const { oldFirstTime, oldLogicalRange: prependRange } = pendingHistoryPrependRef.current;
-        const newFirstIndex = chartData.findIndex(d => d.time === oldFirstTime);
-        
+        const newFirstIndex = indexOfTime(oldFirstTime);
+
         if (newFirstIndex > 0 && prependRange) {
             ts.setVisibleLogicalRange({
                 from: prependRange.from + newFirstIndex,
@@ -95,8 +117,8 @@ export function useChartViewport({
         ts.scrollToPosition(rightOffset, false);
     }
 
-    lastDataCountRef.current = chartData.length;
-  }, [chartRef, priceSeriesRef, chartData, pendingHistoryPrependRef]);
+    lastDataCountRef.current = bars.length;
+  }, [chartRef, priceSeriesRef, pendingHistoryPrependRef]);
 
   return {
     syncViewport,

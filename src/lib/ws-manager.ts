@@ -17,14 +17,24 @@ const STREAMING_PING_INTERVAL_MS = 5 * 60 * 1000;
 
 const noop = () => {};
 
+export interface BufferedTick {
+  bid: number;
+  ofr: number;
+  timestamp: number;
+}
+
 class WebSocketManager {
   private static instance: WebSocketManager;
   private socket: WebSocket | null = null;
   /** Identity of the session the current socket was opened for (env|cst|token). */
   private socketKey: string | null = null;
   private activeEpics: Map<string, number> = new Map();
-  private bufferedTicks: Map<string, any[]> = new Map();
-  private bufferingEpics: Set<string> = new Set();
+  // Per-request tick buffers: epic -> (token -> ticks). Each sync owns its own
+  // buffer, so concurrent syncs of one epic never reset or steal each other's ticks.
+  private tickBuffers: Map<string, Map<number, BufferedTick[]>> = new Map();
+  private nextTickBufferToken = 1;
+  // Token behind the legacy setBuffering/getAndClearBuffer API (one per epic).
+  private legacyBufferTokens: Map<string, number> = new Map();
   private reconnectAttempts: number = 0;
   private maxReconnectDelay = 30000;
   private baseReconnectDelay = 1000;
@@ -293,16 +303,17 @@ class WebSocketManager {
       
       if (message.destination === 'quote' && message.payload) {
         const { epic, bid, ofr, timestamp } = message.payload;
-        
-        if (this.bufferingEpics.has(epic)) {
-          const buffer = this.bufferedTicks.get(epic) || [];
-          buffer.push({ bid, ofr, timestamp });
-          this.bufferedTicks.set(epic, buffer);
-        } else {
-          // Price alerts are evaluated by the alert engine (useAlertStore), which
-          // listens to usePriceStore -- no per-tick import or circular dependency.
-          usePriceStore.getState().updatePrice(epic, bid, ofr, timestamp);
+
+        // Buffers only feed candle stitching in syncTicker; the live price and
+        // alert evaluation keep flowing for every consumer while a sync runs.
+        const buffers = this.tickBuffers.get(epic);
+        if (buffers) {
+          buffers.forEach(buffer => buffer.push({ bid, ofr, timestamp }));
         }
+
+        // Price alerts are evaluated by the alert engine (useAlertStore), which
+        // listens to usePriceStore -- no per-tick import or circular dependency.
+        usePriceStore.getState().updatePrice(epic, bid, ofr, timestamp);
       }
 
       if (message.destination === 'confirms' && message.payload) {
@@ -317,19 +328,56 @@ class WebSocketManager {
     }
   }
 
+  /**
+   * Starts a private tick buffer for `epic` and returns its token. Every quote
+   * received for the epic is copied into every open buffer until it is ended.
+   */
+  public beginTickBuffer(epic: string): number {
+    const token = this.nextTickBufferToken++;
+    let buffers = this.tickBuffers.get(epic);
+    if (!buffers) {
+      buffers = new Map();
+      this.tickBuffers.set(epic, buffers);
+    }
+    buffers.set(token, []);
+    return token;
+  }
+
+  /** Closes the buffer identified by `token` and returns its ticks (empty if unknown/already ended). */
+  public endTickBuffer(epic: string, token: number): BufferedTick[] {
+    const buffers = this.tickBuffers.get(epic);
+    const ticks = buffers?.get(token) ?? [];
+    if (buffers) {
+      buffers.delete(token);
+      if (buffers.size === 0) this.tickBuffers.delete(epic);
+    }
+    return ticks;
+  }
+
+  public isBuffering(epic: string): boolean {
+    return (this.tickBuffers.get(epic)?.size ?? 0) > 0;
+  }
+
+  /** @deprecated single-slot legacy API; use beginTickBuffer/endTickBuffer. */
   public setBuffering(epic: string, enabled: boolean): void {
+    const existing = this.legacyBufferTokens.get(epic);
+    if (existing !== undefined) {
+      this.endTickBuffer(epic, existing);
+      this.legacyBufferTokens.delete(epic);
+    }
     if (enabled) {
-      this.bufferingEpics.add(epic);
-      this.bufferedTicks.set(epic, []);
-    } else {
-      this.bufferingEpics.delete(epic);
+      this.legacyBufferTokens.set(epic, this.beginTickBuffer(epic));
     }
   }
 
-  public getAndClearBuffer(epic: string): any[] {
-    const buffer = this.bufferedTicks.get(epic) || [];
-    this.bufferedTicks.delete(epic);
-    return buffer;
+  /** @deprecated drains the legacy buffer; only touches the buffer opened via setBuffering. */
+  public getAndClearBuffer(epic: string): BufferedTick[] {
+    const token = this.legacyBufferTokens.get(epic);
+    if (token === undefined) return [];
+    const buffer = this.tickBuffers.get(epic)?.get(token);
+    if (!buffer) return [];
+    const ticks = buffer.splice(0, buffer.length);
+    return ticks;
   }
 
   /** Queue a server-side subscribe; cancels a pending unsubscribe for the same epic. */

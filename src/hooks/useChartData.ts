@@ -8,6 +8,29 @@ import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { wsManager } from '../lib/ws-manager';
 import { useSessionStore } from '../store/useSessionStore';
 import { syncCoordinator } from '../lib/sync-coordinator';
+import { compareBarTimes, parseBarTimeMs } from '../lib/live-bars';
+
+/**
+ * Merges an older history chunk into the current bars: chronological (UTC)
+ * order, one bar per timestamp, current bars win on duplicates.
+ * Bar times are "YYYY-MM-DD HH:MM:SS" UTC strings; never sort them with
+ * `new Date(str)` (local-time parse in V8, Invalid Date in older JSC).
+ */
+export function mergeHistoryBars(older: RawBar[], current: RawBar[]): RawBar[] {
+  const combined = [...current, ...older];
+  combined.sort((a, b) => compareBarTimes(a.time, b.time)); // stable: current first on ties
+  const seen = new Set<string | number>();
+  const merged: RawBar[] = [];
+  for (const bar of combined) {
+    const ms = parseBarTimeMs(bar.time);
+    const key = Number.isFinite(ms) ? ms : bar.time;
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push(bar);
+    }
+  }
+  return merged;
+}
 
 interface UseChartDataParams {
   initialTicker: string;
@@ -71,21 +94,27 @@ export function useChartData({
   const hasReachedHistoryEndRef = useRef<boolean>(false);
   const pendingHistoryPrependRef = useRef<HistoryPrependState | null>(null);
 
+  // Symbol/timeframe that localMasterData currently belongs to.
   const dataTimeframeRef = useRef(timeframe);
   const dataTickerRef = useRef(ticker);
+  // In-flight infinite-scroll request (ref, not state: a state flag read from a
+  // render closure let two range events start two fetches).
+  const historyRequestRef = useRef<object | null>(null);
   const isFirstRender = useRef(true);
 
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
 
   // WebSocket Subscription (Now handled by SyncCoordinator for initial load, 
   // but we still need to cleanup on unmount or ticker change)
+  // Exactly one subscribe/unsubscribe pair per chart and symbol. syncTicker's
+  // own subscription is balanced inside syncTicker, so timeframe changes and
+  // re-login no longer leak refcounts.
   useEffect(() => {
-    // Note: syncTicker handles the initial subscribe
+    if (!ticker) return;
+    wsManager.subscribe(ticker);
     return () => {
-      if (ticker) {
-        console.log(`[useChartData] Cleanup: Unsubscribing from ${ticker}`);
-        wsManager.unsubscribe(ticker);
-      }
+      console.log(`[useChartData] Cleanup: Unsubscribing from ${ticker}`);
+      wsManager.unsubscribe(ticker);
     };
   }, [ticker]);
 
@@ -127,6 +156,10 @@ export function useChartData({
     }
 
     pendingHistoryPrependRef.current = null;
+    // New symbol/timeframe (or re-login): forget the previous context's paging state.
+    historyRequestRef.current = null;
+    earliestLoadedDateRef.current = null;
+    hasReachedHistoryEndRef.current = false;
     let cancelled = false;
     const abortController = new AbortController();
 
@@ -217,8 +250,25 @@ export function useChartData({
         
         console.log(`[useChartData] Sync triggered by ${reason} completed. Received ${data?.length || 0} bars.`);
         if (data && data.length > 0) {
-          earliestLoadedDateRef.current = data[0].time;
-          setLocalMasterData(data as RawBar[]);
+          const sameContext = dataTickerRef.current === ticker && dataTimeframeRef.current === timeframe;
+          const firstTime = data[0].time;
+          dataTickerRef.current = ticker;
+          dataTimeframeRef.current = timeframe;
+          if (sameContext) {
+            // Keep history the user already paged in (older than the synced window).
+            const prevEarliest = earliestLoadedDateRef.current;
+            if (!prevEarliest || compareBarTimes(firstTime, prevEarliest) < 0) {
+              earliestLoadedDateRef.current = firstTime;
+            }
+            setLocalMasterData(prev => {
+              const older = prev.filter(b => compareBarTimes(b.time, firstTime) < 0);
+              return older.length > 0 ? [...older, ...(data as RawBar[])] : (data as RawBar[]);
+            });
+          } else {
+            earliestLoadedDateRef.current = firstTime;
+            hasReachedHistoryEndRef.current = false;
+            setLocalMasterData(data as RawBar[]);
+          }
         }
         setStitchingError(null);
       } catch (err: any) {
@@ -257,67 +307,74 @@ export function useChartData({
   }, [ticker, timeframe, isAuthenticated]);
 
   // Infinite Scroll Listener
+  // Each request is tagged with the symbol/timeframe it was issued for and is
+  // dropped if the chart moved on (symbol/timeframe switch, data reload) before
+  // it resolved. The merge is a functional update, never a stale closure copy.
+  const hasData = localMasterData.length > 0;
   useEffect(() => {
-    if (!chartRef.current || !localMasterData || localMasterData.length === 0) return;
-    
-    const timeScale = chartRef.current.timeScale();
-    
-    const onVisibleLogicalRangeChanged = async (newLogicalRange: LogicalRange | null) => {
-      if (!newLogicalRange) return;
-      
-      if (newLogicalRange.from < 100 && !isLoadingHistory && earliestLoadedDateRef.current && !hasReachedHistoryEndRef.current) {
-        setIsLoadingHistory(true);
-        try {
-          const oldLogicalRange = timeScale.getVisibleLogicalRange();
-          const currentChartBars = priceSeriesRef.current ? (priceSeriesRef.current.data() as CandlestickData[]) : [];
-          
-          const chunk = await fetchHistoricalChunk(ticker, earliestLoadedDateRef.current, 1000, timeframe);
-          
-          if (chunk && chunk.length > 0) {
-            if (chunk[0].time === earliestLoadedDateRef.current) {
-               // No older data available
-               hasReachedHistoryEndRef.current = true;
-               return;
-            }
-            earliestLoadedDateRef.current = chunk[0].time;
-            
-            let newData = [...chunk, ...localMasterData];
-            
-            // Deduplicate and STRICTLY SORT by time to prevent lightweight-charts assertions
-            const uniqueData: RawBar[] = [];
-            const seen = new Set<string>();
-            
-            // Sort ascending by parsed epoch timestamps before deduplication
-            newData.sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
+    if (!chartRef.current || !hasData) return;
 
-            for (const bar of newData) {
-              if (!seen.has(bar.time)) {
-                seen.add(bar.time);
-                uniqueData.push(bar);
-              }
-            }
-            
-            pendingHistoryPrependRef.current = {
-              oldFirstTime: currentChartBars.length > 0 ? (currentChartBars[0].time as number) : null,
-              oldLogicalRange: oldLogicalRange
-            };
-            
-            setLocalMasterData(uniqueData);
+    const timeScale = chartRef.current.timeScale();
+    const effectTicker = ticker;
+    const effectTimeframe = timeframe;
+    let disposed = false;
+    const isCurrent = () =>
+      !disposed && dataTickerRef.current === effectTicker && dataTimeframeRef.current === effectTimeframe;
+
+    const onVisibleLogicalRangeChanged = async (newLogicalRange: LogicalRange | null) => {
+      if (!newLogicalRange || newLogicalRange.from >= 100) return;
+      if (historyRequestRef.current || !earliestLoadedDateRef.current || hasReachedHistoryEndRef.current) return;
+      if (!isCurrent()) return;
+
+      const request = {};
+      historyRequestRef.current = request;
+      const fromTime = earliestLoadedDateRef.current;
+      setIsLoadingHistory(true);
+      try {
+        const oldLogicalRange = timeScale.getVisibleLogicalRange();
+        const currentChartBars = priceSeriesRef.current ? (priceSeriesRef.current.data() as CandlestickData[]) : [];
+
+        const chunk = await fetchHistoricalChunk(effectTicker, fromTime, 1000, effectTimeframe);
+
+        // Stale: another symbol/timeframe is shown, or the data was replaced meanwhile.
+        if (!isCurrent() || historyRequestRef.current !== request || earliestLoadedDateRef.current !== fromTime) return;
+
+        if (chunk && chunk.length > 0) {
+          if (chunk[0].time === fromTime) {
+             // No older data available
+             hasReachedHistoryEndRef.current = true;
+             return;
           }
-        } finally {
+          earliestLoadedDateRef.current = chunk[0].time;
+
+          pendingHistoryPrependRef.current = {
+            oldFirstTime: currentChartBars.length > 0 ? (currentChartBars[0].time as number) : null,
+            oldLogicalRange: oldLogicalRange
+          };
+
+          setLocalMasterData(prev => mergeHistoryBars(chunk, prev));
+        }
+      } finally {
+        if (historyRequestRef.current === request) {
+          historyRequestRef.current = null;
           setIsLoadingHistory(false);
         }
       }
     };
-    
+
     timeScale.subscribeVisibleLogicalRangeChange(onVisibleLogicalRangeChanged);
-    return () => timeScale.unsubscribeVisibleLogicalRangeChange(onVisibleLogicalRangeChanged);
-  }, [localMasterData, isLoadingHistory, ticker, chartRef, priceSeriesRef, timeframe]);
+    return () => {
+      disposed = true;
+      timeScale.unsubscribeVisibleLogicalRangeChange(onVisibleLogicalRangeChanged);
+    };
+  }, [hasData, ticker, timeframe, chartRef, priceSeriesRef]);
 
   // Memoized Chart Data
   const chartDataResult = useMemo(() => {
     if (!localMasterData || localMasterData.length === 0) return { data: [], boundaryTime: null };
-    if (timeframe !== dataTimeframeRef.current) return { data: [], boundaryTime: null };
+    // Only render data that belongs to the symbol AND timeframe on screen: on the
+    // render where either changes, localMasterData still holds the previous context.
+    if (timeframe !== dataTimeframeRef.current || ticker !== dataTickerRef.current) return { data: [], boundaryTime: null };
     let localMasterDataState = [...localMasterData];
     let boundaryTime: string | null = null;
 
@@ -355,7 +412,7 @@ export function useChartData({
     }
 
     return { data: result, boundaryTime };
-  }, [localMasterData, timeframe, showEth, tick]);
+  }, [localMasterData, ticker, timeframe, showEth, tick]);
 
   const chartData = chartDataResult.data;
   const boundaryTime = chartDataResult.boundaryTime;

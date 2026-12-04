@@ -7,8 +7,9 @@ import { usePriceStore } from '../../src/store/usePriceStore';
 vi.mock('../../src/lib/ws-manager', () => ({
   wsManager: {
     subscribe: vi.fn(),
-    setBuffering: vi.fn(),
-    getAndClearBuffer: vi.fn(),
+    unsubscribe: vi.fn(),
+    beginTickBuffer: vi.fn(() => 1),
+    endTickBuffer: vi.fn(() => []),
   }
 }));
 
@@ -34,13 +35,16 @@ describe('SyncCoordinator', () => {
   it('should return history directly if no buffered ticks exist', async () => {
     const mockHistory = [{ time: '2026-06-05 08:00:00', open: 100, high: 105, low: 95, close: 102, volume: 1000, session: 'REG' }];
     vi.mocked(fetchMarketData).mockResolvedValue(mockHistory as any);
-    vi.mocked(wsManager.getAndClearBuffer).mockReturnValue([]);
+    vi.mocked(wsManager.endTickBuffer).mockReturnValue([]);
 
     const result = await syncCoordinator.syncTicker('SPY', '5min', '2026-06-05T08:00:00', 1000);
 
     expect(result).toEqual(mockHistory);
-    expect(wsManager.subscribe).toHaveBeenCalledWith('SPY', true);
-    expect(wsManager.setBuffering).toHaveBeenCalledWith('SPY', false);
+    // Buffer is private to this sync and the sync's own subscription is released.
+    expect(wsManager.beginTickBuffer).toHaveBeenCalledWith('SPY');
+    expect(wsManager.endTickBuffer).toHaveBeenCalledWith('SPY', 1);
+    expect(wsManager.subscribe).toHaveBeenCalledWith('SPY');
+    expect(wsManager.unsubscribe).toHaveBeenCalledWith('SPY');
   });
 
   it('should detect outage gap and throw DataStitchingError if gap exceeds maxOutageGapMs', async () => {
@@ -55,7 +59,7 @@ describe('SyncCoordinator', () => {
     const firstWsTime = new Date('2026-06-05T11:00:00Z').getTime();
     const mockBuffer = [{ bid: 103, ofr: 104, timestamp: firstWsTime }];
 
-    vi.mocked(wsManager.getAndClearBuffer).mockReturnValue(mockBuffer);
+    vi.mocked(wsManager.endTickBuffer).mockReturnValue(mockBuffer);
     vi.mocked(fetchHistoricalChunk).mockResolvedValue([]); // Bridge fetch returns nothing
 
     await expect(syncCoordinator.syncTicker('SPY2', '5min', '2026-06-05T11:00:00', 1000))
@@ -72,7 +76,7 @@ describe('SyncCoordinator', () => {
     
     // We are simulating an initial fetch (wasFreshlyFetched = true)
     vi.mocked(fetchMarketData).mockResolvedValue(mockHistory as any);
-    vi.mocked(wsManager.getAndClearBuffer).mockReturnValue(mockBuffer);
+    vi.mocked(wsManager.endTickBuffer).mockReturnValue(mockBuffer);
 
     const result = await syncCoordinator.syncTicker('SPY3', '5min', '2026-06-05T08:30:00Z', 1000);
 
@@ -94,7 +98,7 @@ describe('SyncCoordinator', () => {
     const mockBuffer = [{ bid: 103, ofr: 104, timestamp: firstWsTime }];
     
     const bridgeData = [{ time: '2026-06-05 08:05:00', open: 100, high: 105, low: 95, close: 102, volume: 1000, session: 'REG' }];
-    vi.mocked(wsManager.getAndClearBuffer).mockReturnValue(mockBuffer);
+    vi.mocked(wsManager.endTickBuffer).mockReturnValue(mockBuffer);
     vi.mocked(fetchHistoricalChunk).mockResolvedValue(bridgeData as any);
 
     const result = await syncCoordinator.syncTicker('SPY4', '5min', '2026-06-05T08:10:00', 1000);
@@ -114,7 +118,7 @@ describe('SyncCoordinator', () => {
     const mockBuffer = [{ bid: 103, ofr: 104, timestamp: firstWsTime }];
 
     vi.mocked(fetchMarketData).mockResolvedValue(mockHistory as any);
-    vi.mocked(wsManager.getAndClearBuffer).mockReturnValue(mockBuffer);
+    vi.mocked(wsManager.endTickBuffer).mockReturnValue(mockBuffer);
 
     const result = await syncCoordinator.syncTicker('SPY', '5min', '2026-06-05T08:02:00', 1000);
 

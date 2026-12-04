@@ -224,8 +224,8 @@ function reconcileSubscriptions(alerts: Alert[]) {
 
 /**
  * Starts the alert engine (idempotent). Ticks are taken from usePriceStore,
- * the sink every live tick goes through (ws-manager and the sync-coordinator
- * replay of buffered ticks), so alerts see the same prices as the charts.
+ * the sink every live tick goes through (including while a chart sync is
+ * buffering), so alerts see the same prices as the charts.
  */
 export function startAlertEngine(): () => void {
   if (engineTeardown) return engineTeardown;
