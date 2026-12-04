@@ -70,6 +70,21 @@ started: present since the features were written (no regression commit).
   found: 10/12 fail. connect()+syncEnvironment() => 2 live sockets after 60s; one confirms message delivered to all sockets => handleConfirmation called 3 TIMES (S1 is closing, S2 live, S3 from stray reconnect); connect() twice => 2 sockets; old socket's quote reaches updatePrice after replacement; disconnect() after a drop still reconnects (B1a); isWsConnected stays true after disconnect(); sub/unsub/sub => net unsubscribed while activeEpics=1 (B3); sub(sent)/unsub/sub/unsub => net SUBSCRIBED while activeEpics empty (B3 inverse: streams forever); open-then-close loop retries at 1s twice (no backoff); only one streaming ping in 10 min.
   implication: B1, B1a, B3, reconnect-loop and single-ping defects all reproduced deterministically (Bohrbug).
 
+- timestamp: 2026-12-04T06:40:00Z
+  checked: GREEN for ws-manager fix (commit 86d9fe4)
+  found: ws-lifecycle 12/12, legacy ws-manager.test 4/4, sync-coordinator + useChartData green.
+  implication: WS part of B1/B1a/B3/reconnect fixed; hook-side redundancy (effect 2) still to fix in useSession.
+
+- timestamp: 2026-12-04T06:45:00Z
+  checked: TDD RED - src/services/client.session.test.ts on baseline client.ts
+  found: 9/10 fail. Any 401 -> HTTPError surfaces, no re-login, no retry; a 401 for a request sent WITHOUT tokens (pre-login watchlist sync) clears tokens set by a concurrent login (store cst null instead of fresh-cst); createSession/switchSessionAccount absent.
+  implication: defect 15 and the watchlist/auto-login race confirmed at the client layer: the 401 hook cannot tell "this session expired" from "this request carried no/old token".
+
+- timestamp: 2026-12-04T06:55:00Z
+  checked: GREEN for client.ts rewrite
+  found: client.session 10/10, existing client/trade/market/account tests green; tsc 19 -> 15 (the 4 `process` errors removed via import.meta.env.MODE; none added).
+  implication: 401 recovery fixed; ky retry limit set to 1 with methods: [] so ky never auto-retries but ky.retry() can force the single post-reauth retry.
+
 ## Resolution
 
 root_cause:
