@@ -6,9 +6,10 @@ import { tradeApi, MarketOrderParams, LimitOrderParams } from '../services/trade
 import {
   nextSyncSeq, isStaleSync, markSyncApplied, mapRawPosition, mergePositions, reconcilePendingOrders,
   pruneTerminalOrders, isConfirmableDealReference, mapActivitiesToExecutions, mergeExecutions,
-  markRecentlyClosed, isRecentlyClosed, resetTradeSyncState,
+  markRecentlyClosed, isRecentlyClosed, resetTradeSyncState, mapRawWorkingOrder,
 } from './tradeSync';
 import { isOutcomeUnknownError } from '../services/client';
+import { CounterOrderError, TradeApiError } from '../services/tradeError';
 import {
   confirmationKeys,
   evaluateConfirmation,
@@ -108,8 +109,20 @@ const unknownOutcomeTimers = new Set<ReturnType<typeof setTimeout>>();
 type TradeGet = () => TradeState;
 type TradeSet = (partial: Partial<TradeState> | ((state: TradeState) => Partial<TradeState>)) => void;
 
-const isGhostCloseError = (error: any): boolean =>
-  !!error?.message && (error.message.includes('404') || error.message.toLowerCase().includes('not found'));
+/**
+ * True when the broker answered that the deal itself does not exist (a "ghost" in local state).
+ * Text mentioning "404" / "not found" about something else (a failed counter-order, a gateway
+ * error, an unanswered request) is no such proof.
+ */
+const isDealNotFoundError = (error: any): boolean => {
+  if (!error?.message || error instanceof CounterOrderError) return false;
+  const namesTheDeal = /error\.not-found\.dealId/i.test(error.message);
+  if (error instanceof TradeApiError) {
+    const { status } = error;
+    return status === 404 || (status !== undefined && status >= 400 && status < 500 && namesTheDeal);
+  }
+  return namesTheDeal || error.message.includes('404') || /not[-_ ]found/i.test(error.message);
+};
 
 /** Claim dealIds for closing. All-or-nothing: returns false (claiming nothing) if any is already claimed. */
 function claimDealsForClose(get: TradeGet, set: TradeSet, dealIds: string[]): boolean {
@@ -199,7 +212,7 @@ async function closeDealTracked(
     // A ghost position (already closed at the broker) is cleared locally. Not marked recently
     // closed: tradeApi resolves confirmed "already closed" outcomes, so an error is no proof,
     // and the next snapshot must be able to bring the position back.
-    removeLocally = isGhostCloseError(error);
+    removeLocally = isDealNotFoundError(error);
     throw error;
   } finally {
     set(state => {
@@ -226,6 +239,38 @@ function forgetCancelledOrder(set: TradeSet, apiOrderId: string, dealReference: 
     });
     return { pendingOrders: next };
   });
+}
+
+/**
+ * Cancel one working order. A "not found" answer is only believed once the broker's own list no
+ * longer shows the order; it may have filled rather than vanished, so the account is re-read.
+ */
+async function cancelAtBroker(
+  get: TradeGet,
+  set: TradeSet,
+  apiOrderId: string,
+  dealReference: string,
+): Promise<'cancelled' | 'gone'> {
+  const generation = tradeGeneration;
+  try {
+    await tradeApi.cancelWorkingOrder(apiOrderId);
+  } catch (error) {
+    if (!isDealNotFoundError(error)) throw error;
+    let listed: boolean;
+    try {
+      listed = (await tradeApi.fetchWorkingOrders()).some(raw => mapRawWorkingOrder(raw)?.order.dealId === apiOrderId);
+    } catch (verifyError) {
+      console.error(`[TradeStore] Could not verify that working order ${apiOrderId} is gone:`, verifyError);
+      throw error;
+    }
+    if (listed || generation !== tradeGeneration) throw error;
+    forgetCancelledOrder(set, apiOrderId, dealReference);
+    void get().syncPositions();
+    void get().syncExecutions(1);
+    return 'gone';
+  }
+  if (generation === tradeGeneration) forgetCancelledOrder(set, apiOrderId, dealReference);
+  return 'cancelled';
 }
 
 export const useTradeStore = create<TradeState>()(
@@ -413,7 +458,7 @@ export const useTradeStore = create<TradeState>()(
         } catch (error: any) {
           console.error(`Failed to close position ${dealId}:`, error);
           // If it's a 404, it means the position is already closed (ghost position)
-          if (isGhostCloseError(error)) {
+          if (isDealNotFoundError(error)) {
               toast.success('Ghost position cleared');
           } else {
               toast.error(`Failed to close: ${error.message || 'Unknown error'}`);
@@ -735,6 +780,8 @@ export const useTradeStore = create<TradeState>()(
             return { executingOperations: ops };
           });
           toast.error(`Failed: ${error.message || 'Unknown error'}`);
+          // The broker does not know this deal: let its snapshot decide what is still open.
+          if (isDealNotFoundError(error)) void get().syncPositions();
         }
       },
 
@@ -787,6 +834,8 @@ export const useTradeStore = create<TradeState>()(
             return { executingOperations: ops };
           });
           toast.error(`Failed: ${error.message || 'Unknown error'}`);
+          // The broker does not know this deal: let its snapshot decide what is still open.
+          if (isDealNotFoundError(error)) void get().syncPositions();
         }
       },
 
@@ -829,15 +878,10 @@ export const useTradeStore = create<TradeState>()(
           ops.add(lockKey);
           return { executingOperations: ops };
         });
-        const generation = tradeGeneration;
         try {
           const apiOrderId = order?.workingOrderId || order?.dealId || workingOrderId;
-          await tradeApi.cancelWorkingOrder(apiOrderId);
-
-          // Successfully cancelled! Remove it locally.
-          if (generation === tradeGeneration) {
-            forgetCancelledOrder(set, apiOrderId, order?.dealReference ?? workingOrderId);
-          }
+          const outcome = await cancelAtBroker(get, set, apiOrderId, order?.dealReference ?? workingOrderId);
+          if (outcome === 'gone') toast.info('Order no longer exists at the broker; removed.');
           set(state => {
             const ops = new Set(state.executingOperations);
             ops.delete(lockKey);
@@ -870,6 +914,7 @@ export const useTradeStore = create<TradeState>()(
         });
         const generation = tradeGeneration;
         const requested = new Set<string>();
+        let failed = 0;
         try {
           for (const order of workingOrders) {
             // Environment/account changed: the remaining ids belong to the previous one.
@@ -878,9 +923,9 @@ export const useTradeStore = create<TradeState>()(
             if (requested.has(id)) continue; // two local entries for one broker order
             requested.add(id);
             try {
-              await tradeApi.cancelWorkingOrder(id);
-              if (generation === tradeGeneration) forgetCancelledOrder(set, id, order.dealReference);
+              await cancelAtBroker(get, set, id, order.dealReference);
             } catch (e) {
+              failed++;
               console.error(`Failed to cancel order ${id}:`, e);
             }
             await new Promise(resolve => setTimeout(resolve, BATCH_THROTTLE));
@@ -892,6 +937,7 @@ export const useTradeStore = create<TradeState>()(
             return { executingOperations: ops };
           });
         }
+        if (failed > 0) toast.error(`Failed to cancel ${failed} order(s)`);
       },
 
       syncPositions: async () => {
