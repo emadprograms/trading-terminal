@@ -291,6 +291,48 @@ describe('useChartLifecycle live candles', () => {
     });
   });
 
+  describe('live 1D candles belong to the trading date, not the UTC date', () => {
+    const daily = [
+      bar('2026-12-02 00:00:00', 98, 100, 97, 99),
+      bar('2026-12-03 00:00:00', 99, 101, 98, 100),
+    ];
+    const mountDaily = async (ticker: string) => {
+      renderHook(p => useChartLifecycle(p), {
+        initialProps: baseParams({ ticker, timeframe: '1D', showEth: true, chartData: daily }),
+      });
+      await flushHydration();
+    };
+    const days = () => seriesBars().map(b => new Date(b.time * 1000).toISOString().slice(0, 10));
+
+    it('keeps post-market ticks after 00:00 UTC on the same New York day (winter, UTC-5)', async () => {
+      await mountDaily('AAPL');
+
+      tick('AAPL', 103, '2026-12-04 00:30:00'); // Dec 3, 19:30 ET
+
+      expect(days()).toEqual(['2026-12-02', '2026-12-03']);
+      expect(seriesBars()[1]).toMatchObject({ time: sec('2026-12-03 00:00:00'), open: 99, high: 103, close: 103 });
+    });
+
+    it('starts the next daily candle at New York midnight', async () => {
+      await mountDaily('AAPL');
+
+      tick('AAPL', 102, '2026-12-04 04:59:59'); // Dec 3, 23:59:59 ET
+      tick('AAPL', 104, '2026-12-04 05:00:00'); // Dec 4, 00:00 ET
+
+      expect(days()).toEqual(['2026-12-02', '2026-12-03', '2026-12-04']);
+      expect(seriesBars()[1]).toMatchObject({ close: 102 });
+      expect(seriesBars()[2]).toMatchObject({ time: sec('2026-12-04 00:00:00'), open: 104, close: 104 });
+    });
+
+    it('still rolls 24h instruments at 00:00 UTC', async () => {
+      await mountDaily('BTCUSD');
+
+      tick('BTCUSD', 103, '2026-12-04 00:30:00');
+
+      expect(days()).toEqual(['2026-12-02', '2026-12-03', '2026-12-04']);
+    });
+  });
+
   describe('ticker switch window', () => {
     it('never applies a new-symbol tick to the previous symbol candles', async () => {
       const { rerender } = renderHook(

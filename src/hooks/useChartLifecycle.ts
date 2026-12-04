@@ -654,7 +654,7 @@ export function useChartLifecycle({
       if (!tickPrice || tickPrice <= 0 || !Number.isFinite(timestamp)) return;
 
       // Compute the candle bucket time for this tick
-      const bucketTime = getBucketTime(timestamp, effectTimeframe);
+      const bucketTime = getBucketTime(timestamp, effectTimeframe, effectTicker);
       const inRth = isRthTick(timestamp, effectTicker, effectTimeframe);
 
       // Record the tick even before history is on the series (initial load,

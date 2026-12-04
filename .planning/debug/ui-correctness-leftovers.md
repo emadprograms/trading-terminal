@@ -79,6 +79,11 @@ started: unknown / since introduction.
   found: CONFIRMED. RED run of tests/unit/pricePrecision.ui.test.tsx on unmodified code: 9 failed / 3 passed. GREEN after fix (plus 2 tests for crosshair/toast).
   implication: precision is now declared (market details, batched request) else learned from candles+ticks (sticky max; floor 4 below 10, ceiling ~8 significant digits).
 
+- timestamp: 2026-12-04T16:01:00Z
+  checked: defect 5 - getBucketTime (now in src/lib/live-bars.ts) bucketed 1D by UTC day; getExecutionBucketTime used the trading date
+  found: CONFIRMED. RED: 2 failed (AAPL tick at Dec 3 19:30 ET created a Dec 4 candle) / 24h control passed. GREEN: rule moved into getBucketTime(ts, tf, ticker); getExecutionBucketTime delegates to it. 10 files / 64 related tests green.
+  implication: live ticks and execution markers now share one bucketing rule.
+
 ## Decisions
 
 - D5 Added one batched read-only request (GET market/v1/markets?epics=) for epics on screen; failure falls back to price decimals and retries only on a later mount / new session.
