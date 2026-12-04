@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 import { createChart, IChartApi, ISeriesApi, Time, TickMarkType } from 'lightweight-charts';
-import { getTzForTicker } from '../../lib/timezones';
 import { priceFormatFor } from '../../lib/pricePrecision';
 import { usePricePrecision } from '../usePricePrecision';
 import type { Timeframe } from '../../types';

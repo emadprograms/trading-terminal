@@ -3,7 +3,7 @@ import type { IChartApi, ISeriesApi, LogicalRange, CandlestickData } from 'light
 import type { ChartBar, GroupColor, RawBar, Timeframe, HistoryPrependState } from '../types';
 import { fetchMarketData, fetchHistoricalChunk } from '../lib/db';
 import { resampleData } from '../lib/resampling';
-import { getTzForTicker } from '../lib/timezones';
+import { useTickerTz } from './useTickerTz';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { wsManager } from '../lib/ws-manager';
 import { useSessionStore } from '../store/useSessionStore';
@@ -31,6 +31,9 @@ export function mergeHistoryBars(older: RawBar[], current: RawBar[]): RawBar[] {
   }
   return merged;
 }
+
+/** Wait before fetching the 30-min companion, so stepping through symbols does not fetch each one passed. */
+const COMPANION_DELAY_MS = 300;
 
 interface UseChartDataParams {
   initialTicker: string;
@@ -224,6 +227,18 @@ export function useChartData({
     };
   }, [ticker, timeframe, isAuthenticated]);
 
+  // US session rules apply only once the broker's market details identify a US
+  // equity, which is usually after the candles are already on screen.
+  const hasUsSessions = useTickerTz(ticker) === 'America/New_York';
+
+  // The RTH-only daily view of a US equity is rebuilt from 30-min bars. The sync
+  // fetches them itself only for an instrument classified by then.
+  useEffect(() => {
+    if (!isAuthenticated || !ticker || timeframe !== '1D' || !hasUsSessions) return;
+    const timer = setTimeout(() => { void syncCoordinator.ensureIntradayCompanion(ticker); }, COMPANION_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [ticker, timeframe, isAuthenticated, hasUsSessions]);
+
   // Trigger sync on tab visibility, network recovery, or WebSocket reconnect to bridge any offline gaps
   useEffect(() => {
     if (!isAuthenticated || !ticker) return;
@@ -378,7 +393,9 @@ export function useChartData({
     let localMasterDataState = [...localMasterData];
     let boundaryTime: string | null = null;
 
-    if (timeframe === '1D' && !showEth && getTzForTicker(ticker) !== 'UTC') {
+    const regularHoursOnly = hasUsSessions && !showEth;
+
+    if (timeframe === '1D' && regularHoursOnly) {
       const intraday = syncCoordinator.getCache(ticker, '30min');
       if (typeof window !== 'undefined') console.log("INTRADAY CACHE LENGTH:", intraday?.length);
       if (intraday && intraday.length > 0) {
@@ -398,7 +415,7 @@ export function useChartData({
     }
 
     let filtered = localMasterDataState;
-    if (!showEth && timeframe !== '1D') {
+    if (timeframe !== '1D' && regularHoursOnly) {
       filtered = localMasterDataState.filter(d => d.session === 'RTH');
     }
     
@@ -412,7 +429,7 @@ export function useChartData({
     }
 
     return { data: result, boundaryTime };
-  }, [localMasterData, ticker, timeframe, showEth, tick]);
+  }, [localMasterData, ticker, timeframe, showEth, hasUsSessions, tick]);
 
   const chartData = chartDataResult.data;
   const boundaryTime = chartDataResult.boundaryTime;

@@ -6,9 +6,13 @@ import {
   indexSeriesBars,
 } from '../../src/lib/executionMarkers';
 import type { Execution } from '../../src/types/trade';
+import { seedUsShares } from '../helpers/instruments';
 
 const sec = (iso: string) => Date.parse(iso) / 1000;
 const ms = (iso: string) => Date.parse(iso);
+
+// AAPL has US sessions because the broker's market details identify it as a US share.
+seedUsShares('AAPL');
 
 describe('getExecutionBucketTime', () => {
   it('floors intraday fills to the timeframe bucket (same as live candles)', () => {

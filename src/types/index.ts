@@ -16,7 +16,7 @@ export interface RawBar {
   low: number;
   close: number;
   volume: number;
-  session: 'RTH' | 'PRE' | 'POST' | string;
+  session: 'RTH' | 'PRE' | 'POST' | string; // US-clock session of `time`; only meaningful for US equities
 }
 
 /** Capital.com API Candle response shape */

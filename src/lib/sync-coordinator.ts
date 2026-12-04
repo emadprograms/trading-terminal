@@ -128,6 +128,31 @@ export class SyncCoordinator {
     console.log(`[SyncCoordinator] Watchlist prefetch queue complete.`);
   }
 
+  private companionFetches: Map<string, Promise<void>> = new Map();
+
+  /**
+   * Loads the 30-min bars behind the RTH-only daily view of a US equity unless
+   * they are cached; concurrent callers share one request. An empty result is
+   * not cached, so the next call tries again.
+   */
+  public ensureIntradayCompanion(ticker: string, toIso = new Date().toISOString()): Promise<void> {
+    const key = this.getCacheKey(ticker, '30min');
+    if (this.cache.get(key)?.length) return Promise.resolve();
+
+    let pending = this.companionFetches.get(key);
+    if (!pending) {
+      pending = this.fetchWithRetry(ticker, toIso, 1000, '30min')
+        .then(bars => {
+          if (bars.length === 0 || this.cache.get(key)?.length) return;
+          this.cache.set(key, bars);
+          this.notifyListeners(ticker, '30min');
+        })
+        .finally(() => { this.companionFetches.delete(key); });
+      this.companionFetches.set(key, pending);
+    }
+    return pending;
+  }
+
   // Track how many foreground syncs are active so prefetcher can yield
   private activeSyncs = 0;
 
@@ -205,16 +230,7 @@ export class SyncCoordinator {
       }
 
       if (timeframe === '1D' && getTzForTicker(ticker) !== 'UTC') {
-        const intraKey = this.getCacheKey(ticker, '30min');
-        const cachedIntra = this.cache.get(intraKey);
-        if (!cachedIntra || cachedIntra.length === 0) {
-          const intra = await this.fetchWithRetry(ticker, toIso, 1000, '30min');
-          // Only cache a successful companion fetch; an empty result is retried next sync.
-          if (intra && intra.length > 0) {
-            this.cache.set(intraKey, intra);
-            this.notifyListeners(ticker, '30min');
-          }
-        }
+        await this.ensureIntradayCompanion(ticker, toIso);
       }
 
       const lastRestCandle = history[history.length - 1];

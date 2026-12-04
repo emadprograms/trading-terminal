@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { getSessionType, getTzForTicker } from '../../src/lib/timezones';
+import { seedUsShares } from '../helpers/instruments';
+
+// What makes these US stocks is their market details, not their spelling.
+seedUsShares('AAPL', 'TSLA', 'MSFT');
 
 describe('getTzForTicker', () => {
   it('should return UTC for crypto tickers', () => {
@@ -21,6 +25,11 @@ describe('getTzForTicker', () => {
     expect(getTzForTicker('AAPL')).toBe('America/New_York');
     expect(getTzForTicker('TSLA')).toBe('America/New_York');
     expect(getTzForTicker('MSFT')).toBe('America/New_York');
+  });
+
+  it('should return UTC for a ticker with no market details, however it is spelled', () => {
+    expect(getTzForTicker('AMZN')).toBe('UTC');
+    expect(getTzForTicker('GOLD')).toBe('UTC');
   });
 
   it('should return UTC for empty ticker', () => {
