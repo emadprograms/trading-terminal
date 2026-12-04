@@ -144,19 +144,23 @@ export class VolumeProfilePlugin implements ISeriesPrimitive<Time> {
         this._chart = chart as IChartApi;
         this._series = series;
         this._requestUpdate = requestUpdate;
-        
+
         window.addEventListener('resize', this._resizeHandler);
+        // attachPrimitive() does not invalidate the chart by itself.
+        this._requestUpdate();
     }
 
     detached() {
         window.removeEventListener('resize', this._resizeHandler);
         this._chart = null;
         this._series = null;
+        this._requestUpdate = () => {};
     }
 
-    updateAllViews() {
-        this._requestUpdate();
-    }
+    // Called by lightweight-charts from inside every light/full paint. Must not call
+    // requestUpdate() (that re-arms a full paint from within the paint -> endless
+    // repaint loop). Render data is derived lazily in _getViewData().
+    updateAllViews() {}
 
     paneViews(): readonly ISeriesPrimitivePaneView[] {
         return this._paneViews;

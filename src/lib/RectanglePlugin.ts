@@ -112,16 +112,20 @@ export class RectanglePlugin implements ISeriesPrimitive<Time> {
         this._chart = chart as IChartApi;
         this._series = series;
         this._requestUpdate = requestUpdate;
+        // attachPrimitive() does not invalidate the chart by itself.
+        this._requestUpdate();
     }
 
     detached() {
         this._chart = null;
         this._series = null;
+        this._requestUpdate = () => {};
     }
 
-    updateAllViews() {
-        this._requestUpdate();
-    }
+    // Called by lightweight-charts from inside every light/full paint. Must not call
+    // requestUpdate() (that re-arms a full paint from within the paint -> endless
+    // repaint loop). Coordinates are recomputed from live scales in _getViewData().
+    updateAllViews() {}
 
     paneViews(): readonly ISeriesPrimitivePaneView[] {
         return this._paneViews;
