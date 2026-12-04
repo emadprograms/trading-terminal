@@ -1,7 +1,7 @@
 /**
  * SAFETY (debug session: order-failure-reporting, #1): an account switch whose answer is lost may
- * have happened at the broker. The UI must then show the account orders really go to, not assume
- * the old one.
+ * have happened at the broker, or may still happen after the broker has answered a read. The UI
+ * must then show the account orders really go to, not assume the old one.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { http, HttpResponse } from 'msw'
@@ -44,26 +44,18 @@ describe('switchAccount with an unknown outcome', () => {
     expect(session().selectedAccountId).toBe('ACC-B')
   })
 
-  it('keeps the old account (and says so) when the broker says it is still active', async () => {
-    server.use(
-      http.put('*/api/session', lost),
-      http.get('*/api/session', () => HttpResponse.json({ accountId: 'ACC-A' })),
-    )
-
-    await expect(switchAccount('ACC-B')).resolves.toBe(false)
-
-    expect(session().selectedAccountId).toBe('ACC-A')
-    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/could not switch/i))
-  })
-
-  it('re-establishes a session on a confirmed account when the broker cannot be asked', async () => {
+  it.each([
+    ['cannot be asked', lost],
+    ['still reports the old account (the switch may yet be applied)', () => HttpResponse.json({ accountId: 'ACC-A' })],
+    ['reports a third account', () => HttpResponse.json({ accountId: 'ACC-C' })],
+  ])('re-establishes a session on a confirmed account when the broker %s', async (_name, report) => {
     const switches: string[] = []
     server.use(
       http.put('*/api/session', async ({ request }) => {
         switches.push(`${request.headers.get('CST')}:${((await request.json()) as any).accountId}`)
         return request.headers.get('CST') === 'c' ? lost() : HttpResponse.json({ dealingEnabled: true })
       }),
-      http.get('*/api/session', lost),
+      http.get('*/api/session', report),
       http.post('*/api/session', () =>
         new HttpResponse(JSON.stringify({ currentAccountId: 'ACC-DEFAULT' }), {
           status: 200,

@@ -9,7 +9,7 @@ import { http, HttpResponse } from 'msw';
 import { toast } from 'sonner';
 import { server } from '../setup';
 import { createApiMiddleware } from '../../scripts/api-middleware';
-import { api, createSession, fetchSessionAccount, reauthenticate, switchSessionAccount } from '../../src/services/client';
+import { api, createSession, DEFAULT_REQUEST_TIMEOUT_MS, fetchSessionAccount, reauthenticate, switchSessionAccount } from '../../src/services/client';
 import { tradeApi } from '../../src/services/trade';
 import { marketApi } from '../../src/services/market';
 import { accountApi } from '../../src/services/account';
@@ -35,14 +35,28 @@ const DEFAULT_ACCOUNT = 'ACC-DEFAULT';
 const DEAL = '006011e7-0001-54c4-0000-000080560043';
 const REFERENCE = 'o_cf9bf29b-1b4e-4a3c-9d3a-5c1d2e8f0a11';
 
-/** What happens to a PUT /session. */
-type SwitchFate = 'answered' | 'refused' | 'applied, answer lost' | 'not applied, answer lost';
+/**
+ * What happens to a PUT /session. "applied late": the answer is lost and the broker switches only
+ * after answering the next GET. "no answer yet": nothing happens until `finishSwitch`.
+ */
+type SwitchFate =
+  | 'answered'
+  | 'refused'
+  | 'applied, answer lost'
+  | 'not applied, answer lost'
+  | 'applied late, answer lost'
+  | 'moved elsewhere, answer lost'
+  | 'no answer yet';
 
 interface Broker {
   /** Live sessions by CST. */
   sessions: Map<string, { token: string; account: string }>;
   /** Fates of the coming account switches, in order; then 'answered'. */
   switches: SwitchFate[];
+  /** Switches the broker applies only after answering the next GET /session. */
+  late: (() => void)[];
+  /** Applies and answers the switch left at "no answer yet". */
+  finishSwitch?: () => void;
   /** GET /session gets no answer. */
   readLost: boolean;
   /** DELETE of a position is refused while the position stays listed. */
@@ -80,14 +94,35 @@ function brokerRequest(url: string, options: any) {
   const route = `${method} ${pathname.replace('/api/v1/', '')}`;
   if (route === 'GET session') {
     if (broker.readLost) lost();
-    return reply(200, { clientId: 'client-1', accountId: session.account, currency: 'USD' });
+    const answer = reply(200, { clientId: 'client-1', accountId: session.account, currency: 'USD' });
+    broker.late.splice(0).forEach((apply) => apply());
+    return answer;
   }
   if (route === 'PUT session') {
     const fate = broker.switches.shift() ?? 'answered';
+    const apply = () => {
+      session.account = body.accountId;
+    };
     if (fate === 'refused') return reply(400, { errorCode: 'error.invalid.accountId' });
     if (fate === 'not applied, answer lost') lost();
+    if (fate === 'applied late, answer lost') {
+      broker.late.push(apply);
+      lost();
+    }
+    if (fate === 'moved elsewhere, answer lost') {
+      session.account = 'ACC-OTHER';
+      lost();
+    }
+    if (fate === 'no answer yet') {
+      return new Promise<ReturnType<typeof reply>>((resolve) => {
+        broker.finishSwitch = () => {
+          apply();
+          resolve(reply(200, { dealingEnabled: true }));
+        };
+      });
+    }
     if (session.account === body.accountId) return reply(400, { errorCode: 'error.not-different.accountId' });
-    session.account = body.accountId;
+    apply();
     if (fate === 'applied, answer lost') lost();
     return reply(200, { dealingEnabled: true });
   }
@@ -162,6 +197,25 @@ const toBroker = () =>
 
 const session = () => useSessionStore.getState();
 
+/** The account the app shows must be the one the broker has for the session the app is using. */
+const expectShownAccountToBeReal = () =>
+  expect(broker.sessions.get(session().cst!)?.account).toBe(session().selectedAccountId);
+
+/** Run `start` and let the client's own request timeout expire on a switch the broker is sitting on. */
+async function afterSwitchTimeout<T>(start: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    const result = start();
+    result.catch(() => {}); // awaited below; it may reject while the timers are advanced
+    await vi.waitFor(() => expect(broker.finishSwitch).toBeDefined());
+    await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS);
+    vi.useRealTimers();
+    return await result;
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 /** A logged-in app whose session the broker has on `account`. */
 function loggedIn(account: string) {
   broker.sessions.set('cst-0', { token: 'tok-0', account });
@@ -174,7 +228,7 @@ beforeEach(() => {
   vi.stubEnv('CAPITAL_USER', 'owner');
   vi.stubEnv('CAPITAL_PASSWORD', 'secret');
   vi.stubEnv('ALLOW_LIVE_TRADING', undefined);
-  broker = { sessions: new Map(), switches: [], readLost: false, closeRefused: false, replyHeaders: {} };
+  broker = { sessions: new Map(), switches: [], late: [], readLost: false, closeRefused: false, replyHeaders: {} };
   refusals = [];
   (request as any).mockImplementation(async (url: string, options: any) => brokerRequest(url, options));
   server.use(
@@ -238,7 +292,7 @@ describe('an account switch whose answer is lost', () => {
     expect(refusals).toEqual([]);
   });
 
-  it('is shown as done when the broker says it happened, without a new login', async () => {
+  it('is shown as done when the broker already reports it, without a new login', async () => {
     broker.switches = ['applied, answer lost'];
 
     await expect(switchAccount('ACC-B')).resolves.toBe(true);
@@ -248,15 +302,42 @@ describe('an account switch whose answer is lost', () => {
     expect(toBroker()).toEqual(['PUT /api/v1/session', 'GET /api/v1/session']);
   });
 
-  it('is shown as failed when the broker says it did not, without a new login', async () => {
-    broker.switches = ['not applied, answer lost'];
+  it.each<[string, SwitchFate, string]>([
+    ['has not applied it', 'not applied, answer lost', 'ACC-A'],
+    ['applies it only after saying so', 'applied late, answer lost', 'ACC-B'],
+    ['reports a third account', 'moved elsewhere, answer lost', 'ACC-OTHER'],
+  ])('is not settled when the broker %s: a new session replaces the old one', async (_name, fate, oldSessionEndsOn) => {
+    broker.switches = [fate];
 
     await expect(switchAccount('ACC-B')).resolves.toBe(false);
 
+    expect(broker.sessions.get('cst-0')?.account).toBe(oldSessionEndsOn);
+    expect(session().cst).not.toBe('cst-0');
     expect(session().selectedAccountId).toBe('ACC-A');
-    expect(session().cst).toBe('cst-0');
-    expect(toBroker()).toEqual(['PUT /api/v1/session', 'GET /api/v1/session']);
+    expectShownAccountToBeReal();
+    expect(toBroker()).toEqual(['PUT /api/v1/session', 'GET /api/v1/session', 'POST /api/v1/session', 'PUT /api/v1/session']);
     expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/could not switch/i));
+  });
+
+  it('is not settled by an old report after a client timeout either', async () => {
+    broker.switches = ['no answer yet'];
+
+    await expect(afterSwitchTimeout(() => switchAccount('ACC-B'))).resolves.toBe(false);
+    broker.finishSwitch!(); // the broker gets to the switch only now
+
+    expect(broker.sessions.get('cst-0')?.account).toBe('ACC-B');
+    expect(session().cst).not.toBe('cst-0');
+    expect(session().selectedAccountId).toBe('ACC-A');
+    expectShownAccountToBeReal();
+  });
+
+  it('disconnects when the new session cannot be confirmed on the account either', async () => {
+    broker.switches = ['not applied, answer lost', 'applied late, answer lost'];
+
+    await expect(switchAccount('ACC-B')).resolves.toBe(false);
+
+    expect(session().isAuthenticated).toBe(false);
+    expect(session().selectedAccountId).toBeNull();
   });
 });
 
@@ -269,11 +350,26 @@ describe('re-login with no definite answer to the account restore', () => {
     broker.sessions.clear();
   });
 
-  const order = () => api.post('order/v1/positions', { json: { epic: 'US100', direction: 'BUY', size: 1 } });
-  const orderSessions = () =>
+  const body = { epic: 'US100', direction: 'BUY', size: 1 };
+  const order = () => api.post('order/v1/positions', { json: body });
+  /** An order, an amendment and a close, all waiting on the same re-login. */
+  const changes = () =>
+    Promise.all([
+      api.post('order/v1/positions', { json: body, throwHttpErrors: false }),
+      api.put(`order/v1/positions/${DEAL}`, { json: { stopLevel: 1 }, throwHttpErrors: false }),
+      api.delete(`order/v1/positions/${DEAL}`, { throwHttpErrors: false }),
+    ]);
+  /** The session each order change reached the broker on. */
+  const changesSentOn = () =>
     (request as any).mock.calls
-      .filter(([url]: [string]) => url.endsWith('/api/v1/positions'))
+      .filter(([url, options]: [string, any]) => options.method !== 'GET' && url.includes('/api/v1/positions'))
       .map(([, options]: [string, any]) => options.headers.CST);
+
+  const expectDisconnected = () => {
+    expect(session().isAuthenticated).toBe(false);
+    expect(session().selectedAccountId).toBeNull();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/ACC-B could not be restored/));
+  };
 
   it('replays the order when the broker confirms the account was restored', async () => {
     broker.switches = ['applied, answer lost'];
@@ -283,19 +379,46 @@ describe('re-login with no definite answer to the account restore', () => {
     const { cst } = session();
     expect(session().isAuthenticated).toBe(true);
     expect(session().selectedAccountId).toBe('ACC-B');
-    expect(orderSessions()).toEqual(['cst-0', cst]);
-    expect(broker.sessions.get(cst!)?.account).toBe('ACC-B');
+    expect(changesSentOn()).toEqual(['cst-0', cst]);
+    expectShownAccountToBeReal();
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it('stays connected on the account the broker reports, and does not replay on it', async () => {
-    broker.switches = ['not applied, answer lost'];
+  it.each<[string, SwitchFate]>([
+    ['still reports the login account', 'not applied, answer lost'],
+    ['restores the account only after saying it had not', 'applied late, answer lost'],
+    ['reports a third account', 'moved elsewhere, answer lost'],
+  ])('disconnects and replays nothing when the broker %s', async (_name, fate) => {
+    broker.switches = [fate];
+
+    const answers = await changes();
+
+    expect(answers.map((answer) => answer.status)).toEqual([401, 401, 401]);
+    expect(changesSentOn()).toEqual(['cst-0', 'cst-0', 'cst-0']);
+    expect(toBroker().filter((call: string) => call === 'POST /api/v1/session')).toHaveLength(1);
+    expectDisconnected();
+  });
+
+  it('disconnects and replays nothing after a client timeout on the restore', async () => {
+    broker.switches = ['no answer yet'];
+
+    const answers = await afterSwitchTimeout(changes);
+    broker.finishSwitch!();
+
+    expect(answers.map((answer) => answer.status)).toEqual([401, 401, 401]);
+    expect(changesSentOn()).toEqual(['cst-0', 'cst-0', 'cst-0']);
+    expectDisconnected();
+  });
+
+  it('stays on the account the broker reports after a refusal, and does not replay on it', async () => {
+    broker.switches = ['refused'];
 
     await expect(order()).rejects.toThrow(new RegExp(DEFAULT_ACCOUNT));
 
     expect(session().isAuthenticated).toBe(true);
     expect(session().selectedAccountId).toBe(DEFAULT_ACCOUNT);
-    expect(orderSessions()).toEqual(['cst-0']);
+    expectShownAccountToBeReal();
+    expect(changesSentOn()).toEqual(['cst-0']);
   });
 
   it('disconnects when the broker cannot be asked either', async () => {
@@ -305,7 +428,7 @@ describe('re-login with no definite answer to the account restore', () => {
     await expect(order()).rejects.toThrow();
 
     expect(session().isAuthenticated).toBe(false);
-    expect(orderSessions()).toEqual(['cst-0']);
+    expect(changesSentOn()).toEqual(['cst-0']);
   });
 });
 

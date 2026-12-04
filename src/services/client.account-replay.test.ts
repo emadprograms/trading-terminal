@@ -156,7 +156,7 @@ describe('401 recovery never replays an order on an unconfirmed account', () => 
   it('restore refused but the broker reports another account active: that one is shown, nothing is replayed', async () => {
     const broker = brokerWith({
       loginAccount: 'ACC-DEFAULT',
-      restore: () => HttpResponse.json({ errorCode: 'error.internal' }, { status: 500 }),
+      restore: refused,
       activeAccount: () => HttpResponse.json({ accountId: 'ACC-OTHER' }),
     })
 
@@ -166,11 +166,18 @@ describe('401 recovery never replays an order on an unconfirmed account', () => 
     expect(session().selectedAccountId).toBe('ACC-OTHER')
   })
 
-  it.each([
-    ['the restore answer is lost and the broker cannot be asked', 'ACC-DEFAULT' as string | undefined, () => HttpResponse.error()],
+  const lost = () => HttpResponse.error()
+  const failed = () => HttpResponse.json({ errorCode: 'error.internal' }, { status: 500 })
+  const reports = (accountId: string) => () => HttpResponse.json({ accountId })
+
+  it.each<[string, string | undefined, () => Response, (() => Response)?]>([
+    ['the restore answer is lost and the broker cannot be asked', 'ACC-DEFAULT', lost],
     ['the restore is refused and the login named no account', undefined, refused],
-  ])('disconnects when %s (no account may be claimed as active)', async (_name, loginAccount, restore) => {
-    const broker = brokerWith({ loginAccount, restore })
+    // The broker may still apply a switch it has not answered: such a report is not final.
+    ['the restore answer is lost and the broker still reports the login account', 'ACC-DEFAULT', lost, reports('ACC-DEFAULT')],
+    ['the restore fails with a 500 and the broker reports a third account', 'ACC-DEFAULT', failed, reports('ACC-OTHER')],
+  ])('disconnects when %s (no account may be claimed as active)', async (_name, loginAccount, restore, activeAccount) => {
+    const broker = brokerWith({ loginAccount, restore, activeAccount })
 
     const response = await api.post('order/v1/positions', { json: {}, throwHttpErrors: false })
 
