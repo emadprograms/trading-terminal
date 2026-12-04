@@ -9,10 +9,10 @@ describe('sanitizeErrorMessage', () => {
     expect(sanitized).not.toContain('http://');
   });
 
-  it('should strip Vercel proxy URLs', () => {
-    const error = 'Error from https://tt-proxy-emad.vercel.app/order/v1';
+  it('should strip hosted proxy URLs', () => {
+    const error = 'Error from https://tt-proxy.example.app/order/v1';
     const sanitized = sanitizeErrorMessage(error);
-    expect(sanitized).not.toContain('vercel.app');
+    expect(sanitized).not.toContain('example.app');
   });
 
   it('should strip generic URLs aggressively', () => {

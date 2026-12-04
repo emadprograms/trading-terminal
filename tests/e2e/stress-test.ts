@@ -2,8 +2,8 @@ import { test, expect } from '@playwright/test';
 
 test.describe('API Stress Test', () => {
   test('issues high-frequency requests to discover demo API bounds', async ({ request }) => {
-    // Determine the base URL, defaulting to the live proxy
-    const baseUrl = process.env.PLAYWRIGHT_BASE_URL || 'https://trading-terminal-demo.vercel.app';
+    // Determine the base URL, defaulting to the local server
+    const baseUrl = process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3001';
     const iterations = 50;
     const results: any[] = [];
 

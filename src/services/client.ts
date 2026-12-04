@@ -4,7 +4,7 @@ import { useSessionStore } from '../store/useSessionStore'
 const DEFAULT_PREFIX = '/api'
 
 /**
- * API client configured to use the Vercel serverless proxy.
+ * API client configured to use the local /api proxy (api/*.ts, served by Vite).
  * Secrets (X-CAP-API-KEY) are injected server-side by the proxy.
  * The client only sends session tokens (CST, X-SECURITY-TOKEN) and environment selection.
  */

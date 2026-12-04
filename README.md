@@ -4,7 +4,7 @@ Trading Terminal is a professional-grade, lightning-fast live market terminal co
 
 ## 🏗️ Architecture
 
-- **Vercel Serverless Proxy:** Replaces legacy middleware (like Hono/Cloudflare Tunnels) with highly optimized Vercel Serverless functions (`api/`). Requests are proxied via `undici` to securely inject Capital.com API credentials without exposing them to the client.
+- **Local API Proxy:** Replaces legacy middleware (like Hono/Cloudflare Tunnels) with lightweight Node request handlers (`api/*.ts`) served by the Vite server itself (`scripts/vite-api-plugin.ts`). Requests are proxied via `undici` to securely inject Capital.com API credentials without exposing them to the client.
 - **In-Memory Caching Engine:** The `syncCoordinator` manages thousands of historical candles and real-time ticks entirely in-memory using an optimized `Map` to ensure zero-lag switching, keeping the main React thread free without the overhead of database transactions. (SQLite WASM is still available but restricted to static backtesting playback).
 - **Intelligent Data Stitching:** Automatically prepends historical REST data via infinite scroll, stitches it with live WebSocket streams, and features a custom resampling engine to generate accurate 1D (Daily) candles strictly for Regular Trading Hours (RTH) using 30-minute intraday data.
 - **High-Performance Rendering:** Powered by `lightweight-charts` for fluid price updates, zero-flicker chart reuse, and immediate rendering upon symbol switching.
@@ -39,19 +39,22 @@ The terminal is heavily optimized for keyboard-driven execution to ensure trader
 
 ### Prerequisites
 - A Capital.com account (Demo or Live).
-- Environment variables configured in `.env.local`:
+- Environment variables configured in `.env.local` (read server-side only by the `/api` handlers):
   - `CAPITAL_API_KEY_DEMO`
   - `CAPITAL_API_KEY_LIVE`
+  - `CAPITAL_USER` / `CAPITAL_PASSWORD` (optional, injected into the login request)
 
 ### Running Locally
 1. Install dependencies: `npm install`.
-2. Run the Vercel local dev server: `vercel dev` (or `npm run dev` depending on setup).
-3. The frontend will proxy `/api/*` requests to the local serverless functions automatically.
+2. Development: `npm run dev` (http://127.0.0.1:3001). The Vite server also serves `/api/*` by running the handlers in `api/*.ts` with the keys from `.env.local`; handler edits apply on the next request.
+3. Production-like run: `npm start` (builds, then `vite preview` on http://127.0.0.1:3001, serving `/api/*` the same way).
+
+Both servers bind to `127.0.0.1` only; no separate backend process or hosting CLI is needed.
 
 ## 🛠️ Tech Stack
 
 - **Frontend**: React 18, Vite, Lightweight Charts, Zustand (State), React Query.
-- **Backend Proxy**: Vercel Serverless Functions (`api/`), Undici.
+- **Backend Proxy**: Node request handlers (`api/`) served by Vite (dev and preview), Undici.
 - **Data/Cache**: In-Memory `Map` via `syncCoordinator` (Live), Web Worker + `sql.js` (Static Playback).
 - **Real-time**: WebSockets for live pricing and account synchronization.
 
