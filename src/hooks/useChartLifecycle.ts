@@ -2,6 +2,15 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { IChartApi, ISeriesApi, MouseEventParams, Time, TickMarkType, IPriceLine } from 'lightweight-charts';
 import type { ActiveTrade, ChartBar, DrawType, RawBar, RayDrawing, RectDrawing, RectPoint, TickerDrawings, Timeframe, HistoryPrependState } from '../types';
 import { getTzForTicker } from '../lib/timezones';
+import {
+  applyTickToBars,
+  getBucketTime,
+  isRthTick,
+  mergeLiveBars,
+  parseBarTimeSec,
+  pruneLiveBars,
+  type LiveBar,
+} from '../lib/live-bars';
 import { useChartInit } from './chart/useChartInit';
 import { useChartPlugins } from './chart/useChartPlugins';
 import { useChartDrawings } from './chart/useChartDrawings';
@@ -10,27 +19,40 @@ import { usePriceStore } from '../store/usePriceStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useTradeStore } from '../store/useTradeStore';
 
-const getBucketTime = (timestampMs: number, tf: Timeframe): number => {
-  const date = new Date(timestampMs);
-  
-  if (tf === '1D') {
-    const startOfDay = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
-    return Math.floor(startOfDay / 1000);
+const EMPTY_RAYS: RayDrawing[] = [];
+const EMPTY_RECTS: RectDrawing[] = [];
+const EMPTY_DRAWINGS: TickerDrawings = { rays: EMPTY_RAYS, rects: EMPTY_RECTS };
+
+/**
+ * Returns a referentially stable drawings object while its content is
+ * unchanged. Callers commonly pass `allDrawings[ticker] || { rays: [], rects: [] }`,
+ * a fresh object every render, which re-ran the plugin sync effect and
+ * re-subscribed the chart click/crosshair/dblclick handlers on every render.
+ */
+function useStableDrawings(drawings: TickerDrawings | undefined): TickerDrawings {
+  const ref = useRef<TickerDrawings>(EMPTY_DRAWINGS);
+  const rays = drawings?.rays && drawings.rays.length > 0 ? drawings.rays : EMPTY_RAYS;
+  const rects = drawings?.rects && drawings.rects.length > 0 ? drawings.rects : EMPTY_RECTS;
+  if (ref.current.rays !== rays || ref.current.rects !== rects) {
+    ref.current = rays === EMPTY_RAYS && rects === EMPTY_RECTS ? EMPTY_DRAWINGS : { rays, rects };
   }
-  
-  const tfMap: Record<Timeframe, number> = {
-    '1min': 1,
-    '5min': 5,
-    '15min': 15,
-    '30min': 30,
-    '1H': 60,
-    '1D': 1440
-  };
-  
-  const durationMin = tfMap[tf] || 1;
-  const bucketStartMs = Math.floor(timestampMs / (durationMin * 60000)) * (durationMin * 60000);
-  return Math.floor(bucketStartMs / 1000);
-};
+  return ref.current;
+}
+
+/** Identifies what the price series currently displays (symbol, timeframe, session view). */
+const viewKey = (ticker: string, timeframe: Timeframe, showEth: boolean) =>
+  `${ticker}|${timeframe}|${showEth ? 'eth' : 'rth'}`;
+
+/**
+ * Live (WebSocket-built) bars for one symbol+timeframe. Two views are kept so an
+ * ETH toggle never loses live candles: `all` (every tick) and `rth` (ticks whose
+ * bucket is in the regular session).
+ */
+interface LiveBarStore {
+  key: string;
+  all: LiveBar[];
+  rth: LiveBar[];
+}
 
 
 interface UseChartLifecycleParams {
@@ -82,6 +104,8 @@ export function useChartLifecycle({
   priceSeriesRef,
   onFocus,
 }: UseChartLifecycleParams) {
+  const stableDrawings = useStableDrawings(drawings);
+
   const { 
     chartRef: initChartRef, 
     priceSeriesRef: initPriceSeriesRef, 
@@ -109,7 +133,7 @@ export function useChartLifecycle({
     showEth,
     showVP,
     boundaryTime,
-    drawings,
+    drawings: stableDrawings,
   });
 
 
@@ -120,13 +144,16 @@ export function useChartLifecycle({
   } = useChartViewport({
     chartRef,
     priceSeriesRef,
-    chartData,
     pendingHistoryPrependRef,
   });
 
+  // Use the refs owned by useChartInit: they are assigned in useChartInit's
+  // effect, which runs before this hook's effect in the same commit. The
+  // caller's chartRef/priceSeriesRef are only synced later (effect below), so
+  // with stable props the handlers would never be registered.
   useChartDrawings({
-    chartRef,
-    priceSeriesRef,
+    chartRef: initChartRef,
+    priceSeriesRef: initPriceSeriesRef,
     chartContainerRef,
     isDrawingMode,
     drawType,
@@ -134,7 +161,7 @@ export function useChartLifecycle({
     setRectAnchor,
     ghostPoint,
     setGhostPoint,
-    drawings,
+    drawings: stableDrawings,
     ticker,
     onUpdateDrawings,
   });
@@ -223,7 +250,19 @@ export function useChartLifecycle({
   const bidLineRef = useRef<IPriceLine | null>(null);
   const askLineRef = useRef<IPriceLine | null>(null);
   const replayPriceLineRef = useRef<IPriceLine | null>(null);
+  // Last bar currently on the price series (REST tail merged with live bars).
   const lastCandleRef = useRef<{ time: number; open: number; high: number; low: number; close: number; volume: number } | null>(null);
+  // viewKey() of the data currently on the series; null when the series is empty/cleared.
+  const seriesContextRef = useRef<string | null>(null);
+  const appliedDataRef = useRef<{ data: ChartBar[]; view: string } | null>(null);
+  const liveStoreRef = useRef<LiveBarStore>({ key: '', all: [], rth: [] });
+  const getLiveStore = (storeTicker: string, storeTf: Timeframe): LiveBarStore => {
+    const key = `${storeTicker}|${storeTf}`;
+    if (liveStoreRef.current.key !== key) {
+      liveStoreRef.current = { key, all: [], rth: [] };
+    }
+    return liveStoreRef.current;
+  };
   const lastTickerRef = useRef(ticker);
   const lastTfRef = useRef(timeframe);
   const lastEthRef = useRef(showEth);
@@ -281,79 +320,114 @@ export function useChartLifecycle({
   // Update effect for ghost rectangle
   useEffect(() => {
     if (rectPluginRef.current && rectAnchor && ghostPoint) {
-      rectPluginRef.current.setRects([...(drawings.rects || []), { p1: rectAnchor, p2: ghostPoint }]);
+      rectPluginRef.current.setRects([...(stableDrawings.rects || []), { p1: rectAnchor, p2: ghostPoint }]);
     } else if (rectPluginRef.current) {
-        rectPluginRef.current.setRects(drawings.rects || []);
+        rectPluginRef.current.setRects(stableDrawings.rects || []);
     }
-  }, [rectAnchor, ghostPoint, drawings.rects]);
+  }, [rectAnchor, ghostPoint, stableDrawings.rects]);
 
   // 3. Update Chart Data
+  // chartData is REST-derived. Live (WebSocket) bars are kept in liveStoreRef and
+  // merged back after EVERY setData, so a prepend, ETH toggle, re-sync or 1D
+  // companion update never wipes the candles built from ticks.
   useEffect(() => {
-    
-    if (initPriceSeriesRef.current && initVolumeSeriesRef.current && initChartRef.current && chartData.length > 0) {
-      const formatted: any[] = chartData.map(d => {
-        const isoString = d.time.replace(' ', 'T') + 'Z';
+    const priceSeries = initPriceSeriesRef.current;
+    const volumeSeries = initVolumeSeriesRef.current;
+    const chart = initChartRef.current;
+    if (!priceSeries || !volumeSeries || !chart) return;
+
+    const currentView = viewKey(ticker, timeframe, showEth);
+
+    if (chartData.length === 0) {
+      // The symbol/timeframe/session view changed and its data is not loaded yet:
+      // never leave the previous context's candles on screen (or let ticks extend them).
+      if (seriesContextRef.current !== null && seriesContextRef.current !== currentView) {
+        try { priceSeries.setData([]); } catch (err) { console.warn('lightweight-charts price series error:', err); }
+        try { volumeSeries.setData([]); } catch (err) { console.warn('lightweight-charts volume series error:', err); }
+        if (vpPluginRef.current) vpPluginRef.current.setData([]);
+        seriesContextRef.current = null;
+        lastCandleRef.current = null;
+        lastDataCountRef.current = 0;
+      }
+      return;
+    }
+
+    // The same chartData array re-delivered under a different symbol/timeframe/view
+    // (effect re-run for another reason) still belongs to the context it was built
+    // for: do not relabel the series with the new context.
+    const applied = appliedDataRef.current;
+    if (applied && applied.data === chartData && applied.view !== currentView) return;
+
+    const restBars = chartData.map(d => ({
+      time: parseBarTimeSec(d.time),
+      open: d.open,
+      high: d.high,
+      low: d.low,
+      close: d.close,
+      volume: d.volume,
+    }));
+
+    const store = getLiveStore(ticker, timeframe);
+    const liveBars = showEth ? store.all : store.rth;
+    pruneLiveBars(liveBars, restBars[restBars.length - 1].time);
+    const formatted = mergeLiveBars(restBars, liveBars);
+
+    if (vpPluginRef.current) {
+        vpPluginRef.current.setData(formatted as any);
+    }
+
+    const isSameContext = lastTickerRef.current === ticker &&
+                          lastTfRef.current === timeframe &&
+                          lastEthRef.current === showEth;
+    const previousCount = typeof priceSeries.data === 'function'
+      ? (priceSeries.data()?.length ?? 0)
+      : lastDataCountRef.current;
+
+    try {
+      priceSeries.setData(formatted.map(({ time, open, high, low, close }) => ({
+        time: time as Time, open, high, low, close
+      })));
+    } catch (err) {
+      console.warn('lightweight-charts price series error:', err);
+    }
+
+    try {
+      volumeSeries.setData(formatted.map(({ time, volume, open, close }) => {
+        const isUp = close >= open;
         return {
-          time: Math.floor(new Date(isoString).getTime() / 1000) as Time,
-          open: d.open,
-          high: d.high,
-          low: d.low,
-          close: d.close,
-          volume: d.volume,
+          time: time as Time,
+          value: volume,
+          color: isUp ? (theme === 'light' ? 'rgba(0, 0, 0, 0.15)' : '#26a69a') : (theme === 'light' ? 'rgba(0, 0, 0, 0.5)' : '#ef5350')
         };
-      });
+      }));
+    } catch (err) {
+      console.warn('lightweight-charts volume series error:', err);
+    }
 
+    chart.priceScale('right').applyOptions({ autoScale: true });
 
-      if (vpPluginRef.current) {
-          vpPluginRef.current.setData(formatted);
-      }
+    syncViewport(isSameContext, formatted, previousCount);
 
-      const isSameContext = lastTickerRef.current === ticker && 
-                            lastTfRef.current === timeframe && 
-                            lastEthRef.current === showEth;
-      
-      try {
-        initPriceSeriesRef.current.setData(formatted.map(({ time, open, high, low, close }) => ({
-          time, open, high, low, close
-        })));
-      } catch (err) {
-        console.warn('lightweight-charts price series error:', err);
-      }
-      
-      try {
-        initVolumeSeriesRef.current.setData(formatted.map(({ time, volume, open, close }) => {
-          const isUp = close >= open;
-          return {
-            time, 
-            value: volume, 
-            color: isUp ? (theme === 'light' ? 'rgba(0, 0, 0, 0.15)' : '#26a69a') : (theme === 'light' ? 'rgba(0, 0, 0, 0.5)' : '#ef5350')
-          };
-        }));
-      } catch (err) {
-        console.warn('lightweight-charts volume series error:', err);
-      }
+    // The series tail is the merged tail, which is never older than the newest
+    // live bar, so ticks keep extending the current candle.
+    lastCandleRef.current = { ...formatted[formatted.length - 1] };
+    seriesContextRef.current = currentView;
+    appliedDataRef.current = { data: chartData, view: currentView };
+    lastDataCountRef.current = formatted.length;
+    lastTickerRef.current = ticker;
+    lastTfRef.current = timeframe;
+    lastEthRef.current = showEth;
 
-      initChartRef.current.priceScale('right').applyOptions({ autoScale: true });
-      
-      syncViewport(isSameContext);
-
-      lastDataCountRef.current = formatted.length;
-      lastTickerRef.current = ticker;
-      lastTfRef.current = timeframe;
-      lastEthRef.current = showEth;
-
-      // ALWAYS schedule hydration after successful setData.
-      // Previously gated by `if (!isHydrated)`, but on cache hits the stale closure
-      // reads isHydrated=true (from before ticker change reset it to false),
-      // so hydration was never re-scheduled → isHydrated stuck false → blank chart.
-      // setIsHydrated(true) is idempotent when already true (no extra re-renders).
-      requestAnimationFrame(() => {
-        setIsHydrated(true);
-      });
-
-      } else {
-      }
-
+    // ALWAYS schedule hydration after successful setData.
+    // Previously gated by `if (!isHydrated)`, but on cache hits the stale closure
+    // reads isHydrated=true (from before ticker change reset it to false),
+    // so hydration was never re-scheduled → isHydrated stuck false → blank chart.
+    // setIsHydrated(true) is idempotent when already true (no extra re-renders).
+    requestAnimationFrame(() => {
+      setIsHydrated(true);
+    });
+    // Deliberately keyed on chartData only: ticker/timeframe/showEth are read from
+    // the render that produced this chartData, so they describe the same context.
   }, [chartData, syncViewport]);
 
   // 3b. Refresh shading plugin when ticker/timeframe/ETH changes
@@ -433,12 +507,19 @@ export function useChartLifecycle({
   }, [pendingNav, chartData, ticker]);
 
   // 5. Handle Focus Click
+  // onFocus is usually an inline arrow (new identity per render); read it through
+  // a ref so the chart click handler is subscribed once per chart, not per render.
+  const onFocusRef = useRef(onFocus);
   useEffect(() => {
-    if (!initChartRef.current || !onFocus) return;
-    
+    onFocusRef.current = onFocus;
+  }, [onFocus]);
+
+  useEffect(() => {
+    if (!initChartRef.current) return;
+
     const chart = initChartRef.current;
     const handleFocus = () => {
-      onFocus();
+      onFocusRef.current?.();
     };
 
     chart.subscribeClick(handleFocus);
@@ -447,7 +528,7 @@ export function useChartLifecycle({
         chart.unsubscribeClick(handleFocus);
       } catch (_) {}
     };
-  }, [initChartRef.current, onFocus]);
+  }, [initChartRef.current]);
 
   // 6. Live Price Lines for Bid and Ask
   useEffect(() => {
@@ -536,12 +617,7 @@ export function useChartLifecycle({
 
 
   // 7. Live Tick Updates from WebSocket
-  const isHydratedRef = useRef(false);
   const themeRef = useRef(theme);
-  
-  useEffect(() => {
-    isHydratedRef.current = isHydrated;
-  }, [isHydrated]);
 
   useEffect(() => {
     themeRef.current = theme;
@@ -552,124 +628,106 @@ export function useChartLifecycle({
       return;
     }
 
-    let tickCount = 0;
-    let errorCount = 0;
-    let skippedNoHydration = 0;
-    let skippedNoLastCandle = 0;
-    const effectTicker = ticker; // Capture for closure debugging
+    const effectTicker = ticker;
+    const effectTimeframe = timeframe;
+    const effectView = viewKey(effectTicker, effectTimeframe, showEth);
+    // Only ticks that arrive after this subscription are folded in.
+    let lastSeen = usePriceStore.getState().prices[effectTicker];
 
     const unsubscribe = usePriceStore.subscribe((state) => {
       const priceData = state.prices[effectTicker];
-      // Guard: Only update if we have price data, series are ready, AND the chart is hydrated
-      if (!priceData || !initPriceSeriesRef.current || !initVolumeSeriesRef.current) return;
-      
-      if (!isHydratedRef.current) {
-        skippedNoHydration++;
-        if (skippedNoHydration <= 5) {
-        }
-        return;
-      }
+      // The store notifies on every epic's update; only process new quotes for ours.
+      if (!priceData || priceData === lastSeen) return;
+      lastSeen = priceData;
 
       const { bid, timestamp } = priceData;
       const tickPrice = bid;
-      if (!tickPrice || tickPrice <= 0) return;
+      if (!tickPrice || tickPrice <= 0 || !Number.isFinite(timestamp)) return;
 
       // Compute the candle bucket time for this tick
-      const bucketTime = getBucketTime(timestamp, timeframe);
+      const bucketTime = getBucketTime(timestamp, effectTimeframe);
+      const inRth = isRthTick(timestamp, effectTicker, effectTimeframe);
 
+      // Record the tick even before history is on the series (initial load,
+      // symbol switch): the next setData merges these bars back in.
+      const store = getLiveStore(effectTicker, effectTimeframe);
+      applyTickToBars(store.all, bucketTime, tickPrice);
+      if (inRth) applyTickToBars(store.rth, bucketTime, tickPrice);
+
+      // Session filter: an RTH-only chart (incl. the RTH 1D bar) ignores pre/post ticks.
+      if (!showEth && !inRth) return;
+
+      // Only draw on a series that holds THIS symbol/timeframe/view. During a
+      // symbol switch the series may still show the previous symbol.
+      if (seriesContextRef.current !== effectView) return;
+
+      const priceSeries = initPriceSeriesRef.current;
+      const volumeSeries = initVolumeSeriesRef.current;
       const lastCandle = lastCandleRef.current;
+      if (!priceSeries || !volumeSeries || !lastCandle) return;
 
-      if (lastCandle) {
-        // SAFETY GUARD: Lightweight-charts fails if we try to update a candle older than the latest one.
-        if (bucketTime < lastCandle.time) {
-          return;
+      // SAFETY GUARD: Lightweight-charts fails if we try to update a candle older than the latest one.
+      if (bucketTime < lastCandle.time) {
+        return;
+      }
+
+      try {
+        if (lastCandle.time === bucketTime) {
+          // Update the existing candle
+          lastCandle.high = Math.max(lastCandle.high, tickPrice);
+          lastCandle.low = Math.min(lastCandle.low, tickPrice);
+          lastCandle.close = tickPrice;
+
+          priceSeries.update({
+            time: bucketTime as any,
+            open: lastCandle.open,
+            high: lastCandle.high,
+            low: lastCandle.low,
+            close: lastCandle.close,
+          });
+
+          volumeSeries.update({
+            time: bucketTime as any,
+            value: lastCandle.volume,
+            color: lastCandle.close >= lastCandle.open
+              ? (themeRef.current === 'light' ? 'rgba(0, 0, 0, 0.15)' : '#26a69a')
+              : (themeRef.current === 'light' ? 'rgba(0, 0, 0, 0.5)' : '#ef5350'),
+          });
+        } else {
+          // New candle bucket
+          const newCandle = {
+            time: bucketTime,
+            open: tickPrice,
+            high: tickPrice,
+            low: tickPrice,
+            close: tickPrice,
+            volume: 0,
+          };
+          lastCandleRef.current = newCandle;
+
+          priceSeries.update({
+            time: bucketTime as any,
+            open: newCandle.open,
+            high: newCandle.high,
+            low: newCandle.low,
+            close: newCandle.close,
+          });
+
+          volumeSeries.update({
+            time: bucketTime as any,
+            value: 0,
+            color: themeRef.current === 'light' ? 'rgba(0, 0, 0, 0.15)' : '#26a69a',
+          });
         }
-
-        tickCount++;
-        if (tickCount <= 3 || tickCount % 50 === 0) {
-        }
-
-        try {
-          if (lastCandle.time === bucketTime) {
-            // Update the existing candle
-            lastCandle.high = Math.max(lastCandle.high, tickPrice);
-            lastCandle.low = Math.min(lastCandle.low, tickPrice);
-            lastCandle.close = tickPrice;
-
-            initPriceSeriesRef.current.update({
-              time: bucketTime as any,
-              open: lastCandle.open,
-              high: lastCandle.high,
-              low: lastCandle.low,
-              close: lastCandle.close,
-            });
-
-            initVolumeSeriesRef.current.update({
-              time: bucketTime as any,
-              value: lastCandle.volume,
-              color: lastCandle.close >= lastCandle.open 
-                ? (themeRef.current === 'light' ? 'rgba(0, 0, 0, 0.15)' : '#26a69a') 
-                : (themeRef.current === 'light' ? 'rgba(0, 0, 0, 0.5)' : '#ef5350'),
-            });
-          } else {
-            // New candle bucket
-            const newCandle = {
-              time: bucketTime,
-              open: tickPrice,
-              high: tickPrice,
-              low: tickPrice,
-              close: tickPrice,
-              volume: 0,
-            };
-            lastCandleRef.current = newCandle;
-
-            initPriceSeriesRef.current.update({
-              time: bucketTime as any,
-              open: newCandle.open,
-              high: newCandle.high,
-              low: newCandle.low,
-              close: newCandle.close,
-            });
-
-            initVolumeSeriesRef.current.update({
-              time: bucketTime as any,
-              value: 0,
-              color: themeRef.current === 'light' ? 'rgba(0, 0, 0, 0.15)' : '#26a69a',
-            });
-          }
-        } catch (err) {
-          errorCount++;
-        }
-      } else {
-        skippedNoLastCandle++;
-        if (skippedNoLastCandle <= 5) {
-        }
+      } catch (err) {
+        console.warn('lightweight-charts live update error:', err);
       }
     });
 
     return () => {
       unsubscribe();
     };
-  }, [ticker, timeframe, initPriceSeriesRef.current, initVolumeSeriesRef.current]);
-
-  // 7b. Seed lastCandleRef from chart data so ticks extend the latest historical candle
-  useEffect(() => {
-    if (chartData.length > 0) {
-      const last = chartData[chartData.length - 1];
-      const isoString = last.time.replace(' ', 'T') + 'Z';
-      const bucketTime = Math.floor(new Date(isoString).getTime() / 1000);
-      const prev = lastCandleRef.current;
-      lastCandleRef.current = {
-        time: bucketTime,
-        open: last.open,
-        high: last.high,
-        low: last.low,
-        close: last.close,
-        volume: last.volume,
-      };
-    } else {
-    }
-  }, [chartData]);
+  }, [ticker, timeframe, showEth, initPriceSeriesRef.current, initVolumeSeriesRef.current]);
 
   return {
     volumeSeriesRef: initVolumeSeriesRef,
