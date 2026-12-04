@@ -112,16 +112,20 @@ export class RectanglePlugin implements ISeriesPrimitive<Time> {
         this._chart = chart as IChartApi;
         this._series = series;
         this._requestUpdate = requestUpdate;
+        // attachPrimitive() does not invalidate the chart by itself.
+        this._requestUpdate();
     }
 
     detached() {
         this._chart = null;
         this._series = null;
+        this._requestUpdate = () => {};
     }
 
-    updateAllViews() {
-        this._requestUpdate();
-    }
+    // Called by lightweight-charts from inside every light/full paint. Must not call
+    // requestUpdate() (that re-arms a full paint from within the paint -> endless
+    // repaint loop). Coordinates are recomputed from live scales in _getViewData().
+    updateAllViews() {}
 
     paneViews(): readonly ISeriesPrimitivePaneView[] {
         return this._paneViews;
@@ -149,42 +153,37 @@ export class RectanglePlugin implements ISeriesPrimitive<Time> {
         return { rects: renderRects };
     }
 
+    /**
+     * x of the bar whose bucket CONTAINS targetTime, used when targetTime is not a
+     * bar time on this timeframe (e.g. a drawing made on 1m shown on 15m or 1D).
+     * Bars are labelled by bucket start (see resampling.ts), so that is the last
+     * bar with time <= targetTime. Picking the nearest bar instead shifted the
+     * drawing one bar right whenever targetTime fell in the 2nd half of a bucket.
+     */
     _getClosestX(targetTime: Time, timeScale: ITimeScaleApi<Time>): Coordinate | null {
         const data = this._series!.data();
         if (!data || data.length === 0) return null;
-        
+
         const firstTime = data[0].time;
         const lastTime = data[data.length - 1].time;
 
-        if (targetTime <= firstTime) return -10000 as Coordinate;
+        if (targetTime < firstTime) return -10000 as Coordinate;
         if (targetTime >= lastTime) return timeScale.timeToCoordinate(lastTime);
 
-        let left = 0;
-        let right = data.length - 1;
-        while (left <= right) {
-            const mid = Math.floor((left + right) / 2);
-            if (data[mid].time === targetTime) {
-                return timeScale.timeToCoordinate(data[mid].time);
-            } else if (data[mid].time < targetTime) {
-                left = mid + 1;
+        // Binary search for the last bar with time <= targetTime.
+        let lo = 0;
+        let hi = data.length - 1;
+        let idx = 0;
+        while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            if (data[mid].time <= targetTime) {
+                idx = mid;
+                lo = mid + 1;
             } else {
-                right = mid - 1;
+                hi = mid - 1;
             }
         }
-        
-        let closestIdx = right;
-        if (left < data.length && right >= 0) {
-            const timeL = typeof data[left].time === 'number' ? data[left].time : new Date(data[left].time as string).getTime() / 1000;
-            const timeR = typeof data[right].time === 'number' ? data[right].time : new Date(data[right].time as string).getTime() / 1000;
-            const targetT = typeof targetTime === 'number' ? targetTime : new Date(targetTime as string).getTime() / 1000;
 
-            const diffLeft = Math.abs((timeL as number) - (targetT as number));
-            const diffRight = Math.abs((timeR as number) - (targetT as number));
-            closestIdx = diffLeft < diffRight ? left : right;
-        } else if (left < data.length) {
-            closestIdx = left;
-        }
-        
-        return timeScale.timeToCoordinate(data[closestIdx].time);
+        return timeScale.timeToCoordinate(data[idx].time);
     }
 }

@@ -112,24 +112,30 @@ export class SessionShadingPlugin implements ISeriesPrimitive<Time> {
   public setConfig(timeframe: Timeframe, isET: boolean) {
     this._timeframe = timeframe;
     this._isET = isET;
-    this.updateAllViews();
+    this._cache = null;
+    this._requestUpdate();
   }
 
   attached({ chart, series, requestUpdate }: SeriesAttachedParameter<Time, "Candlestick">) {
     this._chart = chart as IChartApi;
     this._series = series;
     this._requestUpdate = requestUpdate;
+    // attachPrimitive() does not invalidate the chart by itself.
+    this._requestUpdate();
   }
 
   detached() {
     this._chart = null;
     this._series = null;
     this._cache = null;
+    this._requestUpdate = () => {};
   }
 
+  // Called by lightweight-charts from inside every light/full paint (and on data
+  // changes). It must only invalidate local caches: calling requestUpdate() here
+  // schedules another full paint from within the paint -> endless 60fps repaint.
   updateAllViews() {
     this._cache = null;
-    this._requestUpdate();
   }
 
   paneViews(): readonly ISeriesPrimitivePaneView[] {
