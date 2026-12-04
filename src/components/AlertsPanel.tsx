@@ -1,70 +1,163 @@
 import React, { useState, useEffect } from 'react';
-import { useAlertStore } from '../store/useAlertStore';
-import { useWorkspaceStore, getEffectiveTicker } from '../store/useWorkspaceStore';
+import { X } from 'lucide-react';
+import { useAlertStore, Alert } from '../store/useAlertStore';
+import { useWorkspaceStore, selectEffectiveTicker } from '../store/useWorkspaceStore';
 import { usePriceStore } from '../store/usePriceStore';
 
+const fmt = (n: number) => String(Number(n.toPrecision(8)));
+
+function describeAlert(a: Alert): string {
+  if (a.triggered) {
+    const arrow = a.direction === 'down' ? '↓' : '↑';
+    const at = a.triggerPrice !== undefined ? ` at ${fmt(a.triggerPrice)}` : '';
+    const when = a.triggeredAt ? ` · ${new Date(a.triggeredAt).toLocaleTimeString()}` : '';
+    return `Triggered ${arrow}${at}${when}`;
+  }
+  if (a.lastPrice === null) return 'Crossing';
+  if (a.lastPrice < a.targetPrice) return 'Crossing ↑';
+  if (a.lastPrice > a.targetPrice) return 'Crossing ↓';
+  return 'Crossing';
+}
+
+/**
+ * Alert target symbol, in priority order:
+ *  1. the ticker of the chart whose '+' button opened the form (draft),
+ *  2. the ticker actually displayed by the selected chart (chart '0' when
+ *     nothing is selected, e.g. after a reload) as reported by ChartUnit,
+ *  3. the workspace store's effective ticker for that chart.
+ * There is no placeholder epic: without a symbol the form cannot submit.
+ */
 export const AlertsPanel: React.FC = () => {
-  const { alerts, addAlert, prefilledPrice } = useAlertStore();
+  const alerts = useAlertStore((s) => s.alerts);
+  const addAlert = useAlertStore((s) => s.addAlert);
+  const removeAlert = useAlertStore((s) => s.removeAlert);
+  const clearTriggered = useAlertStore((s) => s.clearTriggered);
+  const openRequestId = useAlertStore((s) => s.openRequestId);
+
+  const chartId = useWorkspaceStore((s) => s.selectedId) ?? '0';
+  const reportedEpic = useAlertStore((s) => s.chartEpics[chartId]);
+  const workspaceEpic = useWorkspaceStore((s) => selectEffectiveTicker(s, chartId));
+  const selectedChartEpic = reportedEpic || workspaceEpic || '';
+
   const [isOpen, setIsOpen] = useState(false);
   const [price, setPrice] = useState('');
+  const [draftEpic, setDraftEpic] = useState<string | null>(null);
 
+  // One-shot consumption of a '+' request: copy it into the form, then clear it.
   useEffect(() => {
-    if (prefilledPrice !== null) {
-      setIsOpen(true);
-      setPrice(prefilledPrice.toString());
-    }
-  }, [prefilledPrice]);
+    const { prefilledPrice, prefilledEpic, closePanel } = useAlertStore.getState();
+    if (prefilledPrice === null) return;
+    setPrice(String(prefilledPrice));
+    setDraftEpic(prefilledEpic);
+    setIsOpen(true);
+    closePanel();
+  }, [openRequestId]);
 
-  const selectedId = useWorkspaceStore(s => s.selectedId);
-  const epic = selectedId ? getEffectiveTicker(selectedId) : 'MOCK_EPIC';
-  
-  const currentPriceObj = usePriceStore(s => s.prices[epic]);
-  const currentPrice = currentPriceObj ? (currentPriceObj.bid + currentPriceObj.ask) / 2 : 100;
+  const targetEpic = draftEpic || selectedChartEpic;
+  const liveBid = usePriceStore((s) => (targetEpic ? s.prices[targetEpic]?.bid : undefined));
+  const level = parseFloat(price);
+  const canCreate = !!targetEpic && Number.isFinite(level);
 
-  const handleCreate = () => {
-    if (price) {
-      addAlert(epic, parseFloat(price), currentPrice);
-      setPrice('');
-      setIsOpen(false);
-    }
+  const resetForm = () => {
+    setPrice('');
+    setDraftEpic(null);
+    setIsOpen(false);
+    useAlertStore.getState().closePanel();
   };
+
+  const handleCreate = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    if (!canCreate) return;
+    // Reference price is the live BID for targetEpic (see useAlertStore).
+    addAlert(targetEpic, level);
+    resetForm();
+  };
+
+  const active = alerts.filter((a) => !a.triggered);
+  const triggered = alerts.filter((a) => a.triggered);
+
+  const renderRow = (a: Alert) => (
+    <div
+      key={a.id}
+      data-testid="alert-row"
+      className="alert-row text-sm bg-gray-800 p-2 rounded text-gray-300"
+      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, opacity: a.triggered ? 0.6 : 1 }}
+    >
+      <span>
+        <strong>{a.epic}</strong> {fmt(a.targetPrice)}{' '}
+        <span className={a.triggered ? 'text-green-500' : 'text-gray-400'}>{describeAlert(a)}</span>
+      </span>
+      <button
+        type="button"
+        className="btn-icon"
+        data-testid="alert-delete"
+        aria-label={`Delete alert ${a.epic} ${fmt(a.targetPrice)}`}
+        title="Delete alert"
+        onClick={() => removeAlert(a.id)}
+      >
+        <X size={14} />
+      </button>
+    </div>
+  );
 
   return (
     <div className="alerts-panel p-4 border-t border-gray-700">
       <h2 className="text-lg font-bold mb-2 text-gray-200">Alerts</h2>
+
+      <div className="text-xs text-gray-400 mb-2">
+        Symbol:{' '}
+        <span data-testid="alert-target-epic" className="text-gray-200">
+          {targetEpic || 'select a chart'}
+        </span>
+        {liveBid !== undefined && <span> · bid {fmt(liveBid)}</span>}
+      </div>
+
       {!isOpen ? (
-        <button 
+        <button
+          type="button"
           onClick={() => setIsOpen(true)}
           className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm w-full"
         >
           Set Alert
         </button>
       ) : (
-        <div className="flex gap-2">
-          <input 
+        <form className="flex gap-2" onSubmit={handleCreate}>
+          <input
             name="alertPrice"
-            type="number" 
+            type="number"
+            step="any"
             value={price}
             onChange={(e) => setPrice(e.target.value)}
             className="bg-gray-800 text-white px-2 py-1 rounded flex-1 text-sm border border-gray-600"
             placeholder="Price"
+            autoFocus
           />
-          <button 
-            onClick={handleCreate}
+          <button
+            type="submit"
+            disabled={!canCreate}
             className="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm"
           >
             Create Alert
           </button>
-        </div>
+          <button type="button" onClick={resetForm} className="btn-icon" title="Cancel" aria-label="Cancel">
+            <X size={14} />
+          </button>
+        </form>
       )}
 
-      <div className="active-alerts-list mt-4 space-y-2">
-        {alerts.map(a => (
-          <div key={a.id} className="text-sm bg-gray-800 p-2 rounded text-gray-300">
-            Alert: {a.targetPrice.toFixed(2)} {a.triggered && <span className="text-green-500 ml-2">(Triggered)</span>}
+      <div className="active-alerts-list mt-4 space-y-2">{active.map(renderRow)}</div>
+
+      {triggered.length > 0 && (
+        <div className="triggered-alerts-list mt-4 space-y-2">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span className="text-xs text-gray-400">Triggered</span>
+            <button type="button" className="text-xs text-gray-400" onClick={clearTriggered}>
+              Clear
+            </button>
           </div>
-        ))}
-      </div>
+          {triggered.map(renderRow)}
+        </div>
+      )}
     </div>
   );
 };

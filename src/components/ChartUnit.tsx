@@ -15,6 +15,7 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
 import { StitchingErrorBanner } from './StitchingErrorBanner';
 import { useChartAlerts } from '../hooks/chart/useChartAlerts';
+import { useAlertStore } from '../store/useAlertStore';
 
 export default function ChartUnit({ 
   id, 
@@ -130,6 +131,14 @@ export default function ChartUnit({
     priceSeriesRef,
     theme,
   });
+
+  // Report the ticker this chart really shows (tickers[id] || initialTicker) so the
+  // Alerts panel targets it; the workspace store alone does not know initialTicker.
+  React.useEffect(() => {
+    const chartId = id.toString();
+    useAlertStore.getState().setChartEpic(chartId, data.ticker);
+    return () => useAlertStore.getState().setChartEpic(chartId, null);
+  }, [id, data.ticker]);
 
   const hasExplicitSize = style.width || style.height;
   const mergedStyle = { 

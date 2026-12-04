@@ -43,14 +43,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const availableWatchlists = useWatchlistStore((state) => state.availableWatchlists);
   const remoteWatchlistId = useWatchlistStore((state) => state.remoteWatchlistId);
   const setActiveWatchlist = useWatchlistStore((state) => state.setActiveWatchlist);
-  const isAlertPanelOpen = useAlertStore((state) => state.isPanelOpen);
+  const alertOpenRequestId = useAlertStore((state) => state.openRequestId);
   const closeAlertPanel = useAlertStore((state) => state.closePanel);
 
+  // One-shot: each chart '+' click opens Alerts once; the user can then switch panels freely.
   useEffect(() => {
-    if (isAlertPanelOpen && activePanel !== 'alerts') {
-      setActivePanel('alerts');
-    }
-  }, [isAlertPanelOpen, activePanel]);
+    if (alertOpenRequestId > 0) setActivePanel('alerts');
+  }, [alertOpenRequestId]);
 
   const handleSyncWatchlist = async (showToast = false) => {
     setIsSyncing(true);
