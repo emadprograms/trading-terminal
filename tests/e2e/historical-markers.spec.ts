@@ -1,75 +1,57 @@
 import { test, expect } from './mocked-test';
+import { executionMarkers, showSingleChart } from './chart-test-utils';
+
+// The browser clock starts on a Thursday, 16:00 New York, so both fills below fall in regular
+// hours whenever the test is run.
+const NOW = Date.parse('2026-08-06T20:00:00Z');
+const FILL_5H = NOW - 5 * 3600 * 1000;
+const FILL_30H = NOW - 30 * 3600 * 1000;
+const activity = (dealId: string, at: number, details: Record<string, unknown>) => ({
+  dealId, epic: 'SPY', type: 'POSITION', status: 'EXECUTED', dateUTC: new Date(at).toISOString(), details
+});
 
 test.describe('Historical Marker System', () => {
   test.beforeEach(async ({ page }) => {
-    await page.route('**/session', async route => {
+    await page.route('**/api/session', async route => {
       await route.fulfill({
         status: 200,
         headers: { 'cst': 'mock-cst-token', 'x-security-token': 'mock-security-token' },
         json: { accountType: 'CFD', clientId: 'mock' }
       });
     });
-    await page.route('**/ping*', route => route.fulfill({ status: 200, json: { status: 'OK' } }));
-    await page.route('**/session/accounts', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock', accountName: 'Mock', accountType: 'CFD', preferred: true }] } }));
-    await page.route('**/accounts', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock', status: 'ENABLED', balance: { balance: 10000 }, currency: 'USD' }] } }));
-    await page.route('**/workingorders**', route => route.fulfill({ status: 200, json: { workingOrders: [] } }));
-    await page.route('**/positions**', route => route.fulfill({ status: 200, json: { positions: [] } }));
-    await page.route('**/markets*', route => route.fulfill({ status: 200, json: { markets: [{ epic: 'SPY', instrumentName: 'SPY', expiry: '-', lotSize: 1, currencies: [{ symbol: '$' }] }] } }));
-    await page.route('**/watchlist*', route => route.fulfill({ status: 200, json: { id: '1', name: 'My Watchlist', markets: [{ epic: 'SPY', instrumentName: 'SPY', updateTime: '', updateTimeUTC: '' }] } }));
+    await page.route('**/api/ping*', route => route.fulfill({ status: 200, json: { status: 'OK' } }));
+    await page.route('**/api/session/accounts', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock', accountName: 'Mock', accountType: 'CFD', preferred: true }] } }));
+    await page.route('**/api/accounts/v1/accounts*', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock', status: 'ENABLED', balance: { balance: 10000 }, currency: 'USD' }] } }));
+    await page.route('**/api/order/v1/workingorders**', route => route.fulfill({ status: 200, json: { workingOrders: [] } }));
+    await page.route('**/api/order/v1/positions**', route => route.fulfill({ status: 200, json: { positions: [] } }));
+    await page.route('**/api/market/v1/markets*', route => route.fulfill({ status: 200, json: { markets: [{ epic: 'SPY', instrumentName: 'SPY', expiry: '-', lotSize: 1, currencies: [{ symbol: '$' }] }] } }));
+    await page.route('**/api/watchlist*', route => route.fulfill({ status: 200, json: { id: '1', name: 'My Watchlist', markets: [{ epic: 'SPY', instrumentName: 'SPY', updateTime: '', updateTimeUTC: '' }] } }));
 
     // 2. Mock 2 executions: one from 5 hours ago, one from 30 hours ago.
-    // This proves that `syncExecutions` fetches > 24 hours of data.
-    await page.route('**/history/activity*', route => {
-      const url = route.request().url();
-      // Ensure the request is asking for at least 30 hours (108000 seconds)
-      const fromMatch = url.match(/from=([^&]+)/);
-      const toMatch = url.match(/to=([^&]+)/);
-      
-      let requestedSeconds = 0;
-      if (fromMatch && toMatch) {
-         const fromTime = new Date(fromMatch[1]).getTime();
-         const toTime = new Date(toMatch[1]).getTime();
-         requestedSeconds = (toTime - fromTime) / 1000;
-      }
-      
-      const now = Date.now();
-      const fiveHoursAgo = new Date(now - 5 * 3600 * 1000).toISOString();
-      const thirtyHoursAgo = new Date(now - 30 * 3600 * 1000).toISOString();
-      
-      
-      const activities = [
-        {
-          dealId: 'exec-5h',
-          epic: 'SPY',
-          type: 'POSITION',
-          status: 'EXECUTED',
-          dateUTC: fiveHoursAgo,
-          details: { direction: 'BUY', size: 10, level: 200 }
-        },
-        {
-          dealId: 'exec-30h',
-          epic: 'SPY',
-          type: 'POSITION',
-          status: 'EXECUTED',
-          dateUTC: thirtyHoursAgo,
-          details: { direction: 'SELL', size: 5, level: 210 }
-        }
-      ];
-
+    // Each is only returned when the requested range covers it, which proves that
+    // `syncExecutions` fetches > 24 hours of data. A fill keeps its timestamp between requests.
+    const history = [
+      activity('exec-5h', FILL_5H, { direction: 'BUY', size: 10, level: 200 }),
+      activity('exec-30h', FILL_30H, { direction: 'SELL', size: 5, level: 210 })
+    ];
+    await page.route('**/api/order/v1/history/activity*', route => {
+      const query = new URL(route.request().url()).searchParams;
+      const from = Date.parse(`${query.get('from')}Z`);
+      const to = Date.parse(`${query.get('to')}Z`);
       return route.fulfill({
         status: 200,
-        json: { activities }
+        json: { activities: history.filter(a => Date.parse(a.dateUTC) >= from && Date.parse(a.dateUTC) <= to) }
       });
     });
 
     // 3. Mock Chart Data (Prices)
-    await page.route('**/prices/*', route => {
+    await page.route('**/api/market/v1/prices/*', route => {
       return route.fulfill({
         status: 200, 
         json: {
           prices: Array.from({ length: 48 }).map((_, i) => {
             // Generate hourly candles for the last 48 hours
-            const time = new Date(Date.now() - (48 - i) * 3600 * 1000);
+            const time = new Date(NOW - (48 - i) * 3600 * 1000);
             return {
               snapshotTime: time.toISOString(),
               snapshotTimeUTC: time.toISOString(),
@@ -92,17 +74,6 @@ test.describe('Historical Marker System', () => {
         },
         version: 0
       }));
-      window.localStorage.setItem('workspace-storage', JSON.stringify({
-        state: {
-          activeWorkspace: 'default',
-          workspaces: [{
-            id: 'default',
-            charts: [{ id: 'chart-1', ticker: 'SPY', timeframe: '1H' }]
-          }]
-        },
-        version: 0
-      }));
-      
       // Spy on canvas draw calls to verify markers are visually rendered
       window.__MOCK_DRAW_CALLS = [];
       const originalFillStyle = Object.getOwnPropertyDescriptor(CanvasRenderingContext2D.prototype, 'fillStyle');
@@ -126,18 +97,21 @@ test.describe('Historical Marker System', () => {
     page.on('console', msg => console.log('BROWSER CONSOLE:', msg.text()));
     
     // We launch the app, which will trigger syncExecutions()
-    await page.goto('http://localhost:3001');
+    await page.clock.install({ time: NOW });
+    await page.goto('/');
+    await showSingleChart(page);
 
-    // Wait for the chart to load
-    await page.waitForSelector('.tv-lightweight-charts');
-    await page.waitForTimeout(2000); // Wait for sync Executions to complete
+    // Both fills were read from history, once each
+    await expect
+      .poll(() => page.evaluate(() => (window as any).useTradeStore.getState().executions.map((e: any) => e.dealId).sort()))
+      .toEqual(['exec-30h', 'exec-5h']);
 
-    // Assert that both markers were passed to the chart plugin
-    const markers = await page.evaluate(() => (window as any).__TEST_MARKERS__ || []);
-    expect(markers).toHaveLength(2);
+    // Assert that both markers were passed to the chart plugin, on the candles of their fills
+    await expect
+      .poll(async () => (await executionMarkers(page)).map(m => m.time).sort())
+      .toEqual([FILL_30H / 1000, FILL_5H / 1000]);
 
     // Verify that the markers were ACTUALLY drawn on the canvas (proving timeToCoordinate worked)
-    const drawCalls = await page.evaluate(() => (window as any).__MOCK_DRAW_CALLS || []);
-    expect(drawCalls.length).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => ((window as any).__MOCK_DRAW_CALLS || []).length)).toBeGreaterThan(0);
   });
 });

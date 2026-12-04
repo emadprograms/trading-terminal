@@ -97,4 +97,6 @@ export interface Execution {
    * syncExecutions replaces it with the matching history record once that arrives.
    */
   source?: 'history' | 'local';
+  /** The history records this fill was reported by (see mergeExecutions). */
+  reports?: { id: string; status: string }[];
 }

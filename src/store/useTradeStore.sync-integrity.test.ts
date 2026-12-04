@@ -602,3 +602,135 @@ describe('syncExecutions keeps every fill and classifies exits correctly (#9b, #
     expect(useTradeStore.getState().executions.map(e => e.dealId)).toEqual(['D9']);
   });
 });
+
+// ---------------------------------------------------------------------------
+// One fill reported by history under several statuses
+// ---------------------------------------------------------------------------
+describe('syncExecutions counts a fill once however often history reports it', () => {
+  beforeEach(reset);
+
+  const open = (dealId: string, at: string, status: string, details: Record<string, unknown> = {}) =>
+    act(dealId, at, { direction: 'BUY', size: 30, level: 500, ...details }, { status });
+  const close = (dealId: string, at: string, status: string, details: Record<string, unknown> = {}) =>
+    act(dealId, at, { direction: 'SELL', size: 30, level: 510, ...details }, { status });
+  const executions = () => useTradeStore.getState().executions;
+  const read = async (...reports: unknown[]) => {
+    api.fetchActivityHistoryRange.mockResolvedValue(reports);
+    await useTradeStore.getState().syncExecutions(1);
+  };
+
+  it('ACCEPTED immediately before OPENED is one entry of the real size', async () => {
+    await read(
+      open('P1', '2026-08-14T10:00:01', 'ACCEPTED'),
+      open('P1', '2026-08-14T10:00:02', 'OPENED'),
+      open('P1', '2026-08-14T10:00:02', 'OPENED'), // overlapping chunks
+    );
+
+    expect(executions()).toEqual([
+      expect.objectContaining({ dealId: 'P1', action: 'ENTRY', size: 30, timestamp: Date.parse('2026-08-14T10:00:01Z') }),
+    ]);
+    expect(processNetting(executions())).toEqual([expect.objectContaining({ status: 'OPEN', totalSize: 30 })]);
+  });
+
+  it('a close reported as ACCEPTED and CLOSED is one exit', async () => {
+    await read(
+      open('P1', '2026-08-14T10:00:00', 'OPENED'),
+      close('P1', '2026-08-14T11:00:00.100', 'ACCEPTED'),
+      close('P1', '2026-08-14T11:00:00.900', 'CLOSED'),
+    );
+
+    expect(executions().filter(e => e.action === 'EXIT')).toHaveLength(1);
+    expect(processNetting(executions())).toEqual([
+      expect.objectContaining({ status: 'CLOSED', totalSize: 0, realizedPnL: 300 }),
+    ]);
+  });
+
+  it('a close whose entry is outside the window takes its action from the later report', async () => {
+    await read(
+      close('P1', '2026-08-14T11:00:00.100', 'ACCEPTED'), // says nothing about being a close
+      close('P1', '2026-08-14T11:00:00.900', 'CLOSED'),
+    );
+
+    expect(executions()).toEqual([expect.objectContaining({ dealId: 'P1', action: 'EXIT', direction: 'SELL' })]);
+    expect(processNetting(executions())).toEqual([]); // never a phantom ENTRY
+  });
+
+  it('stays one fill when the reports arrive in different reads', async () => {
+    const accepted = open('P1', '2026-08-14T10:00:01', 'ACCEPTED');
+    const opened = open('P1', '2026-08-14T10:00:02', 'OPENED');
+
+    await read(accepted);
+    await read(accepted, opened);
+    expect(executions()).toHaveLength(1);
+
+    await read(opened); // the look-back window has moved past the first report
+    expect(executions()).toHaveLength(1);
+
+    await read(accepted, opened);
+    expect(executions()).toHaveLength(1);
+  });
+
+  it('stays one fill when the later status is read first', async () => {
+    await read(open('P1', '2026-08-14T10:00:02', 'OPENED'));
+    await read(open('P1', '2026-08-14T10:00:01', 'ACCEPTED'));
+
+    expect(executions()).toHaveLength(1);
+  });
+
+  it('two partial closes, each reported twice, are two exits', async () => {
+    const part = { size: 10 };
+    await read(
+      open('P1', '2026-08-14T10:00:00', 'OPENED'),
+      close('P1', '2026-08-14T11:00:00', 'ACCEPTED', part),
+      close('P1', '2026-08-14T11:00:00.500', 'CLOSED', part),
+      close('P1', '2026-08-14T11:00:02', 'ACCEPTED', part),
+      close('P1', '2026-08-14T11:00:02.500', 'CLOSED', part),
+    );
+
+    expect(executions().filter(e => e.action === 'EXIT')).toHaveLength(2);
+    expect(processNetting(executions())).toEqual([expect.objectContaining({ status: 'OPEN', totalSize: 10 })]);
+  });
+
+  it('two fills under the SAME status are two fills, however close', async () => {
+    const part = { size: 10 };
+    await read(
+      open('P1', '2026-08-14T10:00:00', 'ACCEPTED'),
+      close('P1', '2026-08-14T11:00:00', 'ACCEPTED', part),
+      close('P1', '2026-08-14T11:00:00.200', 'ACCEPTED', part),
+    );
+
+    expect(executions().filter(e => e.action === 'EXIT')).toHaveLength(2);
+  });
+
+  it.each([
+    ['5 s apart', '2026-08-14T10:00:06.000', {}, 1],
+    ['more than 5 s apart', '2026-08-14T10:00:06.001', {}, 2],
+    ['with a different size', '2026-08-14T10:00:02', { size: 31 }, 2],
+    ['at a different level', '2026-08-14T10:00:02', { level: 501 }, 2],
+  ])('different statuses %s', async (_label, at, details, count) => {
+    await read(open('P1', '2026-08-14T10:00:01', 'ACCEPTED'), open('P1', at as string, 'OPENED', details as Record<string, unknown>));
+
+    expect(executions()).toHaveLength(count as number);
+  });
+
+  it('never merges reports of different deals', async () => {
+    await read(open('P1', '2026-08-14T10:00:01', 'ACCEPTED'), open('P2', '2026-08-14T10:00:02', 'OPENED'));
+
+    expect(executions().map(e => e.dealId)).toEqual(['P1', 'P2']);
+  });
+
+  it('a locally recorded exit is replaced once when history reports the close twice', async () => {
+    const t = Date.parse('2026-08-14T11:00:00Z');
+    useTradeStore.setState({
+      executions: [{ id: `P1_EXIT_${t}`, dealId: 'P1', epic: 'AAPL', size: 30, price: 509, direction: 'SELL', timestamp: t, action: 'EXIT' }],
+    });
+
+    await read(
+      open('P1', '2026-08-14T10:00:00', 'OPENED'),
+      close('P1', '2026-08-14T11:00:01', 'ACCEPTED'),
+      close('P1', '2026-08-14T11:00:02', 'CLOSED'),
+    );
+
+    expect(executions().filter(e => e.action === 'EXIT')).toEqual([expect.objectContaining({ price: 510, source: 'history' })]);
+  });
+});

@@ -4,24 +4,24 @@ test.describe('Working Order Deduplication', () => {
   test('should ignore WORKING_ORDER and only render the POSITION to prevent duplicate histories', async ({ page }) => {
     
     // Setup standard mocks
-    await page.route('**/session', async route => {
+    await page.route('**/api/session', async route => {
       await route.fulfill({
         status: 200,
         headers: { 'cst': 'mock-cst-token', 'x-security-token': 'mock-security-token' },
         json: { accountType: 'CFD', clientId: 'mock' }
       });
     });
-    await page.route('**/ping*', route => route.fulfill({ status: 200, json: { status: 'OK' } }));
-    await page.route('**/session/accounts', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock' }] } }));
-    await page.route('**/accounts', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock', status: 'ENABLED', balance: { balance: 10000 }, currency: 'USD' }] } }));
-    await page.route('**/workingorders**', route => route.fulfill({ status: 200, json: { workingOrders: [] } }));
-    await page.route('**/positions**', route => route.fulfill({ status: 200, json: { positions: [] } }));
-    await page.route('**/markets*', route => route.fulfill({ status: 200, json: { markets: [{ epic: 'ADBE', instrumentName: 'ADBE' }] } }));
-    await page.route('**/watchlist*', route => route.fulfill({ status: 200, json: { id: '1', name: 'My Watchlist', markets: [] } }));
-    await page.route('**/prices/*', route => route.fulfill({ status: 200, json: { prices: [] } }));
+    await page.route('**/api/ping*', route => route.fulfill({ status: 200, json: { status: 'OK' } }));
+    await page.route('**/api/session/accounts', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock' }] } }));
+    await page.route('**/api/accounts/v1/accounts*', route => route.fulfill({ status: 200, json: { accounts: [{ accountId: 'mock', status: 'ENABLED', balance: { balance: 10000 }, currency: 'USD' }] } }));
+    await page.route('**/api/order/v1/workingorders**', route => route.fulfill({ status: 200, json: { workingOrders: [] } }));
+    await page.route('**/api/order/v1/positions**', route => route.fulfill({ status: 200, json: { positions: [] } }));
+    await page.route('**/api/market/v1/markets*', route => route.fulfill({ status: 200, json: { markets: [{ epic: 'ADBE', instrumentName: 'ADBE' }] } }));
+    await page.route('**/api/watchlist*', route => route.fulfill({ status: 200, json: { id: '1', name: 'My Watchlist', markets: [] } }));
+    await page.route('**/api/market/v1/prices/*', route => route.fulfill({ status: 200, json: { prices: [] } }));
 
     // Inject the exact bug scenario: Capital.com returns a WORKING_ORDER filled and the resulting POSITION opened
-    await page.route('**/history/activity*', route => {
+    await page.route('**/api/order/v1/history/activity*', route => {
       const activities = [
         {
           dealId: 'WO_12345',
@@ -59,7 +59,7 @@ test.describe('Working Order Deduplication', () => {
       return route.fulfill({ status: 200, json: { activities } });
     });
 
-    await page.goto('http://localhost:3001');
+    await page.goto('/');
 
     // Wait for history to load
     await page.waitForTimeout(1000);
