@@ -115,9 +115,11 @@ export default function ChartUnit({
 
   // 5. Trade management
 
-  const trade = useTradeManager({ 
+  const trade = useTradeManager({
     ticker: data.ticker,
-    chartData: data.chartData, 
+    timeframe: data.timeframe,
+    showEth: data.showEth,
+    chartData: data.chartData,
     chartContainerRef, 
     chartRef,
     priceSeriesRef, 
