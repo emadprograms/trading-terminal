@@ -1,82 +1,94 @@
-import { useEffect, useRef } from 'react';
-import { useAlertStore, Alert } from '../../store/useAlertStore';
+import { useEffect } from 'react';
+import { useAlertStore, type Alert } from '../../store/useAlertStore';
 import type { ISeriesApi, IPriceLine } from 'lightweight-charts';
 
 export interface UseChartAlertsProps {
   ticker: string;
   priceSeriesRef: React.MutableRefObject<ISeriesApi<"Candlestick"> | null>;
-  theme: 'light' | 'dark' | 'oled';
+  /**
+   * Chart readiness (e.g. ChartUnit's isHydrated). The series ref is filled by
+   * a parent effect, so this lets lines be drawn as soon as it exists rather
+   * than on the next alert-store change.
+   */
+  isReady?: boolean;
 }
 
-export function useChartAlerts({ ticker, priceSeriesRef, theme }: UseChartAlertsProps) {
-  const linesRef = useRef<Map<string, IPriceLine>>(new Map());
+interface LineEntry {
+  line: IPriceLine;
+  price: number;
+}
 
+/**
+ * Draws one price line per active (untriggered) alert of `ticker`. Lines are
+ * created/moved/removed only when the set of alerts or their levels change,
+ * not on every store update (the alert engine writes lastPrice per tick).
+ */
+export function useChartAlerts({ ticker, priceSeriesRef, isReady = true }: UseChartAlertsProps) {
   useEffect(() => {
-    const syncAlerts = (state: ReturnType<typeof useAlertStore.getState>) => {
-      // Filter active alerts for the current ticker
-      const activeAlerts = state.alerts.filter(
-        (a: Alert) => a.epic === ticker && !a.triggered
-      );
+    const lines = new Map<string, LineEntry>();
+    let owner: ISeriesApi<"Candlestick"> | null = null;
 
-      const currentLines = linesRef.current;
+    const sync = (alerts: Alert[]) => {
       const series = priceSeriesRef.current;
-
       if (!series) return;
+      if (owner !== series) {
+        // Lines belong to the series that created them; a new series starts empty.
+        lines.clear();
+        owner = series;
+      }
 
-      // Keep track of which alert IDs we saw in this update
-      const activeIds = new Set<string>();
+      const wanted = new Map<string, Alert>();
+      for (const a of alerts) {
+        if (!a.triggered && a.epic === ticker) wanted.set(a.id, a);
+      }
 
-      // Update existing lines or create new ones
-      for (const alert of activeAlerts) {
-        activeIds.add(alert.id);
-        const existingLine = currentLines.get(alert.id);
-        
-        if (existingLine) {
-          existingLine.applyOptions({
-            price: alert.targetPrice,
-          });
-        } else {
-          const newLine = series.createPriceLine({
-            price: alert.targetPrice,
+      for (const [id, entry] of lines) {
+        if (!wanted.has(id)) {
+          try {
+            series.removePriceLine(entry.line);
+          } catch {
+            // series already destroyed
+          }
+          lines.delete(id);
+        }
+      }
+
+      for (const [id, a] of wanted) {
+        const entry = lines.get(id);
+        if (!entry) {
+          const line = series.createPriceLine({
+            price: a.targetPrice,
             color: '#ff9800',
             lineWidth: 2,
             lineStyle: 0,
             axisLabelVisible: true,
             title: 'ALERT',
           });
-          currentLines.set(alert.id, newLine);
-        }
-      }
-
-      // Remove orphaned lines
-      for (const [id, line] of currentLines.entries()) {
-        if (!activeIds.has(id)) {
-          series.removePriceLine(line);
-          currentLines.delete(id);
+          lines.set(id, { line, price: a.targetPrice });
+        } else if (entry.price !== a.targetPrice) {
+          entry.line.applyOptions({ price: a.targetPrice });
+          entry.price = a.targetPrice;
         }
       }
     };
 
-    // Initial sync
-    syncAlerts(useAlertStore.getState());
-
-    // Subscribe to updates
-    const unsubscribe = useAlertStore.subscribe(syncAlerts);
+    sync(useAlertStore.getState().alerts);
+    const unsubscribe = useAlertStore.subscribe((state, prev) => {
+      if (state.alerts !== prev.alerts) sync(state.alerts);
+    });
 
     return () => {
       unsubscribe();
-      const currentLines = linesRef.current;
-      const series = priceSeriesRef.current;
-      if (series) {
-        for (const line of currentLines.values()) {
+      if (owner) {
+        for (const { line } of lines.values()) {
           try {
-            series.removePriceLine(line);
-          } catch (e) {
+            owner.removePriceLine(line);
+          } catch {
             // ignore if series is already destroyed
           }
         }
       }
-      currentLines.clear();
+      lines.clear();
     };
-  }, [ticker, priceSeriesRef, theme]);
+  }, [ticker, priceSeriesRef, isReady]);
 }

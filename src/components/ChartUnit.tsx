@@ -129,7 +129,7 @@ export default function ChartUnit({
   useChartAlerts({
     ticker: data.ticker,
     priceSeriesRef,
-    theme,
+    isReady: chart.isHydrated,
   });
 
   // Report the ticker this chart really shows (tickers[id] || initialTicker) so the
