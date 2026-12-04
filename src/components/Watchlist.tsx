@@ -4,6 +4,7 @@ import { useWatchlistStore, MAX_SYMBOLS } from '../store/useWatchlistStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { useDebounce } from '../hooks/useDebounce';
+import { usePrecisionLookup } from '../hooks/usePricePrecision';
 import { marketApi } from '../services/market';
 import { MarketSearchResult } from '../types';
 
@@ -18,6 +19,7 @@ export const Watchlist: React.FC = () => {
   const debouncedSearchTerm = useDebounce(newSymbol, 1000);
   const { symbols, addSymbol, removeSymbol, reorderSymbols, markedSymbols, toggleMark } = useWatchlistStore();
   const prices = usePriceStore((state) => state.prices);
+  const precisionFor = usePrecisionLookup(symbols);
   const { selectedId, setTicker } = useWorkspaceStore();
 
   const [draggedSymbol, setDraggedSymbol] = useState<string | null>(null);
@@ -240,6 +242,7 @@ export const Watchlist: React.FC = () => {
         ) : (
           symbols.map((symbol) => {
             const price = prices[symbol];
+            const precision = precisionFor(symbol, price?.bid, price?.ask);
             const isMarked = markedSymbols?.includes(symbol) || false;
             const isDragOver = dragOverSymbol === symbol;
             const isDragging = draggedSymbol === symbol;
@@ -299,10 +302,10 @@ export const Watchlist: React.FC = () => {
                 
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginRight: '4px', minWidth: '45px' }}>
                   <span style={{ fontSize: '12px', color: price ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-                    {price ? price.bid.toFixed(2) : '---'}
+                    {price ? price.bid.toFixed(precision) : '---'}
                   </span>
                   <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
-                    {price ? price.ask.toFixed(2) : '---'}
+                    {price ? price.ask.toFixed(precision) : '---'}
                   </span>
                 </div>
                 

@@ -74,8 +74,15 @@ started: unknown / since introduction.
   found: `<style jsx>` (no styled-jsx in Vite) in AccountHeader/AccountSelector; OrderHistory wrote `currentMarket`, a field that does not exist in TradeState and that no app code reads (only tests/e2e/order-history-real.spec.ts).
   implication: removed the attribute and the dead write; e2e assertion now checks the chart's persisted ticker. tsc 10 -> 7, none left in the three files.
 
+- timestamp: 2026-12-04T11:45:00Z
+  checked: defect 4 - useChartInit (no priceFormat -> library default precision 2), ChartHeader/Watchlist toFixed(2), AlertsPanel/AlertToast toPrecision(8); app never requested market details; Capital.com docs show snapshot.decimalPlacesFactor on GET /markets?epics=
+  found: CONFIRMED. RED run of tests/unit/pricePrecision.ui.test.tsx on unmodified code: 9 failed / 3 passed. GREEN after fix (plus 2 tests for crosshair/toast).
+  implication: precision is now declared (market details, batched request) else learned from candles+ticks (sticky max; floor 4 below 10, ceiling ~8 significant digits).
+
 ## Decisions
 
+- D5 Added one batched read-only request (GET market/v1/markets?epics=) for epics on screen; failure falls back to price decimals and retries only on a later mount / new session.
+- D6 Alert toast and crosshair-picked price follow the same precision; user-typed alert levels are never truncated.
 - D3 MARGIN LVL hidden while no margin is in use; any figure the payload cannot support is hidden; failed/empty/selected-account-missing shows "Account data unavailable" instead of $0.00 or another account's figures.
 - D4 Currency from account.currency; no USD assumption when absent.
 - D1 Trade only when the typed character CONFIRMS the physical key (letter, or US/ABC/British macOS Option(+Shift) character for that same physical key). Anything else that looks like a trade key is refused with a toast. Fail closed: German-mac Option+Q/S and non-Latin layouts are refused too (no reliable way to read the key label there).

@@ -18,6 +18,10 @@ import { useChartViewport } from './chart/useChartViewport';
 import { usePriceStore } from '../store/usePriceStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useTradeStore } from '../store/useTradeStore';
+import { useInstrumentStore } from '../store/useInstrumentStore';
+
+/** Newest candles inspected to learn an instrument's price precision. */
+const PRECISION_SAMPLE_BARS = 500;
 
 const EMPTY_RAYS: RayDrawing[] = [];
 const EMPTY_RECTS: RectDrawing[] = [];
@@ -366,6 +370,11 @@ export function useChartLifecycle({
       close: d.close,
       volume: d.volume,
     }));
+
+    useInstrumentStore.getState().observePrices(
+      ticker,
+      restBars.slice(-PRECISION_SAMPLE_BARS).flatMap(b => [b.open, b.high, b.low, b.close]),
+    );
 
     const store = getLiveStore(ticker, timeframe);
     const liveBars = showEth ? store.all : store.rth;
