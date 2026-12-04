@@ -40,7 +40,16 @@ interface TradeState {
   cancelAllWorkingOrders: () => Promise<void>;
   syncPositions: () => Promise<void>;
   syncExecutions: (days?: number) => Promise<void>;
+  /** Wipe all account-scoped trade state (env/account change, logout, lost session). */
+  resetTradeState: () => void;
 }
+
+/**
+ * Bumped by resetTradeState(). Async syncs capture it when they start and drop
+ * their result if it changed, so a response for the previous environment/account
+ * can never land in the new one's view.
+ */
+let tradeGeneration = 0;
 
 const BUFFER_TTL = 30000; // 30 seconds
 const WATCHDOG_DELAY = 2000; // 2 seconds
@@ -775,6 +784,7 @@ export const useTradeStore = create<TradeState>()(
       },
 
       syncPositions: async () => {
+        const generation = tradeGeneration;
         try {
           const rawPositions = await tradeApi.fetchPositions();
           const rawOrders = await tradeApi.fetchWorkingOrders();
@@ -886,6 +896,7 @@ export const useTradeStore = create<TradeState>()(
             }
           });
 
+          if (generation !== tradeGeneration) return; // stale: env/account changed mid-flight
           set(state => ({
             positions: mappedPositions,
             executions: newExecutions.length > 0 ? [...state.executions, ...newExecutions] : state.executions,
@@ -906,6 +917,7 @@ export const useTradeStore = create<TradeState>()(
           return;
         }
         const effectiveDays = days ?? get().historyLookbackDays;
+        const generation = tradeGeneration;
         try {
           const allActivities: any[] = [];
           
@@ -952,6 +964,7 @@ export const useTradeStore = create<TradeState>()(
               };
             });
 
+          if (generation !== tradeGeneration) return; // stale: env/account changed mid-flight
           set(state => {
             // Dedup by dealId+action (not by id) to collapse entries from different code paths
             // that may have different ID formats. syncExecutions data wins over stale entries.
@@ -1226,6 +1239,21 @@ export const useTradeStore = create<TradeState>()(
       clearOrders: () => set({ pendingOrders: {} }),
       clearPositions: () => set({ positions: [] }),
       clearBuffer: () => set({ confirmationBuffer: {} }),
+
+      resetTradeState: () => {
+        tradeGeneration++;
+        Object.values(get().watchdogTimers).forEach(timer => clearTimeout(timer));
+        set({
+          pendingOrders: {},
+          positions: [],
+          confirmationBuffer: {},
+          watchdogTimers: {},
+          executingOperations: new Set<string>(),
+          closingDealIds: new Set<string>(),
+          executions: [],
+          pendingNavigation: null,
+        });
+      },
     }),
     {
       name: 'trade-storage',

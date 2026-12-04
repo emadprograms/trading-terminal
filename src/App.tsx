@@ -34,12 +34,6 @@ export default function App() {
   const theme = useWorkspaceStore((state) => state.theme);
 
   useEffect(() => {
-    import('./store/useWatchlistStore').then(({ useWatchlistStore }) => {
-      useWatchlistStore.getState().syncWithRemote().catch(console.error);
-    });
-  }, []);
-
-  useEffect(() => {
     document.body.classList.remove('theme-dark', 'theme-light', 'theme-oled', 'theme-hc');
     if (theme === 'light' || theme === 'dark') {
       document.body.classList.add('theme-dark');
@@ -60,6 +54,15 @@ export default function App() {
   } = useSession(tickers);
 
   console.log('[StabilityTrace] App Rendering, isLoggingIn:', isLoggingIn, 'isAuthenticated:', isAuthenticated);
+
+  // The remote watchlist needs a session: syncing before login only produced a
+  // 401 that raced the auto-login.
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    import('./store/useWatchlistStore').then(({ useWatchlistStore }) => {
+      useWatchlistStore.getState().syncWithRemote().catch(console.error);
+    });
+  }, [isAuthenticated]);
 
   const autoLoginAttempted = React.useRef(false);
 
