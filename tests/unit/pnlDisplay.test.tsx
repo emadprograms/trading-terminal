@@ -8,6 +8,7 @@ import { useNettingStore } from '../../src/store/useNettingStore';
 import { usePriceStore } from '../../src/store/usePriceStore';
 import { useSessionStore } from '../../src/store/useSessionStore';
 import type { ChartMarker } from '../../src/lib/TradePlugin';
+import { formatPnl } from '../../src/lib/accountMetrics';
 import { server } from '../setup';
 import { FX, UK_SHARE, US_SHARE, authenticate, loadMarketDetails, marketDetailsHandler } from '../helpers/market-details';
 
@@ -101,5 +102,20 @@ describe('trade badge P&L', () => {
     };
 
     expect(badge(stop)()).toBe('-15.00 CHF');
+  });
+});
+
+describe('formatPnl boundaries', () => {
+  it('treats floating-point noise as zero but keeps a real small result', () => {
+    expect(formatPnl(-2.8e-11, 'USD')).toBe('+$0.00');
+    expect(formatPnl(-0.00001, 'USD')).toBe('-$0.000010');
+    expect(formatPnl(0.005, 'USD')).toBe('+$0.01');
+    expect(formatPnl(-0.4, 'JPY', 'code')).toBe('-0.40 JPY');
+  });
+
+  it('follows the currency decimals and names non-ISO codes after the number', () => {
+    expect(formatPnl(-1.5, 'KWD', 'code')).toBe('-1.500 KWD');
+    expect(formatPnl(-1.5, 'NOTACODE')).toBe('-1.50 NOTACODE');
+    expect(formatPnl(1234.5)).toBe('+1,234.50');
   });
 });

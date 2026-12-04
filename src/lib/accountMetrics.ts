@@ -52,7 +52,8 @@ export function deriveAccountMetrics(balance: Partial<AccountBalance> | null | u
   return { equity, margin, available, marginLevel, profitLoss };
 }
 
-const MAX_PNL_DECIMALS = 8;
+/** A smaller "result" is floating-point noise left over from averaging prices. */
+const PNL_NOISE = 1e-6;
 
 /** The currency's usual number of decimals (USD 2, JPY 0); 2 when unknown. */
 function currencyDecimals(currency?: string): number {
@@ -69,8 +70,8 @@ function currencyDecimals(currency?: string): number {
 
 /** The currency's decimals; more only so that a non-zero result is not shown as zero. */
 function pnlDecimals(size: number, base: number): number {
-  if (!(size >= 10 ** -MAX_PNL_DECIMALS) || Number(size.toFixed(base)) !== 0) return base;
-  return Math.min(MAX_PNL_DECIMALS, Math.ceil(-Math.log10(size)) + 1);
+  if (!(size >= PNL_NOISE) || Number(size.toFixed(base)) !== 0) return base;
+  return Math.ceil(-Math.log10(size)) + 1; // down to its second significant digit
 }
 
 /**
