@@ -52,7 +52,7 @@ describe('session handler (direct-to-Capital.com)', () => {
 
     await sessionHandler(req, res);
     expect(res.statusCode).toBe(405);
-    expect(res.headers.allow).toBe('POST, PUT');
+    expect(res.headers.allow).toBe('GET, POST, PUT');
     expect(Object.keys(res.headers).filter((h) => h.startsWith('access-control-'))).toEqual([]);
     expect(request).not.toHaveBeenCalled();
   });
