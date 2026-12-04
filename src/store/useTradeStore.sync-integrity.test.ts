@@ -2,11 +2,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   useTradeStore,
   markRecentlyClosed,
-  clearRecentlyClosed,
   RECENTLY_CLOSED_TTL_MS,
   MAX_TERMINAL_ORDERS,
   TERMINAL_ORDER_TTL_MS,
 } from './useTradeStore';
+import { resetTradeSyncState } from './tradeSync';
 import { tradeApi } from '../services/trade';
 import { processNetting } from '../utils/nettingEngine';
 import type { Execution, Order, Position } from '../types/trade';
@@ -61,7 +61,7 @@ const order = (dealReference: string, extra: Partial<Order> = {}): Order => ({
 
 const reset = () => {
   vi.resetAllMocks();
-  clearRecentlyClosed();
+  resetTradeSyncState(); // recently closed deals, snapshot ordering and history coverage
   useTradeStore.setState({
     positions: [], pendingOrders: {}, executions: [], watchdogTimers: {},
     closingDealIds: new Set(), executingOperations: new Set(), confirmationBuffer: {},

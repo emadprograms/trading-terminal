@@ -85,6 +85,30 @@ export function markSyncApplied(seq: number): void {
 export function resetTradeSyncState(): void {
   recentlyClosed.clear();
   lastAppliedSyncSeq = 0;
+  historyCoverage = null;
+}
+
+// ---------------------------------------------------------------------------
+// Activity history coverage (syncExecutions)
+// ---------------------------------------------------------------------------
+
+/** Every day of the look-back range is one request, so the whole range is re-read only this often. */
+export const FULL_HISTORY_REFRESH_MS = 5 * 60 * 1000;
+/** After a full read with failed days (typically HTTP 429), wait this long before the next one. */
+export const FULL_HISTORY_RETRY_MS = 60_000;
+
+/** The last full read: how many days it covered and when the next one is due. */
+let historyCoverage: { days: number; dueAt: number } | null = null;
+
+/** How many days (newest first) to read now: all of `requested` when due, otherwise the latest only. */
+export function planHistoryRead(requested: number, now: number): number {
+  if (requested <= 1) return requested;
+  const due = !historyCoverage || requested > historyCoverage.days || now >= historyCoverage.dueAt;
+  return due ? requested : 1;
+}
+
+export function recordFullHistoryRead(days: number, complete: boolean, now: number): void {
+  historyCoverage = { days, dueAt: now + (complete ? FULL_HISTORY_REFRESH_MS : FULL_HISTORY_RETRY_MS) };
 }
 
 // ---------------------------------------------------------------------------

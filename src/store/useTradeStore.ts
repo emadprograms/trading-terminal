@@ -12,6 +12,7 @@ import {
   nextSyncSeq, isStaleSync, markSyncApplied, mapRawPosition, mergePositions, reconcilePendingOrders,
   pruneTerminalOrders, isConfirmableDealReference, mapActivitiesToExecutions, mergeExecutions,
   markRecentlyClosed, unmarkRecentlyClosed, isRecentlyClosed, resetTradeSyncState, mapRawWorkingOrder,
+  planHistoryRead, recordFullHistoryRead,
 } from './tradeSync';
 import { isOutcomeUnknownError } from '../services/client';
 import { CounterOrderError, TradeApiError, isUnconfirmed } from '../services/tradeError';
@@ -811,6 +812,58 @@ async function amendLevel(get: TradeGet, set: TradeSet, field: LevelField, dealI
   return conclude(outcome, options);
 }
 
+/** The full-range history read in progress, shared by callers that arrive meanwhile. */
+let fullHistoryRead: { generation: number; days: number; done: Promise<void> } | null = null;
+
+/** Read `days` days of activity history, newest first, and merge the fills found. Never rejects. */
+async function readHistory(set: TradeSet, days: number): Promise<void> {
+  const generation = tradeGeneration;
+  try {
+    const allActivities: any[] = [];
+    let complete = true;
+
+    // Capital.com API restricts the maximum date range for activity history.
+    // To safely fetch multiple days without throwing 'error.invalid.daterange' or 'error.invalid.lastPeriod',
+    // we fetch it in 1-day chunks using the from/to parameters.
+    const formatIso = (date: Date) => date.toISOString().split('.')[0];
+
+    for (let i = 0; i < days; i++) {
+      if (generation !== tradeGeneration) return; // env/account changed: the rest is not wanted
+      const toDate = new Date(Date.now() - i * 24 * 3600 * 1000);
+      const fromDate = new Date(Date.now() - (i + 1) * 24 * 3600 * 1000);
+      const from = formatIso(fromDate);
+      const to = formatIso(toDate);
+
+      // The merge below is additive (it never deletes history), so a failed chunk only
+      // means "no new data for that day" and the remaining days are still useful.
+      try {
+        const chunk = await tradeApi.fetchActivityHistoryRange(from, to);
+        if (Array.isArray(chunk)) {
+          allActivities.push(...chunk);
+        }
+      } catch (error) {
+        complete = false;
+        console.error(`[TradeStore] syncExecutions: activity ${from}..${to} failed, skipping chunk:`, error);
+      }
+    }
+
+    if (generation !== tradeGeneration) return; // stale: env/account changed mid-flight
+    if (days > 1) recordFullHistoryRead(days, complete, Date.now());
+    if (allActivities.length === 0) return;
+
+    set(state => ({
+      // One execution per fill (partial closes / scale-ins stay separate); locally
+      // recorded executions are replaced by their history record once it arrives.
+      executions: mergeExecutions(
+        state.executions,
+        mapActivitiesToExecutions(allActivities, { executions: state.executions, positions: state.positions }),
+      ),
+    }));
+  } catch (error) {
+    console.error('[TradeStore] Failed to sync executions:', error);
+  }
+}
+
 export const useTradeStore = create<TradeState>()(
   persist(
     (set, get) => ({
@@ -1241,49 +1294,18 @@ export const useTradeStore = create<TradeState>()(
           }
           return;
         }
-        const effectiveDays = days ?? get().historyLookbackDays;
+        const requested = days ?? get().historyLookbackDays;
         const generation = tradeGeneration;
-        try {
-          const allActivities: any[] = [];
-          
-          // Capital.com API restricts the maximum date range for activity history.
-          // To safely fetch multiple days without throwing 'error.invalid.daterange' or 'error.invalid.lastPeriod',
-          // we fetch it in 1-day chunks using the from/to parameters.
-          
-          const formatIso = (date: Date) => date.toISOString().split('.')[0];
-          
-          for (let i = 0; i < effectiveDays; i++) {
-            const toDate = new Date(Date.now() - i * 24 * 3600 * 1000);
-            const fromDate = new Date(Date.now() - (i + 1) * 24 * 3600 * 1000);
-            const from = formatIso(fromDate);
-            const to = formatIso(toDate);
+        const shared = fullHistoryRead;
+        if (requested > 1 && shared && shared.generation === generation && shared.days >= requested) return shared.done;
 
-            // The merge below is additive (it never deletes history), so a failed chunk only
-            // means "no new data for that day" and the remaining days are still useful.
-            try {
-              const chunk = await tradeApi.fetchActivityHistoryRange(from, to);
-              if (Array.isArray(chunk)) {
-                allActivities.push(...chunk);
-              }
-            } catch (error) {
-              console.error(`[TradeStore] syncExecutions: activity ${from}..${to} failed, skipping chunk:`, error);
-            }
-          }
-
-          if (allActivities.length === 0) return;
-          if (generation !== tradeGeneration) return; // stale: env/account changed mid-flight
-
-          set(state => ({
-            // One execution per fill (partial closes / scale-ins stay separate); locally
-            // recorded executions are replaced by their history record once it arrives.
-            executions: mergeExecutions(
-              state.executions,
-              mapActivitiesToExecutions(allActivities, { executions: state.executions, positions: state.positions }),
-            ),
-          }));
-        } catch (error) {
-          console.error('[TradeStore] Failed to sync executions:', error);
-        }
+        const span = planHistoryRead(requested, Date.now());
+        if (span <= 1) return readHistory(set, span);
+        const done: Promise<void> = readHistory(set, span).finally(() => {
+          if (fullHistoryRead?.done === done) fullHistoryRead = null;
+        });
+        fullHistoryRead = { generation, days: span, done };
+        return done;
       },
 
 
