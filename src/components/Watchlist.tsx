@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Plus, X, Activity, Search, Loader2, Bookmark } from 'lucide-react';
-import { useWatchlistStore } from '../store/useWatchlistStore';
+import { useWatchlistStore, MAX_SYMBOLS } from '../store/useWatchlistStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { useDebounce } from '../hooks/useDebounce';
@@ -12,6 +12,7 @@ export const Watchlist: React.FC = () => {
   const [searchResults, setSearchResults] = useState<MarketSearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [showResults, setShowResults] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   
   const debouncedSearchTerm = useDebounce(newSymbol, 1000);
@@ -54,19 +55,31 @@ export const Watchlist: React.FC = () => {
     search();
   }, [debouncedSearchTerm]);
 
+  const tryAdd = (raw: string) => {
+    // The store trims/upper-cases and rejects anything that cannot be a market epic.
+    const result = addSymbol(raw);
+    if (result === 'invalid') {
+      setAddError(`"${raw.trim()}" is not a valid market symbol`);
+      return;
+    }
+    if (result === 'full') {
+      setAddError(`Watchlist is full (max ${MAX_SYMBOLS} symbols)`);
+      return;
+    }
+    setAddError(null);
+    setNewSymbol('');
+    setShowResults(false);
+  };
+
   const handleAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (newSymbol.trim()) {
-      addSymbol(newSymbol.toUpperCase());
-      setNewSymbol('');
-      setShowResults(false);
+      tryAdd(newSymbol);
     }
   };
 
   const handleAddSearchResult = (epic: string) => {
-    addSymbol(epic);
-    setNewSymbol('');
-    setShowResults(false);
+    tryAdd(epic);
   };
 
   const handleSelect = (symbol: string) => {
@@ -132,6 +145,7 @@ export const Watchlist: React.FC = () => {
               onChange={(e) => {
                 setNewSymbol(e.target.value);
                 setShowResults(true);
+                setAddError(null);
               }}
               onFocus={() => setShowResults(true)}
               style={{
@@ -152,7 +166,7 @@ export const Watchlist: React.FC = () => {
             type="submit"
             className="btn-primary"
             style={{ padding: '6px', minWidth: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-            disabled={symbols.length >= 40 || !newSymbol.trim()}
+            disabled={symbols.length >= MAX_SYMBOLS || !newSymbol.trim()}
           >
             <Plus size={16} />
           </button>
@@ -204,9 +218,15 @@ export const Watchlist: React.FC = () => {
           </div>
         )}
 
-        {symbols.length >= 40 && (
+        {addError && (
+          <div role="alert" style={{ fontSize: '10px', color: 'var(--accent-red)', marginTop: '4px' }}>
+            {addError}
+          </div>
+        )}
+
+        {symbols.length >= MAX_SYMBOLS && (
           <div style={{ fontSize: '10px', color: 'var(--accent-red)', marginTop: '4px' }}>
-            Maximum 40 symbols reached.
+            Maximum {MAX_SYMBOLS} symbols reached.
           </div>
         )}
       </div>
