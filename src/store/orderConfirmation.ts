@@ -56,6 +56,39 @@ export function isReducingConfirmation(
   );
 }
 
+/** A request that acts on an existing position / working order. */
+export type DealActionKind = 'close' | 'cancel' | 'amend';
+
+export type DealVerdict =
+  | { verdict: 'ACCEPTED' | 'PARTIAL' | 'INCONCLUSIVE' }
+  | { verdict: 'REJECTED'; reason: string };
+
+/** Statuses saying the deal / order is gone, as sent without a dealStatus. */
+const REMOVED_STATUSES = new Set(['CLOSED', 'DELETED', 'FULLY_CLOSED', 'CANCELLED']);
+/** affectedDeals / position statuses that do not close anything. */
+const NOT_CLOSING_STATUSES = new Set(['OPEN', 'OPENED', 'AMENDED']);
+
+/** What a (normalized) confirmation says about a close, cancel or amendment of `dealId`. */
+export function evaluateDealAction(kind: DealActionKind, dealId: string, confirmation: TradeConfirmation): DealVerdict {
+  const status = String(confirmation.status ?? '');
+  const { positionStatus, affectedDeals = [] } = confirmation;
+  if (status === 'REJECTED') return { verdict: 'REJECTED', reason: confirmation.reason || 'no reason given' };
+
+  const accepted = status === 'ACCEPTED';
+  if (kind === 'amend') return { verdict: accepted ? 'ACCEPTED' : 'INCONCLUSIVE' };
+  if (kind === 'cancel') return { verdict: accepted || REMOVED_STATUSES.has(status) ? 'ACCEPTED' : 'INCONCLUSIVE' };
+
+  const own = affectedDeals.filter(d => d.dealId === dealId);
+  const affected = (own.length ? own : affectedDeals).map(d => d.status).filter((s): s is string => !!s);
+  const statuses = affected.length ? affected : [positionStatus].filter((s): s is string => !!s);
+  if (status === 'PARTIALLY_CLOSED' || statuses.includes('PARTIALLY_CLOSED')) return { verdict: 'PARTIAL' };
+  if (!accepted && !REMOVED_STATUSES.has(status)) return { verdict: 'INCONCLUSIVE' };
+  // Accepted, but it opened or amended something instead of closing (e.g. a counter-order that
+  // did not net against the position): that is no proof the position is closed.
+  if (accepted && statuses.length > 0 && statuses.every(s => NOT_CLOSING_STATUSES.has(s))) return { verdict: 'INCONCLUSIVE' };
+  return { verdict: 'ACCEPTED' };
+}
+
 /** Keys under which a processed confirmation is remembered, so duplicates become no-ops. */
 export function confirmationKeys(dealReference: string, confirmation: Pick<TradeConfirmation, 'dealId'>): string[] {
   const keys = [`ref:${dealReference}`];

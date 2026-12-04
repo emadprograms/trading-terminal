@@ -8,7 +8,7 @@ vi.mock('../services/trade', () => ({
     flattenPosition: vi.fn(),
     cancelWorkingOrder: vi.fn(),
     placeMarketOrder: vi.fn(),
-    getConfirmation: vi.fn(),
+    getConfirmation: vi.fn().mockResolvedValue({ dealStatus: 'ACCEPTED' }),
   },
 }));
 
@@ -29,7 +29,7 @@ describe('useTradeStore - Logic Hardening', () => {
       ]
     });
 
-    (tradeApi.flattenPosition as any).mockResolvedValue('ref');
+    (tradeApi.flattenPosition as any).mockResolvedValue({ dealReference: 'ref', usedFallback: false });
 
     // 2. Trigger flattenAll
     const flattenPromise = useTradeStore.getState().flattenAll();
@@ -63,11 +63,11 @@ describe('useTradeStore - Logic Hardening', () => {
 
     (tradeApi.flattenPosition as any).mockRejectedValue(new Error('API Fail'));
 
-    const flattenPromise = useTradeStore.getState().flattenAll();
-    
+    const failed = expect(useTradeStore.getState().flattenAll()).rejects.toThrow('API Fail');
+
     // Advance past the throttle
     await vi.advanceTimersByTimeAsync(100);
-    await flattenPromise;
+    await failed;
 
     // Verify state was reset even on failure
     expect(useTradeStore.getState().executingOperations.size).toBe(0);
@@ -95,7 +95,7 @@ describe('useTradeStore - Logic Hardening', () => {
     expect(useTradeStore.getState().closingDealIds.has('d1')).toBe(true);
 
     // Resolve API call
-    resolveFlatten('ref');
+    resolveFlatten({ dealReference: 'ref', usedFallback: false });
     
     // Advance timers to trigger throttle and loop end
     await vi.advanceTimersByTimeAsync(100);

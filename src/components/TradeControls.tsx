@@ -5,6 +5,9 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { OrderType } from '../types/trade';
 
+/** The executingOperations keys (useTradeStore) that belong to one symbol. */
+const SYMBOL_OPERATIONS = ['placeOrder', 'flattenSymbol', 'flattenHalf'];
+
 interface TradeControlsProps {
   ticker: string;
 }
@@ -25,7 +28,8 @@ export function TradeControls({ ticker }: TradeControlsProps) {
 
   const priceData = usePriceStore((state) => state.prices[ticker]);
   const placeOrder = useTradeStore((state) => state.placeOrder);
-  const isExecuting = useTradeStore((state) => Array.from(state.executingOperations || []).some(op => op.includes(ticker)));
+  // Exact keys: a substring test would let US5000 disable US500.
+  const isExecuting = useTradeStore((state) => SYMBOL_OPERATIONS.some(name => state.executingOperations?.has(`${name}_${ticker}`)));
 
   const bid = priceData?.bid;
   const ask = priceData?.ask;

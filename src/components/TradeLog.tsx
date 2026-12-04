@@ -1,5 +1,5 @@
 import React from 'react';
-import { useTradeStore } from '../store/useTradeStore';
+import { useTradeStore, type TradeActionReport } from '../store/useTradeStore';
 import { isLiveWorkingOrder } from '../store/orderConfirmation';
 import { XCircle, Activity, Clock, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -17,57 +17,19 @@ export function TradeLog() {
   const pendingList = Object.values(pendingOrders).filter(isLiveWorkingOrder);
   const historyList = Object.values(pendingOrders).filter(o => o.status !== 'PENDING' && o.status !== 'WORKING').sort((a, b) => b.timestamp - a.timestamp);
 
-  const handleFlatten = async (dealId: string) => {
-    try {
-      const promise = flattenPosition(dealId);
-      toast.promise(promise, {
-        loading: 'Flattening position...',
-        success: 'Flatten Request Submitted',
-        error: (err) => err.message || 'Flatten Failed'
-      });
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to flatten');
-    }
+  // The store says what really happened; show that, as the only toast (notify: false).
+  const report = (action: Promise<TradeActionReport>, loading: string) => {
+    toast.promise(action, {
+      loading,
+      success: (result) => result?.message ?? 'Done',
+      error: (error) => error?.message || 'Request failed',
+    });
   };
 
-  const handleCancel = async (id: string) => {
-    try {
-      const promise = cancelWorkingOrder(id);
-      toast.promise(promise, {
-        loading: 'Cancelling order...',
-        success: 'Cancel Request Submitted',
-        error: (err) => err.message || 'Cancel Failed'
-      });
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to cancel');
-    }
-  };
-
-  const handleFlattenAll = async () => {
-    try {
-      const promise = flattenAll();
-      toast.promise(promise, {
-        loading: 'Flattening all positions...',
-        success: 'All Flatten Requests Submitted',
-        error: (err) => err.message || 'Batch Flatten Failed'
-      });
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to flatten all');
-    }
-  };
-
-  const handleCancelAll = async () => {
-    try {
-      const promise = cancelAllWorkingOrders();
-      toast.promise(promise, {
-        loading: 'Cancelling all working orders...',
-        success: 'All Cancel Requests Submitted',
-        error: (err) => err.message || 'Batch Cancel Failed'
-      });
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to cancel all');
-    }
-  };
+  const handleFlatten = (dealId: string) => report(flattenPosition(dealId, { notify: false }), 'Closing position...');
+  const handleCancel = (id: string) => report(cancelWorkingOrder(id, { notify: false }), 'Cancelling order...');
+  const handleFlattenAll = () => report(flattenAll({ notify: false }), 'Closing all positions...');
+  const handleCancelAll = () => report(cancelAllWorkingOrders({ notify: false }), 'Cancelling all working orders...');
 
   const formatPrice = (p?: number) => {
     if (p === undefined || p === null) return '---';

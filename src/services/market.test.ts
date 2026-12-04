@@ -73,7 +73,8 @@ describe('marketApi', () => {
   });
 
   it('should apply max, from, and to query parameters', async () => {
-    let capturedParams: URLSearchParams | null = null;
+    // `as`: assigned inside the request handler, which control-flow narrowing cannot see
+    let capturedParams = null as URLSearchParams | null;
     
     server.use(
       http.get('http://localhost:3000/api/market/v1/prices/*', async ({ request }) => {
@@ -88,10 +89,11 @@ describe('marketApi', () => {
       to: '2024-01-02T00:00:00Z',
     });
 
-    expect(capturedParams?.get('max')).toBe('100');
-    expect(capturedParams?.get('from')).toBe('2024-01-01T00:00:00');
-    expect(capturedParams?.get('to')).toBe('2024-01-02T00:00:00');
-    expect(capturedParams?.get('resolution')).toBe('MINUTE');
+    expect(capturedParams).not.toBeNull();
+    expect(capturedParams!.get('max')).toBe('100');
+    expect(capturedParams!.get('from')).toBe('2024-01-01T00:00:00');
+    expect(capturedParams!.get('to')).toBe('2024-01-02T00:00:00');
+    expect(capturedParams!.get('resolution')).toBe('MINUTE');
   });
 
   it('should throw an error when the response is not OK', async () => {

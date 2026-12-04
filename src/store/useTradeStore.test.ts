@@ -22,7 +22,7 @@ describe('useTradeStore', () => {
     if (typeof state.clearPositions === 'function') {
       state.clearPositions();
     }
-    useTradeStore.setState({ isExecuting: false });
+    useTradeStore.setState({ executingOperations: new Set() });
     vi.clearAllMocks();
   });
 
@@ -92,7 +92,7 @@ describe('useTradeStore', () => {
     expect(callArgs.guaranteedStop).toBeUndefined(); // Should be deleted to prevent 403
   });
 
-  it('should reset isExecuting if API call fails immediately', async () => {
+  it('should release the execution lock if API call fails immediately', async () => {
     vi.mocked(tradeApi.placeMarketOrder).mockRejectedValue(new Error('API Error'));
     
     try {
@@ -105,7 +105,9 @@ describe('useTradeStore', () => {
       // expected
     }
 
-    expect(useTradeStore.getState().isExecuting).toBe(false);
+    expect(tradeApi.placeMarketOrder).toHaveBeenCalledTimes(1); // the lock was taken and the call made
+    expect(useTradeStore.getState().executingOperations.has('placeOrder_AAPL')).toBe(false);
+    expect(useTradeStore.getState().executingOperations.size).toBe(0);
   });
 
   it('should update order status', () => {
