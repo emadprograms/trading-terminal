@@ -86,6 +86,9 @@ export const CANCEL_WORDING: BatchWording = {
   done: 'Cancelled', noun: 'order', remaining: 'Still working', nothing: 'No working orders to cancel.',
 };
 
+/** `text` as a sentence, whether or not it already ends like one. */
+export const sentence = (text: string): string => (/[.!?]$/.test(text) ? text : `${text}.`);
+
 /** Summarise a batch: any leg that is not confirmed done makes it a failure that names the leg. */
 export function batchOutcome(legs: LegResult[], wording: BatchWording): ActionOutcome {
   const having = (...statuses: LegStatus[]) => legs.filter(l => statuses.includes(l.status));
@@ -95,19 +98,23 @@ export function batchOutcome(legs: LegResult[], wording: BatchWording): ActionOu
   const unknown = having('UNKNOWN');
   const notAttempted = having('NOT_ATTEMPTED');
   const elsewhere = skipped.length ? ` ${skipped.length} left to another action already working on it.` : '';
+  const list = (items: LegResult[]) => items.map(l => (l.detail ? `${l.label} (${l.detail})` : l.label)).join('; ');
+  // Done, but with something the user should know (e.g. the order vanished and may have filled).
+  const remarkable = done.filter(l => l.detail);
+  const remarks = remarkable.length ? ` Check: ${list(remarkable)}.` : '';
 
   if (!remaining.length && !unknown.length && !notAttempted.length) {
     if (!done.length) {
       return { status: 'NOTHING', message: skipped.length ? `Nothing sent.${elsewhere}` : wording.nothing };
     }
-    return { status: 'DONE', message: `${wording.done} ${done.length} ${wording.noun}(s).${elsewhere}` };
+    return { status: 'DONE', message: `${wording.done} ${done.length} ${wording.noun}(s).${remarks}${elsewhere}` };
   }
 
-  const list = (items: LegResult[]) => items.map(l => (l.detail ? `${l.label} (${l.detail})` : l.label)).join('; ');
   const parts = [`${wording.done} ${done.length} of ${legs.length} ${wording.noun}(s).`];
   if (remaining.length) parts.push(`${wording.remaining}: ${list(remaining)}.`);
   if (unknown.length) parts.push(`Status unknown: ${list(unknown)}.`);
   if (notAttempted.length) parts.push(`Not attempted: ${list(notAttempted)}.`);
+  if (remarks) parts.push(remarks.trim());
   if (elsewhere) parts.push(elsewhere.trim());
   const status = unknown.length ? 'UNKNOWN' : done.length ? 'PARTIAL' : 'FAILED';
   return { status, message: parts.join(' ') };

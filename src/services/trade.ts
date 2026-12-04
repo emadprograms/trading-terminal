@@ -31,7 +31,11 @@ export interface LivePosition {
 }
 
 export interface ClosePositionResult {
-  dealReference: string;
+  /**
+   * HTTP success only means the request was received: confirm this reference to learn the
+   * broker's verdict. Absent when the broker returned none (the outcome is then unknown).
+   */
+  dealReference?: string;
   usedFallback: boolean;
   /** True when the close request failed but the broker no longer lists the position (already closed). */
   alreadyClosed?: boolean;
@@ -219,11 +223,11 @@ export const tradeApi = {
    * Cancel a working order.
    * DELETE /api/v1/workingorders/{dealId}
    */
-  async cancelWorkingOrder(id: string): Promise<string> {
+  async cancelWorkingOrder(id: string): Promise<string | undefined> {
     console.log(`[TradeAPI] cancelWorkingOrder DELETE order/v1/workingorders/${id}`);
     const data = await fetchTradeApi('delete', `order/v1/workingorders/${id}`);
-    console.log('[TradeAPI] cancelWorkingOrder success:', data);
-    return data.dealReference || id;
+    console.log('[TradeAPI] cancelWorkingOrder received:', data);
+    return optionalDealReference(data);
   },
 
   /**
@@ -233,11 +237,11 @@ export const tradeApi = {
    * IMPORTANT: Do NOT include guaranteedStop in params —
    * Capital.com can reject it on instruments that don't support guaranteed stops.
    */
-  async updatePosition(dealId: string, params: { stopLevel?: number | null, profitLevel?: number | null }): Promise<string> {
+  async updatePosition(dealId: string, params: { stopLevel?: number | null, profitLevel?: number | null }): Promise<string | undefined> {
     console.log(`[TradeAPI] updatePosition PUT order/v1/positions/${dealId}`, JSON.stringify(params));
     const data = await fetchTradeApi('put', `order/v1/positions/${dealId}`, params);
-    console.log('[TradeAPI] updatePosition success:', data);
-    return data.dealReference || dealId;
+    console.log('[TradeAPI] updatePosition received:', data);
+    return optionalDealReference(data);
   },
 
   /**
@@ -292,8 +296,8 @@ async function closePositionOnce(dealId: string, position?: any): Promise<CloseP
   // Try the proper DELETE endpoint first
   try {
     const data = await fetchTradeApi('delete', `order/v1/positions/${dealId}`);
-    console.log('[TradeAPI] closePosition DELETE success:', data);
-    return { dealReference: data.dealReference || dealId, usedFallback: false };
+    console.log('[TradeAPI] closePosition DELETE received:', data);
+    return { dealReference: optionalDealReference(data), usedFallback: false };
   } catch (deleteError: any) {
     const reason = deleteError?.message || 'Unknown error';
 
@@ -390,6 +394,12 @@ async function sendCounterOrder(dealId: string, live: LivePosition, reason: stri
   }
   console.log('[TradeAPI] closePosition counter-order success:', data.dealReference);
   return { dealReference: data.dealReference, usedFallback: true };
+}
+
+/** The reference to confirm a DELETE / PUT with, when the broker sent one. */
+function optionalDealReference(data: any): string | undefined {
+  const dealReference = data?.dealReference;
+  return typeof dealReference === 'string' && dealReference ? dealReference : undefined;
 }
 
 /**

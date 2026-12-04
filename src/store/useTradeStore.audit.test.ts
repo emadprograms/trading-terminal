@@ -8,6 +8,7 @@ vi.mock('../services/trade', () => ({
     placeLimitOrder: vi.fn(),
     cancelWorkingOrder: vi.fn(),
     updatePosition: vi.fn(),
+    getConfirmation: vi.fn().mockResolvedValue({ dealStatus: 'ACCEPTED' }),
     fetchPositions: vi.fn().mockResolvedValue([]),
     fetchWorkingOrders: vi.fn().mockResolvedValue([])
   }
@@ -69,7 +70,7 @@ describe('Phase 4: Order System Audit', () => {
   });
 
   it('cancelWorkingOrder handles _SL and _TP suffixes (ORDER-02)', async () => {
-    (tradeApi.updatePosition as any).mockResolvedValue({});
+    (tradeApi.updatePosition as any).mockResolvedValue('ref-amend');
     useTradeStore.setState({ positions: [{ dealId: 'pos-1', epic: 'AAPL', size: 1, direction: 'BUY', entryPrice: 100, stopLevel: 90, profitLevel: 110, timestamp: 0 }] });
 
     await useTradeStore.getState().cancelWorkingOrder('pos-1_SL');

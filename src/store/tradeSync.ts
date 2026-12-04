@@ -48,6 +48,11 @@ export function isRecentlyClosed(dealId: string | undefined): boolean {
   return true;
 }
 
+/** The broker turned out not to have closed `dealId`: its snapshots may bring it back. */
+export function unmarkRecentlyClosed(dealId: string): void {
+  recentlyClosed.delete(dealId);
+}
+
 export function clearRecentlyClosed(): void {
   recentlyClosed.clear();
 }

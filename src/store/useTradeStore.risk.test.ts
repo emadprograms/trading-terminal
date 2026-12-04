@@ -8,7 +8,7 @@ vi.mock('../services/trade', () => ({
     placeMarketOrder: vi.fn(),
     flattenPosition: vi.fn(),
     cancelWorkingOrder: vi.fn(),
-    getConfirmation: vi.fn(),
+    getConfirmation: vi.fn().mockResolvedValue({ dealStatus: 'ACCEPTED' }),
   },
 }));
 
@@ -115,7 +115,7 @@ describe('useTradeStore Risk & Position Management', () => {
   });
 
   it('should implement flattenPosition action', async () => {
-    (tradeApi.flattenPosition as any).mockResolvedValue('ref-close');
+    (tradeApi.flattenPosition as any).mockResolvedValue({ dealReference: 'ref-close', usedFallback: false });
     
     await useTradeStore.getState().flattenPosition('deal-1');
 

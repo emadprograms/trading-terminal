@@ -54,6 +54,9 @@ function mockLivePositions(list: Live[]) {
     if (path.startsWith('order/v1/workingorders')) {
       return Promise.resolve(httpResponse(200, { workingOrders: [] }));
     }
+    if (path.startsWith('order/v1/confirms/') && !path.includes('OPEN-REF')) {
+      return Promise.resolve(httpResponse(200, { dealStatus: 'ACCEPTED' })); // closes are accepted
+    }
     return Promise.resolve(httpResponse(200, {}));
   });
 }

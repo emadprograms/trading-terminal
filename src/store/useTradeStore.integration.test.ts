@@ -68,6 +68,7 @@ const positionIds = () => store().positions.map(p => p.dealId).sort();
 const orderKeys = () => Object.keys(store().pendingOrders).sort();
 
 const defaultGet = async (path: string) => {
+  if (path === 'order/v1/confirms/CLOSE-REF') return res(200, { dealStatus: 'ACCEPTED' });
   if (path.startsWith('order/v1/positions')) return res(200, { positions: broker.positions });
   if (path.startsWith('order/v1/workingorders')) return res(200, { workingOrders: broker.workingOrders });
   if (path.startsWith('order/v1/history')) return res(200, { activities: [] });
