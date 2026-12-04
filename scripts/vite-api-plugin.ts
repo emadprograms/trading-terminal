@@ -1,16 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
-import type { IncomingMessage, ServerResponse } from 'node:http';
-import {
-  createServer,
-  loadEnv,
-  type Connect,
-  type Logger,
-  type Plugin,
-  type ResolvedConfig,
-  type ViteDevServer,
-} from 'vite';
-import { isApiPath, resolveApiRoute } from './api-routes';
+import { createServer, loadEnv, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
+import { createApiMiddleware } from './api-middleware';
 
 /**
  * Serves the Capital.com proxy handlers in `api/*.ts` from the Vite dev server
@@ -22,9 +12,6 @@ import { isApiPath, resolveApiRoute } from './api-routes';
  * `/api/session/v1/session`); they strip `/api/<name>` themselves to build the
  * Capital.com path. The request body is left unread so handlers can stream it.
  */
-
-type Handler = (req: IncomingMessage, res: ServerResponse) => unknown;
-type ModuleLoader = (file: string) => Promise<Record<string, unknown>>;
 
 const API_KEY_VARS = ['CAPITAL_API_KEY', 'CAPITAL_API_KEY_DEMO', 'CAPITAL_API_KEY_LIVE'];
 
@@ -59,50 +46,6 @@ function loadServerEnv(config: ResolvedConfig): void {
       `[api] none of ${API_KEY_VARS.join(', ')} is set (checked .env files in ${config.envDir}); Capital.com requests will fail.`,
     );
   }
-}
-
-function sendJson(res: ServerResponse, statusCode: number, body: object): void {
-  res.statusCode = statusCode;
-  res.setHeader('Content-Type', 'application/json');
-  res.end(JSON.stringify(body));
-}
-
-function createApiMiddleware(
-  root: string,
-  loadModule: ModuleLoader,
-  logger: Logger,
-  onError?: (err: Error) => void,
-): Connect.NextHandleFunction {
-  return async (req, res, next) => {
-    const url = req.url ?? '';
-    if (!isApiPath(url)) return next();
-
-    const route = resolveApiRoute(url);
-    const file = route && path.join(root, route);
-    if (!file || !fs.existsSync(file)) {
-      sendJson(res, 404, { error: 'Not Found' });
-      return;
-    }
-
-    try {
-      const handler = (await loadModule(file)).default;
-      if (typeof handler !== 'function') {
-        throw new Error(`${route} has no default export handler`);
-      }
-      await (handler as Handler)(req, res);
-    } catch (e) {
-      const err = e instanceof Error ? e : new Error(String(e));
-      onError?.(err);
-      logger.error(`[api] ${req.method} ${url.split('?', 1)[0]} failed: ${err.stack ?? err.message}`, {
-        timestamp: true,
-      });
-      if (!res.headersSent) {
-        sendJson(res, 500, { error: 'Internal Server Error' });
-      } else if (!res.writableEnded) {
-        res.end();
-      }
-    }
-  };
 }
 
 /** Vite server used only to compile/load api/*.ts for `vite preview`. */
