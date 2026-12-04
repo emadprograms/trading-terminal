@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { Agent, request } from 'undici';
-import { authorizeEnvironment, forwardUpstreamHeaders } from './_security.js';
+import { authorizeEnvironment, authorizeRoute, forwardUpstreamHeaders, type AllowedRoute } from './_security.js';
 
 /**
  * Capital.com API base URLs
@@ -10,6 +10,9 @@ const CAPITAL_LIVE_URL = 'https://api-capital.backend-capital.com';
 
 const sharedAgent = new Agent({ allowH2: false });
 
+/** Log in (POST) and switch the active account (PUT). Nothing else. */
+const ROUTES: readonly AllowedRoute[] = [{ methods: ['POST', 'PUT'], path: /^\/api\/v1\/session$/ }];
+
 /**
  * Granular proxy handler for Authentication & Session.
  * Calls Capital.com directly, injecting API key and optional credentials from env.
@@ -18,14 +21,13 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const method = req.method || 'GET';
   console.log('[StabilityTrace] Session handler started');
 
-  // The app calls /api same-origin: there is no CORS preflight to answer.
-  if (method === 'OPTIONS') {
-    res.statusCode = 405;
-    res.end();
-    return;
-  }
-
   try {
+    // Determine the sub-path (e.g., /api/session/v1/session -> /v1/session)
+    const urlPath = req.url?.split('?')[0] || '';
+    const subPath = urlPath.replace(/^\/api\/session/, '');
+    const targetPath = subPath.startsWith('/v1') ? `/api${subPath}` : `/api/v1/session${subPath}`;
+    if (!authorizeRoute(req, res, targetPath, ROUTES)) return;
+
     const environment = authorizeEnvironment(req, res);
     if (!environment) return;
     const isLive = environment === 'LIVE';
@@ -34,11 +36,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const apiKey = isLive
       ? (process.env.CAPITAL_API_KEY_LIVE || process.env.CAPITAL_API_KEY || '')
       : (process.env.CAPITAL_API_KEY_DEMO || process.env.CAPITAL_API_KEY || '');
-
-    // Determine the sub-path (e.g., /api/session/v1/session -> /v1/session)
-    const urlPath = req.url?.split('?')[0] || '';
-    const subPath = urlPath.replace(/^\/api\/session/, '');
-    const targetPath = subPath.startsWith('/v1') ? `/api${subPath}` : `/api/v1/session${subPath}`;
     const targetUrl = `${baseUrl}${targetPath}`;
 
     console.log(`[StabilityTrace] Session: ${method} -> ${targetUrl}, env=${environment}`);

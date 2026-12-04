@@ -41,6 +41,73 @@ export function authorizeEnvironment(req: IncomingMessage, res: ServerResponse):
   return environment;
 }
 
+/** One entry of a handler's allow-list: which methods may reach which broker paths. */
+export interface AllowedRoute {
+  methods: readonly string[];
+  /** Matched against the upstream pathname (no query string). */
+  path: RegExp;
+}
+
+/** The URL without its query string or fragment. */
+export const pathnameOf = (url: string): string => url.split(/[?#]/, 1)[0];
+
+// RFC 3986 path characters: excludes "/", "\", spaces and a lone "%".
+const SEGMENT_RE = /^(?:[A-Za-z0-9\-._~!$&'()*+,;=:@]|%[0-9A-Fa-f]{2})+$/;
+
+function isSafeSegment(segment: string): boolean {
+  if (!SEGMENT_RE.test(segment)) return false;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(segment);
+  } catch {
+    return false;
+  }
+  // "%" left after one decoding means double encoding.
+  return decoded !== '.' && decoded !== '..' && !/[/\\%\u0000-\u001f\u007f]/.test(decoded);
+}
+
+/**
+ * True when no segment can change which resource the broker URL points to. The
+ * upstream URL parser resolves `%2e%2e` like `..` and treats `\` like `/`, so a
+ * prefix check alone could be escaped. Empty segments are refused too.
+ */
+export function isSafePathname(pathname: string): boolean {
+  return pathname.startsWith('/') && pathname.slice(1).split('/').every(isSafeSegment);
+}
+
+/**
+ * Allow-list check for the broker request a handler is about to make. Returns
+ * false after refusing it. Refusals are 403/405 and never 404: the client reads
+ * "not found" on a DELETE as "this deal is already closed".
+ */
+export function authorizeRoute(
+  req: IncomingMessage,
+  res: ServerResponse,
+  upstreamUrl: string,
+  allowed: readonly AllowedRoute[],
+): boolean {
+  const pathname = pathnameOf(upstreamUrl);
+  const matches = isSafePathname(pathname) ? allowed.filter((route) => route.path.test(pathname)) : [];
+  if (matches.length === 0) {
+    sendJson(res, 403, {
+      errorCode: 'PROXY_PATH_NOT_ALLOWED',
+      developerMessage: 'The local proxy does not forward this path.',
+    });
+    return false;
+  }
+
+  const methods = [...new Set(matches.flatMap((route) => route.methods))];
+  if (!methods.includes(req.method || 'GET')) {
+    res.setHeader('Allow', methods.join(', '));
+    sendJson(res, 405, {
+      errorCode: 'PROXY_METHOD_NOT_ALLOWED',
+      developerMessage: 'The local proxy does not forward this method for this path.',
+    });
+    return false;
+  }
+  return true;
+}
+
 const DROPPED_UPSTREAM_HEADERS = new Set(['transfer-encoding', 'content-length', 'connection', 'keep-alive']);
 
 /**

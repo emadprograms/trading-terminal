@@ -2,7 +2,14 @@ console.log('[StabilityTrace] Loading _utils.ts');
 import { Agent, request } from 'undici';
 import { Readable } from 'stream';
 import type { IncomingMessage, ServerResponse } from 'http';
-import { authorizeEnvironment, forwardUpstreamHeaders, type TradingEnvironment } from './_security.js';
+import {
+  authorizeEnvironment,
+  forwardUpstreamHeaders,
+  isSafePathname,
+  pathnameOf,
+  sendJson,
+  type TradingEnvironment,
+} from './_security.js';
 
 /**
  * Shared undici Agent configured to force HTTP/1.1.
@@ -17,6 +24,8 @@ export const sharedAgent = new Agent({
  */
 const CAPITAL_DEMO_URL = 'https://demo-api-capital.backend-capital.com';
 const CAPITAL_LIVE_URL = 'https://api-capital.backend-capital.com';
+
+const FORWARDABLE_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE']);
 
 /**
  * Resolve the Capital.com target URL and API key for an (already authorized)
@@ -55,10 +64,11 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
   const method = req.method || 'GET';
   console.log(`[StabilityTrace] proxyRequest called for path: ${path}, method: ${method}`);
   
-  // The app calls /api same-origin: there is no CORS preflight to answer.
-  if (method === 'OPTIONS') {
-    res.statusCode = 405;
-    res.end();
+  // Each handler enforces its own allow-list before calling this. Backstop: never
+  // forward anything outside the broker's REST API or a path that can escape it.
+  const pathname = pathnameOf(path);
+  if (!FORWARDABLE_METHODS.has(method) || !pathname.startsWith('/api/v1/') || !isSafePathname(pathname)) {
+    sendJson(res, 403, { errorCode: 'PROXY_PATH_NOT_ALLOWED', developerMessage: 'The local proxy does not forward this request.' });
     return;
   }
 
