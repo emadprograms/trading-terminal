@@ -37,8 +37,53 @@ interface ShortcutTarget {
   getContainer: () => HTMLElement | null;
   isSelected: () => boolean;
   hasOpenPrompt: () => boolean;
+  /** Closes this chart's ticker/timeframe prompt if `el` is its input. */
+  dismissFocusedPrompt: (el: EventTarget | null) => boolean;
   getTicker: () => string;
   handleKeyDown: (e: KeyboardEvent) => void;
+}
+
+// ---------------------------------------------------------------------------
+// Trade keys on non-QWERTY layouts
+//
+// A key press has two readings: where the key sits (`code`, QWERTY names) and
+// what it types (`key`). Matching on either one let the AZERTY key labelled "A"
+// (sitting at QWERTY Q) count as both, and BUY won over the intended SELL.
+// An order is now placed only when the typed character confirms the position;
+// otherwise nothing is traded and the user is told.
+// ---------------------------------------------------------------------------
+
+type TradeKey = 'q' | 'w' | 'a' | 's';
+
+const TRADE_KEY_BY_CODE: Record<string, TradeKey> = { KeyQ: 'q', KeyW: 'w', KeyA: 'a', KeyS: 's' };
+
+/**
+ * Characters that confirm a physical trade key: the letter itself, or what macOS
+ * Option(+Shift) types on that key with the US / ABC / British layouts. They are
+ * listed per physical key on purpose: French AZERTY types "æ" at KeyQ.
+ */
+const CONFIRMING_CHARS: Record<TradeKey, readonly string[]> = {
+  q: ['q', 'œ'],
+  w: ['w', '∑', '„'],
+  a: ['a', 'å'],
+  s: ['s', 'ß', 'í'],
+};
+
+function isTradeKey(char: string): char is TradeKey {
+  return Object.prototype.hasOwnProperty.call(CONFIRMING_CHARS, char);
+}
+
+type TradeKeyReading = { kind: 'trade'; key: TradeKey } | { kind: 'ambiguous' } | null;
+
+/** `null`: not a trade key at all. `ambiguous`: looks like one, but the side is not certain. */
+function readTradeKey(e: KeyboardEvent): TradeKeyReading {
+  const typed = e.key.toLowerCase();
+  const typedLetter = isTradeKey(typed) ? typed : null;
+  // Virtual keyboards / remote desktops may send no position: only one reading exists.
+  if (!e.code || e.code === 'Unidentified') return typedLetter ? { kind: 'trade', key: typedLetter } : null;
+  const physical = TRADE_KEY_BY_CODE[e.code];
+  if (physical && CONFIRMING_CHARS[physical].includes(typed)) return { kind: 'trade', key: physical };
+  return physical || typedLetter ? { kind: 'ambiguous' } : null;
 }
 
 const shortcutTargets = new Set<ShortcutTarget>();
@@ -143,6 +188,15 @@ function resolveActiveTarget(): ShortcutTarget | null {
 function onWindowKeyDown(e: KeyboardEvent) {
   trackTapKeyDown(e);
   if (e.repeat || e.isComposing) return;
+  // Escape inside a prompt input belongs to the chart that owns it, wherever the pointer is.
+  if (e.key === 'Escape') {
+    for (const owner of shortcutTargets) {
+      if (owner.dismissFocusedPrompt(e.target)) {
+        e.preventDefault();
+        return;
+      }
+    }
+  }
   const target = resolveActiveTarget();
   if (!target) return;
   if (isTapModifier(e.key)) {
@@ -264,59 +318,58 @@ export function useKeyboardShortcuts({
       // order size), but never from free-text fields where Option/Alt+letter types
       // a character (œ, ∑, å, ß on macOS).
       const isFormControl = target?.tagName === 'INPUT' || target?.tagName === 'SELECT';
-      const keyLowerForShortcut = e.key.toLowerCase();
-      const isTradeShortcutKey = e.code === 'KeyQ' || e.code === 'KeyW' || e.code === 'KeyA' || e.code === 'KeyS' || ['q','w','a','s'].includes(keyLowerForShortcut);
       // Alt only: AltGr is reported as Ctrl+Alt (AltGr+Q types "@" on German layouts).
       const isAltOnlyChord = e.altKey && !e.ctrlKey && !e.metaKey && !e.getModifierState?.('AltGraph');
-      const isTradeShortcut = isAltOnlyChord && isTradeShortcutKey;
+      const tradeKey = isAltOnlyChord ? readTradeKey(e) : null;
 
-      if (isEditable && !(isTradeShortcut && isFormControl)) return;
+      if (isEditable && !(tradeKey && isFormControl)) return;
 
       if (e.altKey || e.ctrlKey) {
         const keyLower = e.key.toLowerCase();
 
-        if (isAltOnlyChord) {
-          const isKeyQ = e.code === 'KeyQ' || keyLower === 'q';
-          const isKeyW = e.code === 'KeyW' || keyLower === 'w';
-          const isKeyA = e.code === 'KeyA' || keyLower === 'a';
-          const isKeyS = e.code === 'KeyS' || keyLower === 's';
+        if (tradeKey) {
+          e.preventDefault();
 
-          if ((isKeyQ || isKeyW || isKeyA || isKeyS)) {
-            e.preventDefault();
-            
-            const ticker = currentTickerRef.current;
-            const settings = useSettingsStore.getState().getOrderSettings(ticker);
-            const isFullSize = isKeyQ || isKeyA;
-            const size = isFullSize ? settings.tradeSize : settings.tradeSize / 2;
-            
-            if (size <= 0) {
-              toast.error('Invalid trade size');
-              return;
-            }
-
-            const priceData = usePriceStore.getState().prices[ticker];
-            const direction = (isKeyQ || isKeyW) ? 'BUY' : 'SELL';
-            
-            const stopMultiplier = e.shiftKey ? 2 : 1;
-            const stopDistance = settings.stopDistance ? settings.stopDistance * stopMultiplier : undefined;
-            
-            const promise = useTradeStore.getState().placeOrder({
-              epic: ticker,
-              size,
-              direction,
-              type: 'MARKET',
-              stopDistance,
-              guaranteedStop: settings.guaranteedStop,
-              bid: priceData?.bid,
-              ofr: priceData?.ask
-            });
-            toast.promise(promise, {
-              loading: `Placing ${direction} ${size}...`,
-              success: 'Order Submitted',
-              error: (err) => err.message || 'Placement Failed'
+          if (tradeKey.kind === 'ambiguous') {
+            toast.error('Shortcut ignored: no order placed', {
+              id: 'trade-shortcut-layout',
+              description: `Alt + "${e.key}" does not match that key's QWERTY position, so buy or sell is not certain. Use a QWERTY layout or the BUY / SELL buttons.`,
             });
             return;
           }
+
+          const ticker = currentTickerRef.current;
+          const settings = useSettingsStore.getState().getOrderSettings(ticker);
+          const isFullSize = tradeKey.key === 'q' || tradeKey.key === 'a';
+          const size = isFullSize ? settings.tradeSize : settings.tradeSize / 2;
+
+          if (size <= 0) {
+            toast.error('Invalid trade size');
+            return;
+          }
+
+          const priceData = usePriceStore.getState().prices[ticker];
+          const direction = tradeKey.key === 'q' || tradeKey.key === 'w' ? 'BUY' : 'SELL';
+
+          const stopMultiplier = e.shiftKey ? 2 : 1;
+          const stopDistance = settings.stopDistance ? settings.stopDistance * stopMultiplier : undefined;
+
+          const promise = useTradeStore.getState().placeOrder({
+            epic: ticker,
+            size,
+            direction,
+            type: 'MARKET',
+            stopDistance,
+            guaranteedStop: settings.guaranteedStop,
+            bid: priceData?.bid,
+            ofr: priceData?.ask
+          });
+          toast.promise(promise, {
+            loading: `Placing ${direction} ${size}...`,
+            success: 'Order Submitted',
+            error: (err) => err.message || 'Placement Failed'
+          });
+          return;
         }
 
         const isKeyJ = e.code === 'KeyJ' || e.keyCode === 74 || keyLower === 'j' || keyLower === '∆';
@@ -395,9 +448,14 @@ export function useKeyboardShortcuts({
     getContainer: () => chartContainerRef.current,
     isSelected: () => isSelectedRef.current,
     hasOpenPrompt: () => keyboardActionRef.current.active,
+    dismissFocusedPrompt: (el) => {
+      if (!keyboardActionRef.current.active || !el || el !== keyboardInputRef.current) return false;
+      updateKeyboardAction({ active: false, type: null, value: '' });
+      return true;
+    },
     getTicker: () => currentTickerRef.current,
     handleKeyDown: (e) => handleKeyDownRef.current(e),
-  }), [chartContainerRef]);
+  }), [chartContainerRef, updateKeyboardAction]);
 
   return {
     isDrawingMode,
