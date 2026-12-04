@@ -251,7 +251,10 @@ function tokenHeaders(tokens?: SessionTokens): Record<string, string> {
   return tokens ? { CST: tokens.cst, 'X-SECURITY-TOKEN': tokens.securityToken } : {}
 }
 
-/** GET /session: the account the broker says this session is on, or null when it cannot be asked. */
+/**
+ * GET /session: the account the broker says this session is on, or null when it cannot be asked.
+ * Only a snapshot: while a switch has no definite answer, the account may still change after it.
+ */
 export async function fetchSessionAccount(tokens?: SessionTokens): Promise<string | null> {
   try {
     const response = await api.get('session', { headers: tokenHeaders(tokens), throwHttpErrors: false })
@@ -305,11 +308,14 @@ async function restoreAccount(wanted: string, session: CreatedSession): Promise<
     return wanted
   } catch (error) {
     console.warn('[API] Re-login succeeded but the selected account could not be restored:', error)
-    // A lost answer may hide a successful switch: the broker has the last word.
+    // A lost answer may hide a successful switch: ask the broker.
     const reported = await fetchSessionAccount(session)
-    if (reported) return reported
-    // A refusal leaves the session where the login put it; otherwise we do not know.
-    return error instanceof AccountSwitchError && error.definite ? session.currentAccountId : null
+    if (reported === wanted) return wanted
+    // Without a definite refusal the broker may still apply the switch after that read, so
+    // no other answer settles which account this session is on.
+    if (!(error instanceof AccountSwitchError && error.definite)) return null
+    // Nothing is pending after a refusal: the broker's report, else where the login put it.
+    return reported ?? session.currentAccountId
   }
 }
 

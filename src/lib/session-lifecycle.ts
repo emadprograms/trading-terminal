@@ -90,10 +90,11 @@ export function installSessionLifecycle(): () => void {
  * which resets the old account's trade state (see installSessionLifecycle);
  * then positions/executions are re-synced and the stream is restarted.
  *
- * A refused switch leaves the selection unchanged. A switch whose answer was
- * lost may have happened: the broker is asked which account is active, and if it
- * cannot say, a new session is established on a confirmed account. Either way
- * the selection shown is the account orders really go to.
+ * A refused switch leaves the selection unchanged. A switch without a definite
+ * answer (timeout, lost response) counts only if the broker already reports the
+ * requested account. Any other report is not final, because the broker may still
+ * apply the switch: the session is then replaced by a new login (see
+ * reauthenticate), which shows a confirmed account or disconnects.
  */
 export async function switchAccount(accountId: string): Promise<boolean> {
   const before = useSessionStore.getState();
@@ -115,12 +116,9 @@ export async function switchAccount(accountId: string): Promise<boolean> {
     if (!refused && !sessionUnchanged()) return false;
     if (active !== accountId) {
       toast.error(`Could not switch account: ${message}`);
-      if (active === null) {
-        // Unknown: log in again, which restores (or truthfully replaces) the selected account.
-        await reauthenticate();
-      } else if (active !== before.selectedAccountId) {
-        publishAccount(active);
-      }
+      // Unsettled or unknown: log in again, which restores (or truthfully replaces) the
+      // selected account on a session the unanswered switch was not sent on.
+      if (!refused || active === null) await reauthenticate();
       return false;
     }
   }

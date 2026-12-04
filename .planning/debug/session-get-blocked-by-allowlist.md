@@ -2,43 +2,40 @@
 status: awaiting_human_verify
 trigger: "fetchSessionAccount() in src/services/client.ts calls api.get('session'), but api/session.ts's new allow-list permits only POST and PUT on /session, so through the local proxy it gets 405 and always returns null. The app can never learn the active account from the broker: a lost account-switch answer leads to a fresh login, and account restore during re-login with no definite answer disconnects the session."
 created: 2026-12-04T16:35:00Z
-updated: 2026-12-04T17:05:00Z
+updated: 2026-12-04T18:15:00Z
 ---
 
 ## Current Focus
 <!-- OVERWRITE on each update - reflects NOW -->
 
-bug_class: Bohrbug (deterministic). Phase 1.25 SBFL skipped (suite green at 474fc43, no failing test to rank)
-known_pattern_candidate: none (no .planning/debug/knowledge-base.md; MemPalace not used)
-hypothesis: CONFIRMED - api/session.ts ROUTES omits GET, so authorizeRoute answers 405 and fetchSessionAccount returns null
-test: tests/api/client-proxy.test.ts - the real client driving the real /api middleware and handlers, only the broker (undici) faked; proxy reply headers passed back unchanged
-expecting: (observed) on unfixed code the GET is refused (405), the broker never sees it and the recovery scenarios disconnect or re-login
-next_action: human verification on the DEMO account (Resolution.human_verification, read-only); after confirmation run archive_session (move to resolved/, append knowledge base)
+follow_up: "caller asked to close the residual risk (blind spot 2), taking the safe option. Base fast-forwarded to ebfee88 (the first fix is merged)"
+bug_class: Concurrency (an unanswered switch PUT racing the follow-up GET); reproduced deterministically by ordering the faked broker
+hypothesis: CONFIRMED - after a switch PUT with no definite answer, switchAccount and restoreAccount take a GET naming a non-requested account as final, but the broker can still apply the PUT afterwards, leaving the app on a session whose account is not the one shown
+test: tests/api/client-proxy.test.ts with broker fates "applied late", "no answer yet" (real client timeout), "moved elsewhere"; oracle is shown account == broker account for the published session
+expecting: (observed) red on ebfee88 - the app stays on cst-0 (switch) or on the login's account (re-login)
+next_action: fix applied and gates green; human verification on the DEMO account (Resolution.human_verification, read-only), then run archive_session
 
-tdd_checkpoint:
-  test_file: tests/api/client-proxy.test.ts
-  test_name: "the app can ask the broker which account is active > reads it with the stored session (plus 14 others)"
-  status: green (after fix; red result below)
-  failure_output: "15 failed | 30 passed (45); expected null to be 'ACC-B'; GET /api/session PROXY_METHOD_NOT_ALLOWED; lost switch answer produced a new login (cst-2 instead of cst-0)"
-  note: "caller asked for fix, gates and commit in one run, so RED and GREEN run in this session without returning a TDD checkpoint"
+follow_up_tdd:
+  red: "13 failed | 65 passed (78) across client-proxy, session-lifecycle.switch and client.account-replay"
+  note: "caller asked for TDD and a commit in one run; RED and GREEN in this session"
 
-reasoning_checkpoint:
-  hypothesis: "fetchSessionAccount always returns null through the proxy because the session handler's allow-list omits GET, so authorizeRoute answers 405 before the broker is called and the client maps any non-ok answer to null"
+follow_up_reasoning_checkpoint:
+  hypothesis: "a GET answered while a switch PUT is unanswered is only a snapshot; treating a non-requested account in it as final lets the app show an account the session may leave"
   confirming_evidence:
-    - "ROUTES in api/session.ts lists POST and PUT only"
-    - "real client through real handler: GET /api/session answered PROXY_METHOD_NOT_ALLOWED, broker (faked undici) never called"
-    - "same run reproduces both symptoms: new login after a lost switch answer, disconnect during re-login"
-  falsification_test: "a GET reaching the faked broker on unfixed code, or the recovery scenarios passing there, would disprove it"
-  fix_rationale: "adding GET to the one exact-path route restores the read the client already makes; guard, LIVE gate and POST-only credential injection are unchanged; the GET answer is limited to content headers so the newly opened read cannot hand out tokens or cookies"
+    - "broker applying the switch after answering GET: app kept cst-0 showing ACC-A while the broker had cst-0 on ACC-B"
+    - "real client timeout on the PUT, broker applying afterwards: same mismatch"
+    - "same on re-login restore: session published on the login's account and left connected"
+  falsification_test: "shown account equal to the broker's account for the published session in the late-apply runs on unfixed code would disprove it"
+  fix_rationale: "only the requested account is stable under a late apply; every other answer leads to replacing the session (switch) or disconnecting (re-login restore), as before GET was allowed"
   blind_spots:
-    - "no real broker call: GET /api/v1/session shape and headers come from public documentation and existing client code"
-    - "a switch PUT still in flight at the broker when the following GET is answered would be reported as not done; this path was unreachable before"
+    - "assumes a switch is bound to the session (CST) it was sent on, so it cannot move a newer login; not verified against the real broker"
+    - "while the PUT is unanswered and the new login is running, the old session is still in use"
   candidate_causes:
-    - "code: allow-list entry omits GET (CONFIRMED)"
-    - "environment/process: two branches merged separately, one adding the caller and one the allow-list, each green alone (CONFIRMED as why it shipped)"
-    - "data/test data: tests mocked /api itself and listed GET /api/session as refused (CONFIRMED as why it was not caught)"
-    - "config: Host/Origin guard or LIVE gate refusing the GET (eliminated)"
-  and_gate: "no: the missing method alone produces the 405; the other items explain why it went unnoticed"
+    - "code: snapshot treated as final in both recovery paths (CONFIRMED)"
+    - "config: 10s client timeout on PUT, so the client can give up while the proxy is still waiting on the broker (CONFIRMED as a trigger)"
+    - "environment: broker latency or a lost response between proxy and broker (trigger)"
+    - "data: a report naming a third account (same treatment)"
+  and_gate: "yes: needs an unanswered PUT, a later apply at the broker, and the client accepting the earlier report. Only the last is under the app's control and it is the one fixed"
 
 ## Symptoms
 <!-- Written during gathering, then IMMUTABLE -->
@@ -99,6 +96,11 @@ started: integration of two separately merged fixes (local-api-hardening allow-l
   found: the first version of the GET header narrowing had 2 TS2322 errors; replaced by filtering the upstream header entries, then clean
   implication: the project gate alone does not type-check api/
 
+- timestamp: 2026-12-04T18:07:00Z
+  checked: follow-up RED on ebfee88 (client-proxy, session-lifecycle.switch, client.account-replay)
+  found: 13 failed | 65 passed (78). With the broker applying the switch after the GET, or after a real client timeout, the app kept a session whose broker account differed from the one shown; re-login published a non-requested account and stayed connected
+  implication: residual risk reproduced in both recovery paths
+
 ## Resolution
 <!-- OVERWRITE as understanding evolves -->
 
@@ -119,9 +121,25 @@ verification:
   revert_and_reconfirm: { result: pass, bug_returned_on_revert: true, fixed_on_reapply: true, method: "api/session.ts restored to HEAD: 21 failed | 225 passed in tests/api; fix restored" }
   other_gates: "tsc --noEmit -p . clean; strict tsc over api/session.ts and api/_security.ts clean"
   guardrail_verdict: accepted
+follow_up:
+  root_cause: "after a switch PUT with no definite answer, switchAccount and restoreAccount treated a GET naming a non-requested account as final; the broker can still apply the PUT after that read"
+  fix: |
+    - src/lib/session-lifecycle.ts: without a definite refusal only a GET naming the requested account confirms; anything else (old, third, unreadable) logs in again, which restores the selected account on a new session or disconnects
+    - src/services/client.ts restoreAccount: same rule during re-login, where the other outcome is disconnect (nothing replayed)
+    - definite refusals behave as before in both paths
+  decision: "a report naming a third account is treated like the old account (the pending switch may overtake it); one existing account-replay test used HTTP 500 as a 'refusal' and now uses 400, with a 500 case added that disconnects"
+  verification:
+    target_test: { result: pass }
+    mutation_check: { result: skipped, reason_if_skipped: "Stryker is not installed" }
+    no_op_deletion: { result: pass, note: "the removed publish of a reported non-requested account is the behaviour being fixed" }
+    adjacent_tests: { result: pass, suites_run: ["npm test and the exclude-flag vitest command: 120 files / 1895 tests", "three recovery files repeated 10 times: 0 failures"] }
+    revert_and_reconfirm: { result: pass, bug_returned_on_revert: true, fixed_on_reapply: true, method: "reverting client.ts alone: 7 failed | 71 passed; reverting session-lifecycle.ts alone: 7 failed | 71 passed" }
+    other_gates: "tsc --noEmit -p . clean"
+    guardrail_verdict: accepted
 blind_spots:
   - "no call to the real broker and no browser run; GET /api/v1/session returning accountId rests on public documentation and existing client code"
-  - "newly reachable: if a switch PUT times out at the client while the broker is still applying it, an immediate GET can name the old account. Before this fix that path logged in again instead. Not changed here"
+  - "assumes a switch is bound to the session (CST) it was sent on, so a late apply cannot move a newer login; not verified against the real broker"
+  - "while a switch is unanswered and the new login is running, the old session is still in use: an order submitted then goes on it (also true during the PUT itself, and before GET was allowed). Blocking order entry for that window was not done"
 human_verification: |
   DEMO only, read-only. npm run dev, log in, then in the browser console:
   const s = __sessionStore.getState();
@@ -134,3 +152,7 @@ files_changed:
   - tests/api/live-gate.test.ts
   - tests/api/proxy.test.ts
   - vitest.config.ts
+  - src/services/client.ts
+  - src/lib/session-lifecycle.ts
+  - src/lib/session-lifecycle.switch.test.ts
+  - src/services/client.account-replay.test.ts
