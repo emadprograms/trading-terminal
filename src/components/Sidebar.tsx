@@ -42,6 +42,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const syncWithRemote = useWatchlistStore((state) => state.syncWithRemote);
   const availableWatchlists = useWatchlistStore((state) => state.availableWatchlists);
   const remoteWatchlistId = useWatchlistStore((state) => state.remoteWatchlistId);
+  // While a switch is loading, show the list being switched to (the old symbols stay visible).
+  const requestedWatchlistId = useWatchlistStore((state) => state.requestedWatchlistId);
   const setActiveWatchlist = useWatchlistStore((state) => state.setActiveWatchlist);
   const isAlertPanelOpen = useAlertStore((state) => state.isPanelOpen);
   const closeAlertPanel = useAlertStore((state) => state.closePanel);
@@ -229,7 +231,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <h3 style={{ fontSize: '14px', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Watchlist</h3>
               {availableWatchlists && availableWatchlists.length > 0 && (
                 <select 
-                  value={remoteWatchlistId || ''}
+                  value={requestedWatchlistId ?? remoteWatchlistId ?? ''}
                   onChange={(e) => setActiveWatchlist(e.target.value)}
                   style={{
                     background: 'var(--bg-primary)',
