@@ -99,7 +99,10 @@ export function TradeBadge({
       transform: 'translateY(-50%)',
       right: '90px',
       zIndex: 20,
-      display: 'flex',
+      // Hidden until TradePlugin has positioned it (it sets top and display:flex on the next paint);
+      // otherwise a newly mounted badge flashes at the top of the chart. React leaves the plugin's
+      // display value alone because this prop value never changes between renders.
+      display: 'none',
       alignItems: 'center',
       gap: '4px'
     }}>
