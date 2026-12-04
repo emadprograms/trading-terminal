@@ -121,13 +121,25 @@ export const useWorkspaceStore = create<WorkspaceState>()(
   )
 );
 
-export const getEffectiveTicker = (id: string) => {
-  const { groups, groupTickers, tickers } = useWorkspaceStore.getState();
-  const group = groups[id] || 'none';
-  
-  if (group !== 'none' && groupTickers[group]) {
-    return groupTickers[group];
+/**
+ * Pure selector form of getEffectiveTicker, usable with useWorkspaceStore(...)
+ * so components re-render when tickers/groups change. Mirrors the ticker a
+ * chart displays (useChartData): group ticker, else tickers[id], else
+ * `fallback` (the chart's initialTicker, which this store does not know).
+ */
+export const selectEffectiveTicker = (
+  state: Pick<WorkspaceState, 'groups' | 'groupTickers' | 'tickers'>,
+  id: string,
+  fallback = '',
+): string => {
+  const group = state.groups[id] || 'none';
+
+  if (group !== 'none' && state.groupTickers[group]) {
+    return state.groupTickers[group];
   }
-  
-  return tickers[id] || '';
+
+  return state.tickers[id] || fallback;
 };
+
+export const getEffectiveTicker = (id: string, fallback = '') =>
+  selectEffectiveTicker(useWorkspaceStore.getState(), id, fallback);
