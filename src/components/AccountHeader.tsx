@@ -1,15 +1,10 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { accountApi } from '../services/account';
+import { deriveAccountMetrics, formatMoney, type AccountMetrics } from '../lib/accountMetrics';
 import { useSessionStore } from '../store/useSessionStore';
 
-interface AccountData {
-  balance: number;
-  margin?: number;
-  available?: number;
-  marginLevel?: number;
-  profitLoss?: number;
-}
+type AccountData = AccountMetrics & { currency?: string };
 
 export const AccountHeader: React.FC = () => {
   const isAuthenticated = useSessionStore(state => state.isAuthenticated);
@@ -19,34 +14,18 @@ export const AccountHeader: React.FC = () => {
 
   const [showPnl, setShowPnl] = useState(true);
 
-  console.log(`[AccountHeader] Rendering. isAuthenticated: ${isAuthenticated}, selected: ${selectedAccountId}`);
-
-  const { data, isLoading, error } = useQuery<AccountData>({
+  const { data, isLoading } = useQuery<AccountData | null>({
     queryKey: ['account', selectedAccountId, environment],
     queryFn: async () => {
-      console.log('[AccountHeader] queryFn triggered! Fetching accounts...');
       const accounts = await accountApi.fetchAccounts();
-      
-      console.log(`[AccountHeader] Received ${accounts.length} accounts`);
-      
-      if (accounts.length > 0) {
-        // Use selected account or fallback to first
-        const account = accounts.find((a: any) => a.accountId === selectedAccountId) || accounts[0];
-        
-        if (account && account.balance) {
-          const bal = account.balance;
-          console.log(`[AccountHeader] Mapping balance data for account ${account.accountId}`);
-          return {
-            balance: bal.balance,
-            available: bal.available,
-            margin: bal.deposit,
-            marginLevel: 100, // Capital API doesn't always provide this in accounts list
-            profitLoss: bal.profitLoss,
-          } as AccountData;
-        }
-      }
-      
-      return {} as AccountData;
+      // Before a selection is published, show the account a new session starts on.
+      // A selected account that is missing must not borrow another one's figures.
+      const account = selectedAccountId
+        ? accounts.find(a => a.accountId === selectedAccountId)
+        : accounts.find(a => a.preferred) ?? accounts[0];
+
+      if (!account?.balance) return null;
+      return { ...deriveAccountMetrics(account.balance), currency: account.currency };
     },
     enabled: isAuthenticated,
     refetchInterval: 10000,
@@ -55,11 +34,21 @@ export const AccountHeader: React.FC = () => {
     // shown under the new one. Same-key background refetches keep their data anyway.
   });
 
-  const formatCurrency = (val: any) => {
-    const numericVal = Number(val);
-    if (isNaN(numericVal)) return '$0.00';
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(numericVal);
+  const money = (value: number | undefined) =>
+    value === undefined ? undefined : formatMoney(value, data?.currency);
+
+  /** A figure that cannot be computed is not shown at all. */
+  const renderMetric = (label: string, value: string | undefined, valueClass = '') => {
+    if (!isLoading && value === undefined) return null;
+    return (
+      <div className="metric">
+        <span className="label">{label}</span>
+        <span className={`value ${valueClass}`.trim()}>{isLoading ? '...' : value}</span>
+      </div>
+    );
   };
+
+  const unavailable = !isLoading && data?.equity === undefined;
 
   return (
     <div className="account-header">
@@ -69,25 +58,23 @@ export const AccountHeader: React.FC = () => {
       </div>
       
       <div className="metrics">
-        {isAuthenticated ? (
+        {!isAuthenticated ? (
+          <div className="metric">
+            <span className="label">STATUS</span>
+            <span className="value" style={{ color: '#ef5350' }}>No Active Session</span>
+          </div>
+        ) : unavailable ? (
+          <div className="metric">
+            <span className="label">STATUS</span>
+            <span className="value" style={{ color: '#ef5350' }}>Account data unavailable</span>
+          </div>
+        ) : (
           <>
-            <div className="metric">
-              <span className="label">EQUITY</span>
-              <span className="value">{isLoading ? '...' : formatCurrency(data?.balance)}</span>
-            </div>
-            <div className="metric">
-              <span className="label">MARGIN</span>
-              <span className="value">{isLoading ? '...' : formatCurrency(data?.margin)}</span>
-            </div>
-            <div className="metric">
-              <span className="label">AVAILABLE</span>
-              <span className="value">{isLoading ? '...' : formatCurrency(data?.available)}</span>
-            </div>
-            <div className="metric">
-              <span className="label">MARGIN LVL</span>
-              <span className="value">{isLoading ? '...' : `${data?.marginLevel || 0}%`}</span>
-            </div>
-            
+            {renderMetric('EQUITY', money(data?.equity))}
+            {renderMetric('MARGIN', money(data?.margin))}
+            {renderMetric('AVAILABLE', money(data?.available))}
+            {renderMetric('MARGIN LVL', data?.marginLevel === undefined ? undefined : `${data.marginLevel.toFixed(2)}%`)}
+
             <button 
               className={`pnl-toggle ${showPnl ? 'active' : ''}`} 
               onClick={() => setShowPnl(!showPnl)}
@@ -95,24 +82,12 @@ export const AccountHeader: React.FC = () => {
               PnL {showPnl ? 'ON' : 'OFF'}
             </button>
 
-            {showPnl && (
-              <div className="metric">
-                <span className="label">PnL</span>
-                <span className={`value pnl-value ${ (data?.profitLoss || 0) >= 0 ? 'pos' : 'neg'}`}>
-                  {isLoading ? '...' : formatCurrency(data?.profitLoss)}
-                </span>
-              </div>
-            )}
+            {showPnl && renderMetric('PnL', money(data?.profitLoss), `pnl-value ${(data?.profitLoss ?? 0) >= 0 ? 'pos' : 'neg'}`)}
           </>
-        ) : (
-          <div className="metric">
-            <span className="label">STATUS</span>
-            <span className="value" style={{ color: '#ef5350' }}>No Active Session</span>
-          </div>
         )}
       </div>
 
-      <style jsx>{`
+      <style>{`
         .account-header {
           display: flex;
           align-items: center;

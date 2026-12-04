@@ -47,6 +47,107 @@ describe('AccountHeader', () => {
     expect(balanceValues.length).toBeGreaterThan(0)
   })
 
+  describe('metrics derived from the Capital.com accounts payload', () => {
+    const serveAccounts = (accounts: unknown[]) =>
+      server.use(http.get('*/api/accounts/v1/accounts', () => HttpResponse.json({ accounts })))
+
+    const login = (accountId: string | null = 'ACC') =>
+      useSessionStore.getState().setSession({ cst: 'c', securityToken: 't', environment: 'DEMO', accountId })
+
+    /** Text under a metric label, or null when the metric is not shown. */
+    const metric = (label: string) =>
+      screen.queryByText(label, { selector: '.label' })?.parentElement?.querySelector('.value')?.textContent ?? null
+
+    const loaded = () => waitFor(() => expect(metric('EQUITY') ?? metric('STATUS')).not.toBe('...'))
+
+    it('shows equity, used margin and margin level for the documented payload shape (balance already includes P&L)', async () => {
+      // Sample from open-api.capital.com: balance = deposit + profitLoss.
+      serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      expect(metric('EQUITY')).toBe('$92.89') // P&L is not added twice
+      expect(metric('MARGIN')).toBe('$28.23') // equity - available, not the deposit
+      expect(metric('AVAILABLE')).toBe('$64.66')
+      expect(metric('MARGIN LVL')).toBe('329.05%')
+      expect(metric('PnL')).toBe('$2.51')
+    })
+
+    it('adds open P&L to equity when the payload balance equals the funds alone', async () => {
+      serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 1000, deposit: 1000, profitLoss: -150, available: 650 } }])
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      expect(metric('EQUITY')).toBe('$850.00')
+      expect(metric('MARGIN')).toBe('$200.00')
+      expect(metric('MARGIN LVL')).toBe('425.00%')
+    })
+
+    it('formats in the account currency', async () => {
+      serveAccounts([{ accountId: 'ACC', currency: 'EUR', balance: { balance: 1234.5, deposit: 1200, profitLoss: 34.5, available: 1000 } }])
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      expect(metric('EQUITY')).toBe('€1,234.50')
+      expect(metric('MARGIN')).toBe('€234.50')
+      expect(metric('AVAILABLE')).toBe('€1,000.00')
+      expect(metric('PnL')).toBe('€34.50')
+    })
+
+    it('does not assume US dollars when the payload names no currency', async () => {
+      serveAccounts([{ accountId: 'ACC', balance: { balance: 1500, deposit: 1500, profitLoss: 0, available: 1500 } }])
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      expect(metric('EQUITY')).toBe('1,500.00')
+    })
+
+    it('hides the margin level when no margin is in use', async () => {
+      serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 500, deposit: 500, profitLoss: 0, available: 500 } }])
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      expect(metric('MARGIN')).toBe('$0.00')
+      expect(metric('MARGIN LVL')).toBeNull()
+    })
+
+    it('hides what cannot be computed instead of showing zeros', async () => {
+      serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 500, deposit: 500 } }])
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      expect(metric('EQUITY')).toBe('$500.00')
+      expect(metric('MARGIN')).toBeNull()
+      expect(metric('AVAILABLE')).toBeNull()
+      expect(metric('MARGIN LVL')).toBeNull()
+      expect(metric('PnL')).toBeNull()
+    })
+
+    it('says the data is unavailable when the request fails', async () => {
+      server.use(http.get('*/api/accounts/v1/accounts', () => new HttpResponse(null, { status: 500 })))
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+
+      expect(await screen.findByText('Account data unavailable')).toBeInTheDocument()
+      expect(screen.queryByText('$0.00')).toBeNull()
+    })
+
+    it('never shows another account\'s numbers when the selected account is missing from the list', async () => {
+      serveAccounts([{ accountId: 'OTHER', currency: 'USD', balance: { balance: 777, deposit: 777, profitLoss: 0, available: 777 } }])
+      login('ACC')
+      render(<AccountHeader />, { wrapper: Wrapper })
+
+      expect(await screen.findByText('Account data unavailable')).toBeInTheDocument()
+      expect(screen.queryByText('$777.00')).toBeNull()
+    })
+  })
+
   it('does not show the previous account balance under a newly selected account (no keepPreviousData across keys)', async () => {
     let calls = 0
     let releaseSecond: () => void = () => {}
@@ -57,8 +158,8 @@ describe('AccountHeader', () => {
         if (calls > 1) await secondGate
         return HttpResponse.json({
           accounts: [
-            { accountId: 'ACC-A', balance: { balance: 11111, available: 1, deposit: 0, profitLoss: 0 } },
-            { accountId: 'ACC-B', balance: { balance: 22222, available: 2, deposit: 0, profitLoss: 0 } },
+            { accountId: 'ACC-A', currency: 'USD', balance: { balance: 11111, available: 1, deposit: 11111, profitLoss: 0 } },
+            { accountId: 'ACC-B', currency: 'USD', balance: { balance: 22222, available: 2, deposit: 22222, profitLoss: 0 } },
           ],
         })
       }),
