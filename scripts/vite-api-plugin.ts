@@ -1,12 +1,15 @@
 import path from 'node:path';
 import { createServer, loadEnv, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
 import { createApiMiddleware } from './api-middleware';
+import { withholdServerSecrets } from './client-env';
 
 /**
  * Serves the Capital.com proxy handlers in `api/*.ts` from the Vite dev server
  * (`npm run dev`) and the preview server (`npm start`), so the app runs fully
  * locally with credentials from `.env.local`. Nothing is added to the client
- * bundle.
+ * bundle, and the VITE_-prefixed credential fallbacks are withheld from it.
+ *
+ * Only the app itself may call /api (request-guard.ts).
  *
  * Handlers receive the raw Node req/res with the ORIGINAL url (e.g.
  * `/api/session/v1/session`); they strip `/api/<name>` themselves to build the
@@ -74,6 +77,7 @@ export function apiPlugin(): Plugin {
     },
 
     configResolved(config) {
+      withholdServerSecrets(config.env);
       apiDir = path.join(config.root, 'api') + path.sep;
     },
 

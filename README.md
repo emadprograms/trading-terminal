@@ -55,6 +55,12 @@ The server refuses every `LIVE` request (login included) with HTTP 403 unless `A
 
 Both servers bind to `127.0.0.1` only; no separate backend process or hosting CLI is needed.
 
+### Local API protection
+`/api` uses your key and credentials, so it only serves the app itself:
+- the `Host` must be `localhost`, `127.0.0.1` or `[::1]`, and the `Origin`, when sent, must match it (no CORS is granted to anything);
+- each handler forwards only the broker methods and paths the app uses. A new broker call must be added to the `ROUTES` list of its `api/*.ts` handler;
+- `VITE_CAPITAL_*` and `VITE_CF_ACCESS_*` are withheld from `import.meta.env`, so client code cannot read them.
+
 ## 🛠️ Tech Stack
 
 - **Frontend**: React 18, Vite, Lightweight Charts, Zustand (State), React Query.
