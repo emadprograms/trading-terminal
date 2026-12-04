@@ -53,14 +53,17 @@ const h = vi.hoisted(() => {
       const fail = server.failAdd[epic];
       if (fail) throw httpError(fail, 'PUT', `watchlist/${id}`);
       if (!server.lists[id]) throw httpError(404, 'PUT', `watchlist/${id}`);
-      if (!server.lists[id].includes(epic)) server.lists[id].push(epic);
+      // The real API's code for a duplicate is unknown; 400 is the worst case because
+      // the store treats it as a permanent failure, so redundant PUTs must not be sent.
+      if (server.lists[id].includes(epic)) throw httpError(400, 'PUT', `watchlist/${id}`);
+      server.lists[id].push(epic);
       return { status: 'SUCCESS' };
     },
     removeEpicFromWatchlist: async (epic: string, id: string) => {
       if (gates.remove[epic]) await gates.remove[epic].promise;
       const fail = server.failRemove[epic];
       if (fail) throw httpError(fail, 'DELETE', `watchlist/${id}/${epic}`);
-      if (!server.lists[id]) throw httpError(404, 'DELETE', `watchlist/${id}/${epic}`);
+      if (!server.lists[id]?.includes(epic)) throw httpError(404, 'DELETE', `watchlist/${id}/${epic}`);
       server.lists[id] = server.lists[id].filter((e) => e !== epic);
       return { status: 'SUCCESS' };
     },
@@ -233,6 +236,39 @@ describe('C1: syncWithRemote must not lose edits made during a sync', () => {
     expect(h.server.lists.L1).not.toContain('NVDA');
     expect(store().symbols).not.toContain('NVDA');
   });
+
+  it('a symbol re-added before its queued DELETE is sent is never deleted', async () => {
+    await loadList('L1');
+    store().removeSymbol('SPY');
+    store().removeSymbol('QQQ');
+
+    h.gates.remove.SPY = makeGate();
+    const p1 = store().syncWithRemote();
+    await settle();
+    store().addSymbol('QQQ'); // QQQ's DELETE has not been sent yet
+    h.gates.remove.SPY.release();
+    await p1;
+    await store().syncWithRemote();
+
+    expect(deleteCalls('QQQ')).toBe(0);
+    expect(h.server.lists.L1).toContain('QQQ');
+    expect(h.server.lists.L1).not.toContain('SPY');
+    expect(store().symbols).toContain('QQQ');
+  });
+
+  it('edits made before any watchlist id is known are pushed to the first resolved list', async () => {
+    expect(store().remoteWatchlistId).toBeNull();
+    useWatchlistStore.setState({ symbols: ['SPY'] });
+    expect(store().addSymbol('NVDA')).toBe('added');
+    store().removeSymbol('SPY');
+
+    await store().syncWithRemote();
+
+    expect(store().remoteWatchlistId).toBe('L1');
+    expect(h.server.lists.L1).toEqual(['QQQ', 'IWM', 'NVDA']);
+    expect(store().symbols).toEqual(['QQQ', 'IWM', 'NVDA']);
+    expect(store().pendingOps).toEqual({});
+  });
 });
 
 describe('C2: pending queues must not wedge sync', () => {
@@ -240,6 +276,7 @@ describe('C2: pending queues must not wedge sync', () => {
     await loadList('L1');
     store().addSymbol('NVDA');
     store().removeSymbol('NVDA');
+    expect(store().pendingOps).toEqual({}); // cancelled, not turned into a DELETE
 
     await store().syncWithRemote();
 
@@ -317,6 +354,17 @@ describe('C2: pending queues must not wedge sync', () => {
     expect(h.server.lists.L1).toContain('NVDA');
   });
 
+  it('stops pushing the rest of the queue after a 401 (session expired)', async () => {
+    await loadList('L1');
+    h.server.failAdd.NVDA = 401;
+    store().addSymbol('NVDA');
+    store().addSymbol('TSLA');
+
+    await expect(store().syncWithRemote()).rejects.toThrow();
+    expect(putCalls('TSLA')).toBe(0);
+    expect(store().symbols).toEqual(expect.arrayContaining(['NVDA', 'TSLA']));
+  });
+
   it('treats a 404 on DELETE as success', async () => {
     await loadList('L1');
     h.server.failRemove.SPY = 404;
@@ -337,9 +385,40 @@ describe('C2: pending queues must not wedge sync', () => {
 
     await expect(store().syncWithRemote()).resolves.toBeUndefined();
     expect(store().symbols.filter((s) => s === 'NVDA')).toHaveLength(1);
+    expect(h.toast.error).not.toHaveBeenCalled();
 
     await store().syncWithRemote();
-    expect(putCalls('NVDA')).toBeLessThanOrEqual(1);
+    expect(putCalls('NVDA')).toBe(0); // no redundant request
+    expect(store().symbols).toContain('NVDA');
+  });
+
+  it('does not send a DELETE for a symbol that is already gone from the remote', async () => {
+    await loadList('L1');
+    store().removeSymbol('SPY');
+    h.server.lists.L1 = h.server.lists.L1.filter((e) => e !== 'SPY'); // removed elsewhere
+
+    await expect(store().syncWithRemote()).resolves.toBeUndefined();
+    expect(deleteCalls('SPY')).toBe(0);
+    expect(store().pendingOps).toEqual({});
+  });
+
+  it('does not PUT a pending add that was cancelled while an earlier PUT was in flight', async () => {
+    await loadList('L1');
+    store().addSymbol('NVDA');
+    store().addSymbol('TSLA');
+
+    h.gates.add.NVDA = makeGate();
+    const p1 = store().syncWithRemote();
+    await settle();
+    store().removeSymbol('TSLA'); // TSLA's PUT has not been sent yet
+    h.gates.add.NVDA.release();
+    await p1;
+    await store().syncWithRemote();
+
+    expect(putCalls('TSLA')).toBe(0);
+    expect(h.server.lists.L1).not.toContain('TSLA');
+    expect(store().symbols).not.toContain('TSLA');
+    expect(h.server.lists.L1).toContain('NVDA');
   });
 
   it('treats a 409 on PUT as success', async () => {
@@ -358,8 +437,10 @@ describe('C2: pending queues must not wedge sync', () => {
     store().addSymbol('  nvda ');
     store().addSymbol('not a symbol!');
     store().addSymbol('../evil');
+    expect(store().addSymbol('..')).toBe('invalid'); // would be a path-traversal segment on DELETE
 
     expect(store().symbols).toContain('NVDA');
+    expect(store().symbols).not.toContain('..');
     expect(store().symbols).not.toContain('NOT A SYMBOL!');
     expect(store().symbols.some((s) => s.includes('/'))).toBe(false);
   });
@@ -392,6 +473,27 @@ describe('C3: setActiveWatchlist', () => {
 
     expect(store().symbols).toEqual(before);
     expect(store().remoteWatchlistId).toBe('L1');
+    expect(store().requestedWatchlistId).toBeNull(); // dropdown reverts to the list on screen
+    expect(h.toast.error).toHaveBeenCalledWith(expect.stringContaining("Couldn't load watchlist"));
+  });
+
+  it('switching back to the loaded list while a switch is loading never shows the abandoned list', async () => {
+    await loadList('L1');
+    const seenIds: (string | null)[] = [];
+    const unsubscribe = useWatchlistStore.subscribe((s) => seenIds.push(s.remoteWatchlistId));
+
+    h.gates.getList.L2 = makeGate();
+    const toL2 = store().setActiveWatchlist('L2');
+    await settle();
+    const backToL1 = store().setActiveWatchlist('L1');
+    h.gates.getList.L2.release();
+    await Promise.all([toL2, backToL1]);
+    unsubscribe();
+
+    expect(seenIds).not.toContain('L2');
+    expect(store().remoteWatchlistId).toBe('L1');
+    expect(store().requestedWatchlistId).toBeNull();
+    expect(store().symbols).toEqual(['SPY', 'QQQ', 'IWM']);
   });
 
   it('never applies pending ops of the old list to the new list', async () => {
