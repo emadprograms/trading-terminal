@@ -8,7 +8,8 @@
  * Contract: an order is placed only when the typed character confirms the
  * physical key. Otherwise nothing is traded and the user is told.
  *
- * Also: Escape must close the ticker/timeframe prompt while its input has focus.
+ * Also: Escape must close the ticker/timeframe prompt while its input has focus,
+ * and trade chords typed into a field (that prompt included) are left alone.
  */
 import React from 'react';
 import { render, act } from '@testing-library/react';
@@ -147,15 +148,16 @@ describe('trade shortcuts never fire when the physical key and typed character d
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it('also refuses (and says so) from the order-size input', () => {
+  it('stays silent in the order-size input, where shortcuts are off', () => {
     const chart = mountChart();
     const size = chart.el.querySelector<HTMLInputElement>('[data-testid="size"]')!;
     size.focus();
 
-    press(alt('a', 'KeyQ'), size);
+    const event = press(alt('a', 'KeyQ'), size);
 
     expect(placeOrder).not.toHaveBeenCalled();
-    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
   });
 });
 
@@ -206,6 +208,21 @@ describe('Escape closes the ticker/timeframe prompt', () => {
 
     expect(chart.api().keyboardAction.active).toBe(false);
     expect(chart.input()).toBeNull();
+  });
+
+  it('after a trade chord typed into the prompt was left alone', () => {
+    const chart = mountChart();
+    press({ key: 'm', code: 'KeyM' });
+
+    const event = press(alt('q', 'KeyQ'), chart.input()!);
+
+    expect(placeOrder).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+    expect(chart.input()).not.toBeNull();
+
+    press({ key: 'Escape', code: 'Escape' }, chart.input()!);
+
+    expect(chart.api().keyboardAction.active).toBe(false);
   });
 
   it('closes the focused prompt even when the pointer is over another chart, which is left alone', () => {

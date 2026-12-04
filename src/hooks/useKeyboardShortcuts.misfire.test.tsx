@@ -9,12 +9,14 @@
  * Oracle: specified — README "Keyboard Shortcuts & Execution" plus the
  * reviewer's contract: a double-tap is two clean press+release taps of the
  * bare modifier with nothing in between; exactly one chart (hovered, else
- * selected) handles a shortcut.
+ * selected) handles a shortcut; no shortcut acts while the user is typing in a
+ * text-entry control (or composing with an IME).
  */
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { useTradeStore } from '../store/useTradeStore';
+import { toast } from 'sonner';
 
 vi.mock('../store/useTradeStore', () => ({
   useTradeStore: { getState: vi.fn() },
@@ -55,9 +57,11 @@ const MOD_CODE: Record<Mod, string> = { Alt: 'AltLeft', Control: 'ControlLeft', 
 const MOD_FLAG: Record<Mod, 'altKey' | 'ctrlKey' | 'shiftKey'> = { Alt: 'altKey', Control: 'ctrlKey', Shift: 'shiftKey' };
 
 function fire(type: 'keydown' | 'keyup', init: KeyboardEventInit, target: EventTarget = document.activeElement ?? document.body) {
+  const event = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
   act(() => {
-    target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init }));
+    target.dispatchEvent(event);
   });
+  return event;
 }
 
 function flags(held: Mod[]): KeyboardEventInit {
@@ -66,9 +70,9 @@ function flags(held: Mod[]): KeyboardEventInit {
 
 /** A clean press+release of a bare modifier. */
 function tap(mod: Mod) {
-  fire('keydown', { key: mod, code: MOD_CODE[mod], [MOD_FLAG[mod]]: true });
+  const down = fire('keydown', { key: mod, code: MOD_CODE[mod], [MOD_FLAG[mod]]: true });
   tick(40);
-  fire('keyup', { key: mod, code: MOD_CODE[mod] });
+  return [down, fire('keyup', { key: mod, code: MOD_CODE[mod] })];
 }
 
 /**
@@ -77,20 +81,22 @@ function tap(mod: Mod) {
  */
 function chord(mods: Mod[], key: { key: string; code: string }) {
   const held: Mod[] = [];
+  const events: KeyboardEvent[] = [];
   for (const m of mods) {
     held.push(m);
-    fire('keydown', { key: m, code: MOD_CODE[m], ...flags(held) });
+    events.push(fire('keydown', { key: m, code: MOD_CODE[m], ...flags(held) }));
     tick(15);
   }
-  fire('keydown', { ...key, ...flags(held) });
+  events.push(fire('keydown', { ...key, ...flags(held) }));
   tick(30);
-  fire('keyup', { ...key, ...flags(held) });
+  events.push(fire('keyup', { ...key, ...flags(held) }));
   tick(15);
   for (const m of [...mods].reverse()) {
     held.splice(held.indexOf(m), 1);
-    fire('keyup', { key: m, code: MOD_CODE[m], ...flags(held) });
+    events.push(fire('keyup', { key: m, code: MOD_CODE[m], ...flags(held) }));
     tick(15);
   }
+  return events;
 }
 
 const Q = { key: 'q', code: 'KeyQ' };
@@ -135,6 +141,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(1_000_000);
   for (const fn of Object.values(trade)) fn.mockReset();
+  vi.mocked(toast.error).mockClear();
   trade.placeOrder.mockResolvedValue('deal-1');
   trade.flattenSymbol.mockResolvedValue(undefined);
   trade.flattenHalfSymbol.mockResolvedValue(undefined);
@@ -561,12 +568,12 @@ describe('(6) exactly one chart handles each shortcut (hovered, else selected)',
     expect(trade.placeOrder).toHaveBeenCalledWith(expect.objectContaining({ epic: 'AAPL', direction: 'SELL' }));
   });
 
-  it('no chart hovered: a chart holding keyboard focus (e.g. its ticker prompt) wins over the selected chart', () => {
+  it('no chart hovered: a chart holding keyboard focus (e.g. one of its buttons) wins over the selected chart', () => {
     mountChart({ ticker: 'AAPL', selected: true });
     const b = mountChart({ ticker: 'TSLA' });
-    const prompt = document.createElement('input');
-    b.el.appendChild(prompt);
-    prompt.focus();
+    const button = document.createElement('button');
+    b.el.appendChild(button);
+    button.focus();
     chord(['Alt'], Q);
     expect(trade.placeOrder).toHaveBeenCalledTimes(1);
     expect(trade.placeOrder).toHaveBeenCalledWith(expect.objectContaining({ epic: 'TSLA' }));
@@ -635,16 +642,6 @@ describe('documented shortcuts keep working', () => {
     expect(trade.placeOrder).toHaveBeenCalledWith(expect.objectContaining({ direction: 'BUY', stopDistance: 20 }));
   });
 
-  it('Alt+Q still works while the order-size input has focus', () => {
-    const chart = mountChart({ ticker: 'AAPL', selected: true, hovered: true });
-    const size = document.createElement('input');
-    size.type = 'number';
-    chart.el.appendChild(size);
-    size.focus();
-    chord(['Alt'], Q);
-    expect(trade.placeOrder).toHaveBeenCalledTimes(1);
-  });
-
   it('Alt+J toggles the ray tool, Alt+Shift+R the rectangle tool', () => {
     const chart = mountChart({ ticker: 'AAPL', selected: true });
     chord(['Alt'], J);
@@ -686,5 +683,210 @@ describe('documented shortcuts keep working', () => {
     expect(chart.hook.result.current.keyboardAction.active).toBe(false);
     chord([], { key: '5', code: 'Digit5' });
     expect(chart.hook.result.current.keyboardAction).toMatchObject({ active: true, type: 'timeframe', value: '5' });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Shortcuts are off while typing
+// ---------------------------------------------------------------------------
+
+/** Builds a control inside the chart and returns the element that takes focus. */
+type ControlFactory = (parent: HTMLElement) => HTMLElement;
+
+const input = (type?: string): ControlFactory => (parent) => {
+  const el = document.createElement('input');
+  if (type) el.setAttribute('type', type);
+  parent.appendChild(el);
+  return el;
+};
+
+const element = (tag: string): ControlFactory => (parent) => {
+  const el = document.createElement(tag);
+  parent.appendChild(el);
+  return el;
+};
+
+const editable = (value: string, nested = false): ControlFactory => (parent) => {
+  const host = document.createElement('div');
+  host.setAttribute('contenteditable', value);
+  host.tabIndex = 0;
+  parent.appendChild(host);
+  if (!nested) return host;
+  const child = document.createElement('span');
+  child.tabIndex = 0;
+  host.appendChild(child);
+  return child;
+};
+
+const TEXT_ENTRY_CONTROLS: [string, ControlFactory][] = [
+  ['input without a type', input()],
+  ...['text', 'number', 'search', 'email', 'password', 'tel', 'url', 'date', 'time', 'datetime-local', 'month', 'week']
+    .map((type): [string, ControlFactory] => [`input type=${type}`, input(type)]),
+  ['input with an unknown type (browsers treat it as text)', input('bogus')],
+  ['textarea', element('textarea')],
+  ['select', element('select')],
+  ['contenteditable="true"', editable('true')],
+  ['contenteditable=""', editable('')],
+  ['contenteditable="plaintext-only"', editable('plaintext-only')],
+  ['element nested in a contenteditable', editable('true', true)],
+];
+
+const NON_TYPING_CONTROLS: [string, ControlFactory][] = [
+  ...['checkbox', 'radio', 'button', 'range', 'submit', 'reset']
+    .map((type): [string, ControlFactory] => [`input type=${type}`, input(type)]),
+  ['button element', element('button')],
+];
+
+const W = { key: 'w', code: 'KeyW' };
+const A = { key: 'a', code: 'KeyA' };
+const E = { key: 'E', code: 'KeyE' };
+const R = { key: 'R', code: 'KeyR' };
+const BACKSPACE = { key: 'Backspace', code: 'Backspace' };
+const DELETE = { key: 'Delete', code: 'Delete' };
+const ESCAPE = { key: 'Escape', code: 'Escape' };
+
+const doubleTap = (mod: Mod) => () => {
+  const first = tap(mod);
+  tick(60);
+  return [...first, ...tap(mod)];
+};
+
+/** Every gesture the hook knows, plus Ctrl+Z (native undo). */
+const GESTURES: [string, () => KeyboardEvent[]][] = [
+  ['Alt+Q', () => chord(['Alt'], Q)],
+  ['Alt+W', () => chord(['Alt'], W)],
+  ['Alt+A', () => chord(['Alt'], A)],
+  ['Alt+S', () => chord(['Alt'], S)],
+  ['Alt+Shift+Q', () => chord(['Alt', 'Shift'], { key: 'Q', code: 'KeyQ' })],
+  ['Alt+Shift+W', () => chord(['Alt', 'Shift'], { key: 'W', code: 'KeyW' })],
+  ['Alt+Shift+A', () => chord(['Alt', 'Shift'], { key: 'A', code: 'KeyA' })],
+  ['Alt+Shift+S', () => chord(['Alt', 'Shift'], { key: 'S', code: 'KeyS' })],
+  ['macOS Option+A (types "å")', () => chord(['Alt'], { key: '\u00e5', code: 'KeyA' })],
+  ['macOS Option+S (types "\u00df")', () => chord(['Alt'], { key: '\u00df', code: 'KeyS' })],
+  ['Alt chord with an ambiguous layout (no warning either)', () => chord(['Alt'], { key: 'a', code: 'KeyQ' })],
+  ['Alt+J', () => chord(['Alt'], J)],
+  ['Ctrl+J', () => chord(['Control'], J)],
+  ['Ctrl+Z', () => chord(['Control'], Z)],
+  ['Alt+Shift+R', () => chord(['Alt', 'Shift'], R)],
+  ['Ctrl+Shift+R', () => chord(['Control', 'Shift'], R)],
+  ['Alt+Shift+E', () => chord(['Alt', 'Shift'], E)],
+  ['Ctrl+Shift+E', () => chord(['Control', 'Shift'], E)],
+  ['Double Ctrl', doubleTap('Control')],
+  ['Double Alt', doubleTap('Alt')],
+  ['Double Shift', doubleTap('Shift')],
+  ['Space', () => chord([], SPACE)],
+  ['Shift+Space', () => chord(['Shift'], SPACE)],
+  ['Backspace', () => chord([], BACKSPACE)],
+  ['Delete', () => chord([], DELETE)],
+  ['a letter', () => chord([], { key: 'm', code: 'KeyM' })],
+  ['a digit', () => chord([], { key: '5', code: 'Digit5' })],
+];
+
+describe('shortcuts are disabled while typing in a text-entry control', () => {
+  describe.each(TEXT_ENTRY_CONTROLS)('focus in %s', (_name, create) => {
+    it.each(GESTURES)('%s does nothing and keeps its native behaviour', (_gesture, perform) => {
+      const chart = mountChart({ ticker: 'AAPL', selected: true, hovered: true });
+      const control = create(chart.el);
+      control.focus();
+      expect(document.activeElement).toBe(control);
+
+      const events = perform();
+
+      expect(trade.placeOrder).not.toHaveBeenCalled();
+      expectNoFlatten();
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(chart.onUpdateDrawings).not.toHaveBeenCalled();
+      expect(chart.onNavigateWatchlist).not.toHaveBeenCalled();
+      expect(chart.setShowEth).not.toHaveBeenCalled();
+      expect(chart.hook.result.current.isDrawingMode).toBe(false);
+      expect(chart.hook.result.current.keyboardAction.active).toBe(false);
+      expect(events.filter((e) => e.defaultPrevented).map((e) => `${e.type} ${e.key}`)).toEqual([]);
+    });
+  });
+
+  it('Escape in a field leaves the drawing tool alone', () => {
+    const chart = mountChart({ ticker: 'AAPL', selected: true });
+    chord(['Alt'], J);
+    input('number')(chart.el).focus();
+    const events = chord([], ESCAPE);
+    expect(chart.hook.result.current.isDrawingMode).toBe(true);
+    expect(events.some((e) => e.defaultPrevented)).toBe(false);
+  });
+
+  it('shortcuts work again as soon as focus leaves the field', () => {
+    const chart = mountChart({ ticker: 'AAPL', selected: true });
+    const size = input('number')(chart.el);
+    size.focus();
+    chord(['Alt'], Q);
+    expect(trade.placeOrder).not.toHaveBeenCalled();
+    size.blur();
+    chord(['Alt'], Q);
+    expect(trade.placeOrder).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('shortcuts are disabled during IME composition', () => {
+  const IME_FLAGS: [string, KeyboardEventInit][] = [
+    ['isComposing', { isComposing: true }],
+    ['keyCode 229', { keyCode: 229 }],
+  ];
+
+  it.each(IME_FLAGS)('a trade chord flagged with %s is ignored and not prevented', (_name, ime) => {
+    mountChart({ ticker: 'AAPL', selected: true });
+    const events = [fire('keydown', { ...Q, altKey: true, ...ime }), fire('keyup', { ...Q, altKey: true, ...ime })];
+    expect(trade.placeOrder).not.toHaveBeenCalled();
+    expect(events.some((e) => e.defaultPrevented)).toBe(false);
+  });
+
+  it.each(IME_FLAGS)('modifier releases flagged with %s never complete a double-tap', (_name, ime) => {
+    mountChart({ ticker: 'AAPL', selected: true });
+    const releases: KeyboardEvent[] = [];
+    for (let i = 0; i < 2; i++) {
+      fire('keydown', { key: 'Control', code: 'ControlLeft', ctrlKey: true });
+      tick(30);
+      releases.push(fire('keyup', { key: 'Control', code: 'ControlLeft', ...ime }));
+      tick(30);
+    }
+    expectNoFlatten();
+    expect(releases.some((e) => e.defaultPrevented)).toBe(false);
+  });
+});
+
+describe('controls that do not accept typing leave shortcuts on', () => {
+  describe.each(NON_TYPING_CONTROLS)('focus on %s', (_name, create) => {
+    const mountFocused = () => {
+      const chart = mountChart({ ticker: 'AAPL', selected: true, hovered: true });
+      const control = create(chart.el);
+      control.focus();
+      expect(document.activeElement).toBe(control);
+      return chart;
+    };
+
+    it('Alt+Q places an order', () => {
+      mountFocused();
+      chord(['Alt'], Q);
+      expect(trade.placeOrder).toHaveBeenCalledTimes(1);
+    });
+
+    it('double-taps close positions', () => {
+      mountFocused();
+      for (const mod of ['Control', 'Alt', 'Shift'] as Mod[]) {
+        doubleTap(mod)();
+        tick(600);
+      }
+      expect(trade.flattenSymbol).toHaveBeenCalledTimes(1);
+      expect(trade.flattenHalfSymbol).toHaveBeenCalledTimes(1);
+      expect(trade.closeClosestPosition).toHaveBeenCalledTimes(1);
+    });
+
+    it('Space, Backspace and Alt+J work', () => {
+      const chart = mountFocused();
+      chord([], SPACE);
+      chord([], BACKSPACE);
+      chord(['Alt'], J);
+      expect(chart.onNavigateWatchlist).toHaveBeenCalledWith(1);
+      expect(chart.onUpdateDrawings).toHaveBeenCalledWith('AAPL', 'rays', []);
+      expect(chart.hook.result.current.isDrawingMode).toBe(true);
+    });
   });
 });
