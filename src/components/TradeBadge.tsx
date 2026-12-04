@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { usePriceStore } from '../store/usePriceStore';
 import { ChartMarker } from '../lib/TradePlugin';
+import { useInstrumentCurrency } from '../hooks/useInstrumentCurrency';
+import { formatPnl } from '../lib/accountMetrics';
 
 interface TradeBadgeProps {
   marker: ChartMarker;
@@ -29,6 +31,9 @@ export function TradeBadge({
 }: TradeBadgeProps) {
   const currentPriceData = usePriceStore((state) => state.prices[marker.epic]);
   const currentPrice = marker.direction === 'BUY' ? currentPriceData?.bid : currentPriceData?.ask;
+  // The P&L below is price difference x size: in the instrument's currency. The
+  // chart showing the badge has already asked for its market details.
+  const currency = useInstrumentCurrency(marker.epic);
 
   const pnl = currentPrice !== undefined 
     ? (marker.direction === 'BUY' ? (currentPrice - marker.price) : (marker.price - currentPrice)) * marker.size
@@ -79,11 +84,11 @@ export function TradeBadge({
 
   let valueText = marker.label || 'ORDER';
   if (isPosition) {
-     valueText = `${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USD`;
+     valueText = formatPnl(pnl, currency, 'code');
   } else if (marker.parentPrice !== undefined) {
      const isSlBuy = marker.direction === 'BUY';
      const hitPnl = (marker.price - marker.parentPrice) * marker.size * (isSlBuy ? -1 : 1);
-     valueText = `${hitPnl >= 0 ? '+' : ''}${hitPnl.toFixed(2)} USD`;
+     valueText = formatPnl(hitPnl, currency, 'code');
   }
 
   return (

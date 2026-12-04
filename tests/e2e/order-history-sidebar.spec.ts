@@ -29,10 +29,11 @@ test.describe('Order History Sidebar (TDD)', () => {
     });
 
     // 1. Verify the trade is rendered in the sidebar
-    // We expect a sidebar item with text 'BTCUSD' and '+$500'
+    // We expect a sidebar item with text 'BTCUSD' and '+$500.00' ("+500.00"
+    // while the instrument currency is unknown)
     const tradeItem = page.locator('text=BTCUSD').locator('..');
     await expect(tradeItem).toBeVisible({ timeout: 2000 });
-    await expect(page.locator('text=+$500')).toBeVisible({ timeout: 2000 });
+    await expect(page.getByText(/^\+\$?500\.00$/)).toBeVisible({ timeout: 2000 });
 
     // 2. Setup interception or mock for chart range adjustment
     // Since we're using lightweight-charts, we might mock setVisibleLogicalRange

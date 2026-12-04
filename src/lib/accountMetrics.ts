@@ -52,6 +52,49 @@ export function deriveAccountMetrics(balance: Partial<AccountBalance> | null | u
   return { equity, margin, available, marginLevel, profitLoss };
 }
 
+const MAX_PNL_DECIMALS = 8;
+
+/** The currency's usual number of decimals (USD 2, JPY 0); 2 when unknown. */
+function currencyDecimals(currency?: string): number {
+  if (currency) {
+    try {
+      const { maximumFractionDigits } = new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions();
+      if (maximumFractionDigits !== undefined) return maximumFractionDigits;
+    } catch {
+      // Not an ISO 4217 code.
+    }
+  }
+  return 2;
+}
+
+/** The currency's decimals; more only so that a non-zero result is not shown as zero. */
+function pnlDecimals(size: number, base: number): number {
+  if (!(size >= 10 ** -MAX_PNL_DECIMALS) || Number(size.toFixed(base)) !== 0) return base;
+  return Math.min(MAX_PNL_DECIMALS, Math.ceil(-Math.log10(size)) + 1);
+}
+
+/**
+ * A profit or loss, always with its sign. `currency` is the one the figure is
+ * actually in: the account's for broker figures, the instrument's for figures
+ * computed from price differences. Without one, none is named.
+ * Style 'symbol' reads "-£3.50", 'code' reads "-3.50 GBP".
+ */
+export function formatPnl(value: number, currency?: string, style: 'symbol' | 'code' = 'symbol'): string {
+  const size = Math.abs(value);
+  const decimals = pnlDecimals(size, currencyDecimals(currency));
+  const sign = value < 0 && Number(size.toFixed(decimals)) !== 0 ? '-' : '+';
+  const digits = { minimumFractionDigits: decimals, maximumFractionDigits: decimals };
+  if (currency && style === 'symbol') {
+    try {
+      return sign + new Intl.NumberFormat('en-US', { style: 'currency', currency, ...digits }).format(size);
+    } catch {
+      // Not an ISO 4217 code: name it after the number instead.
+    }
+  }
+  const plain = sign + new Intl.NumberFormat('en-US', digits).format(size);
+  return currency ? `${plain} ${currency}` : plain;
+}
+
 /** Formats in the account's currency; never assumes one the payload did not name. */
 export function formatMoney(value: number, currency?: string): string {
   if (currency) {
