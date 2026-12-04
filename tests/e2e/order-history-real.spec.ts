@@ -15,6 +15,17 @@ test.describe('Order History & Netting Engine (Real Flow)', () => {
       });
     });
 
+    // Market details name the instrument currency the P&L is shown in.
+    await page.route('**/api/market/v1/markets*', route => route.fulfill({
+      status: 200,
+      json: {
+        marketDetails: ['AAPL', 'MSFT'].map(epic => ({
+          instrument: { epic, type: 'SHARES', currency: 'USD' },
+          snapshot: { decimalPlacesFactor: 2 },
+        })),
+      },
+    }));
+
     // Wait for the app to initialize its stores
     await page.waitForFunction(() => !!(window as any).__sessionStore);
 

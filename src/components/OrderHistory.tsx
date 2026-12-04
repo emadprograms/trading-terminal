@@ -3,11 +3,15 @@ import { Clock } from 'lucide-react';
 import { useTradeStore } from '../store/useTradeStore';
 import { useNettingStore } from '../store/useNettingStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { useCurrencyLookup } from '../hooks/useInstrumentCurrency';
+import { formatPnl } from '../lib/accountMetrics';
 
 export const OrderHistory: React.FC = () => {
   const executions = useTradeStore(state => state.executions);
   const trades = useNettingStore(state => state.trades);
   const syncFromExecutions = useNettingStore(state => state.syncFromExecutions);
+  // Realized P&L here is price difference x size: in each instrument's currency.
+  const currencyOf = useCurrencyLookup(trades.map(trade => trade.epic));
 
   useEffect(() => {
     if (executions && executions.length > 0) {
@@ -56,11 +60,8 @@ export const OrderHistory: React.FC = () => {
             {trades.map((trade, idx) => {
               const key = (trade as any).id || `${trade.epic}-${trade.openTime}-${idx}`;
               const isClosed = trade.status === 'CLOSED';
-              const pnlStr = trade.realizedPnL !== undefined ? trade.realizedPnL.toFixed(2) : '---';
-              const pnlAbs = trade.realizedPnL !== undefined ? Math.abs(trade.realizedPnL).toFixed(2) : '---';
               const pnlColor = trade.realizedPnL !== undefined && trade.realizedPnL >= 0 ? '#26a69a' : '#ef5350';
-              const pnlSign = trade.realizedPnL !== undefined && trade.realizedPnL >= 0 ? '+' : '';
-              
+
               return (
                 <div key={key} onClick={() => handleTradeClick(trade)} style={{
                   background: '#0f172a', padding: '8px 12px', display: 'flex',
@@ -70,7 +71,7 @@ export const OrderHistory: React.FC = () => {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontWeight: '600' }}>{trade.epic}</span>
                     <span style={{ color: pnlColor, fontWeight: '700' }}>
-                      {trade.realizedPnL !== undefined ? `${pnlSign}$${pnlAbs}` : '---'}
+                      {trade.realizedPnL !== undefined ? formatPnl(trade.realizedPnL, currencyOf(trade.epic)) : '---'}
                     </span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#94a3b8' }}>

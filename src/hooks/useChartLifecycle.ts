@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { IChartApi, ISeriesApi, MouseEventParams, Time, TickMarkType, IPriceLine } from 'lightweight-charts';
 import type { ActiveTrade, ChartBar, DrawType, RawBar, RayDrawing, RectDrawing, RectPoint, TickerDrawings, Timeframe, HistoryPrependState } from '../types';
-import { getTzForTicker } from '../lib/timezones';
+import { getTzForTicker, type TickerTz } from '../lib/timezones';
+import { useTickerTz } from './useTickerTz';
 import {
   applyTickToBars,
   getBucketTime,
@@ -9,6 +10,7 @@ import {
   mergeLiveBars,
   parseBarTimeSec,
   pruneLiveBars,
+  reclassifyLiveBars,
   type LiveBar,
 } from '../lib/live-bars';
 import { useChartInit } from './chart/useChartInit';
@@ -43,9 +45,9 @@ function useStableDrawings(drawings: TickerDrawings | undefined): TickerDrawings
   return ref.current;
 }
 
-/** Identifies what the price series currently displays (symbol, timeframe, session view). */
-const viewKey = (ticker: string, timeframe: Timeframe, showEth: boolean) =>
-  `${ticker}|${timeframe}|${showEth ? 'eth' : 'rth'}`;
+/** Identifies what the price series currently displays (symbol, timeframe, session view and rules). */
+const viewKey = (ticker: string, timeframe: Timeframe, showEth: boolean, tz: TickerTz) =>
+  `${ticker}|${timeframe}|${showEth ? 'eth' : 'rth'}|${tz}`;
 
 /**
  * Live (WebSocket-built) bars for one symbol+timeframe. Two views are kept so an
@@ -54,6 +56,8 @@ const viewKey = (ticker: string, timeframe: Timeframe, showEth: boolean) =>
  */
 interface LiveBarStore {
   key: string;
+  /** Session rules the bars were built under. */
+  tz: TickerTz;
   all: LiveBar[];
   rth: LiveBar[];
 }
@@ -109,6 +113,8 @@ export function useChartLifecycle({
   onFocus,
 }: UseChartLifecycleParams) {
   const stableDrawings = useStableDrawings(drawings);
+  // Changes when market details arrive and identify a US equity.
+  const tz = useTickerTz(ticker);
 
   const { 
     chartRef: initChartRef, 
@@ -259,17 +265,22 @@ export function useChartLifecycle({
   // viewKey() of the data currently on the series; null when the series is empty/cleared.
   const seriesContextRef = useRef<string | null>(null);
   const appliedDataRef = useRef<{ data: ChartBar[]; view: string } | null>(null);
-  const liveStoreRef = useRef<LiveBarStore>({ key: '', all: [], rth: [] });
+  const liveStoreRef = useRef<LiveBarStore>({ key: '', tz: 'UTC', all: [], rth: [] });
   const getLiveStore = (storeTicker: string, storeTf: Timeframe): LiveBarStore => {
     const key = `${storeTicker}|${storeTf}`;
-    if (liveStoreRef.current.key !== key) {
-      liveStoreRef.current = { key, all: [], rth: [] };
+    const storeTz = getTzForTicker(storeTicker);
+    const store = liveStoreRef.current;
+    if (store.key !== key) {
+      liveStoreRef.current = { key, tz: storeTz, all: [], rth: [] };
+    } else if (store.tz !== storeTz) {
+      liveStoreRef.current = { key, tz: storeTz, ...reclassifyLiveBars(store.all, storeTicker, storeTf) };
     }
     return liveStoreRef.current;
   };
   const lastTickerRef = useRef(ticker);
   const lastTfRef = useRef(timeframe);
   const lastEthRef = useRef(showEth);
+  const lastTzRef = useRef(tz);
   
   const isDrawingModeRef = useRef(isDrawingMode);
   const currentTickerRef = useRef(ticker);
@@ -299,7 +310,6 @@ export function useChartLifecycle({
   // Update chart timezone and timeframe-aware formatters
   useEffect(() => {
     if (!initChartRef.current) return;
-    const tz = getTzForTicker(ticker);
     initChartRef.current.applyOptions({
       localization: {
         timeFormatter: (time: Time) => {
@@ -319,7 +329,7 @@ export function useChartLifecycle({
         }
       }
     });
-  }, [ticker, timeframe]);
+  }, [ticker, timeframe, tz]);
 
   // Update effect for ghost rectangle
   useEffect(() => {
@@ -340,7 +350,7 @@ export function useChartLifecycle({
     const chart = initChartRef.current;
     if (!priceSeries || !volumeSeries || !chart) return;
 
-    const currentView = viewKey(ticker, timeframe, showEth);
+    const currentView = viewKey(ticker, timeframe, showEth, tz);
 
     if (chartData.length === 0) {
       // The symbol/timeframe/session view changed and its data is not loaded yet:
@@ -387,7 +397,8 @@ export function useChartLifecycle({
 
     const isSameContext = lastTickerRef.current === ticker &&
                           lastTfRef.current === timeframe &&
-                          lastEthRef.current === showEth;
+                          lastEthRef.current === showEth &&
+                          lastTzRef.current === tz;
     const previousCount = typeof priceSeries.data === 'function'
       ? (priceSeries.data()?.length ?? 0)
       : lastDataCountRef.current;
@@ -426,6 +437,7 @@ export function useChartLifecycle({
     lastTickerRef.current = ticker;
     lastTfRef.current = timeframe;
     lastEthRef.current = showEth;
+    lastTzRef.current = tz;
 
     // ALWAYS schedule hydration after successful setData.
     // Previously gated by `if (!isHydrated)`, but on cache hits the stale closure
@@ -435,16 +447,14 @@ export function useChartLifecycle({
     requestAnimationFrame(() => {
       setIsHydrated(true);
     });
-    // Deliberately keyed on chartData only: ticker/timeframe/showEth are read from
-    // the render that produced this chartData, so they describe the same context.
+    // Deliberately keyed on chartData only: ticker/timeframe/showEth/tz are read
+    // from the render that produced this chartData, so they describe the same context.
   }, [chartData, syncViewport]);
 
   // 3b. Refresh shading plugin when ticker/timeframe/ETH changes
   useEffect(() => {
-    const tz = getTzForTicker(ticker);
-    const isET = tz === 'America/New_York';
-    updateShadingConfig(isET);
-  }, [ticker, timeframe, showEth, updateShadingConfig]);
+    updateShadingConfig(tz === 'America/New_York');
+  }, [ticker, timeframe, showEth, tz, updateShadingConfig]);
 
 
   // Handle Chart Navigation Event from Order History
@@ -639,7 +649,7 @@ export function useChartLifecycle({
 
     const effectTicker = ticker;
     const effectTimeframe = timeframe;
-    const effectView = viewKey(effectTicker, effectTimeframe, showEth);
+    const effectView = viewKey(effectTicker, effectTimeframe, showEth, tz);
     // Only ticks that arrive after this subscription are folded in.
     let lastSeen = usePriceStore.getState().prices[effectTicker];
 
@@ -736,7 +746,7 @@ export function useChartLifecycle({
     return () => {
       unsubscribe();
     };
-  }, [ticker, timeframe, showEth, initPriceSeriesRef.current, initVolumeSeriesRef.current]);
+  }, [ticker, timeframe, showEth, tz, initPriceSeriesRef.current, initVolumeSeriesRef.current]);
 
   return {
     volumeSeriesRef: initVolumeSeriesRef,

@@ -3,7 +3,7 @@ import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore
 import { useSessionStore } from '../store/useSessionStore';
 
 /** Asks for market details of the epics on screen (again after a new session). */
-function useMarketDetails(epics: readonly string[]) {
+export function useMarketDetails(epics: readonly string[]) {
   const sessionToken = useSessionStore(state => state.cst);
   const key = epics.filter(Boolean).join(',');
   useEffect(() => {

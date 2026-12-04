@@ -4,6 +4,7 @@ import { wsManager } from '../../src/lib/ws-manager';
 import { fetchMarketData, fetchHistoricalChunk } from '../../src/lib/db';
 import { usePriceStore } from '../../src/store/usePriceStore';
 import { useAlertStore } from '../../src/store/useAlertStore';
+import { seedUsShares } from '../helpers/instruments';
 
 /**
  * B4: tick buffering must be per sync request and must not freeze the live
@@ -124,6 +125,7 @@ describe('30-min companion cache (B5)', () => {
   afterEach(() => vi.useRealTimers());
 
   it('does not cache a failed companion fetch and retries it on the next sync', async () => {
+    seedUsShares('ZZC5'); // only US equities have a companion
     let companionCalls = 0;
     vi.mocked(fetchMarketData).mockImplementation(async (_t: string, _to: string, _n?: number, tf?: string) => {
       if (tf === '30min') {

@@ -79,11 +79,11 @@ export function getBucketTime(timestampMs: number, tf: Timeframe, ticker: string
 /**
  * Whether a tick belongs to the RTH-only view of `ticker` on `timeframe`.
  *
- * Mirrors how the REST view is filtered: intraday bars are session-tagged by
- * their bucket START (data-adapter.ts) and filtered with `session === 'RTH'`,
- * so a tick is RTH iff its bucket start is RTH. The 1D RTH view is resampled
- * from RTH 30-min bars, so 1D probes the tick's 30-min bucket. Non-ET (UTC)
- * instruments have no session split.
+ * Mirrors how the REST view of a US equity is filtered: intraday bars are
+ * session-tagged by their bucket START (data-adapter.ts) and filtered with
+ * `session === 'RTH'`, so a tick is RTH iff its bucket start is RTH. The 1D RTH
+ * view is resampled from RTH 30-min bars, so 1D probes the tick's 30-min bucket.
+ * Instruments not identified as US equities (UTC) have no session split.
  */
 export function isRthTick(timestampMs: number, ticker: string, timeframe: Timeframe): boolean {
   if (getTzForTicker(ticker) !== 'America/New_York') return true;
@@ -92,6 +92,18 @@ export function isRthTick(timestampMs: number, ticker: string, timeframe: Timefr
 }
 
 export type LiveBar = FormattedBar;
+
+/**
+ * Live bars rebuilt after an instrument's session rules changed (it was
+ * classified after ticks had arrived). Intraday buckets are the same under both
+ * rules, so only the RTH view is derived again. A daily bar was dated and mixed
+ * under the old rules and cannot be split again: it is dropped, REST history and
+ * later ticks cover the day.
+ */
+export function reclassifyLiveBars(all: LiveBar[], ticker: string, tf: Timeframe): { all: LiveBar[]; rth: LiveBar[] } {
+  if (tf === '1D') return { all: [], rth: [] };
+  return { all, rth: all.filter(bar => isRthTick(bar.time * 1000, ticker, tf)).map(bar => ({ ...bar })) };
+}
 
 /** Upper bound on retained live bars per store (~3.5 days of 1-min bars). */
 export const MAX_LIVE_BARS = 5000;

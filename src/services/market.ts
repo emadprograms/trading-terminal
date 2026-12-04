@@ -2,11 +2,17 @@ import { api } from './client';
 import { Timeframe, CapitalCandle, MarketSearchResult } from '../types';
 import { mapTimeframeToResolution } from '../lib/api-utils';
 import { MAX_PRECISION } from '../lib/pricePrecision';
+import type { InstrumentDetails } from '../lib/instrumentClass';
 
 export interface FetchOptions {
   max?: number;
   from?: string; // ISO string
   to?: string;   // ISO string
+}
+
+export interface MarketDetails {
+  precisions: Record<string, number>;
+  instruments: Record<string, InstrumentDetails>;
 }
 
 /**
@@ -74,12 +80,14 @@ export const marketApi = {
   },
 
   /**
-   * Price decimals per epic, from the broker's market details
-   * (`snapshot.decimalPlacesFactor`). Epics without a usable value are omitted.
+   * The broker's market details for several epics: price decimals
+   * (`snapshot.decimalPlacesFactor`) and what classifies each instrument
+   * (`instrument.type`, `currency`, `openingHours`). Epics the response says
+   * nothing usable about are omitted.
    *
    * @param epics - Up to 50 asset identifiers
    */
-  async fetchPrecisions(epics: string[]): Promise<Record<string, number>> {
+  async fetchMarketDetails(epics: string[]): Promise<MarketDetails> {
     const response = await api.get('market/v1/markets', {
       searchParams: { epics: epics.join(',') },
       throwHttpErrors: false,
@@ -88,15 +96,25 @@ export const marketApi = {
       throw new Error(`Failed to fetch market details: ${response.status}`);
     }
     const data = await response.json() as any;
-    const precisions: Record<string, number> = {};
-    for (const details of Array.isArray(data?.marketDetails) ? data.marketDetails : []) {
-      const epic = details?.instrument?.epic;
-      const decimals = details?.snapshot?.decimalPlacesFactor;
-      if (typeof epic === 'string' && Number.isInteger(decimals) && decimals >= 0 && decimals <= MAX_PRECISION) {
-        precisions[epic] = decimals;
+    const result: MarketDetails = { precisions: {}, instruments: {} };
+    for (const entry of Array.isArray(data?.marketDetails) ? data.marketDetails : []) {
+      const instrument = entry?.instrument;
+      const epic = instrument?.epic;
+      if (typeof epic !== 'string') continue;
+
+      const decimals = entry?.snapshot?.decimalPlacesFactor;
+      if (Number.isInteger(decimals) && decimals >= 0 && decimals <= MAX_PRECISION) {
+        result.precisions[epic] = decimals;
       }
+
+      const { type, currency, openingHours } = instrument;
+      result.instruments[epic] = {
+        type: typeof type === 'string' ? type : undefined,
+        currency: typeof currency === 'string' && currency ? currency : undefined,
+        openingHours: openingHours && typeof openingHours === 'object' ? openingHours : undefined,
+      };
     }
-    return precisions;
+    return result;
   },
 
   /**

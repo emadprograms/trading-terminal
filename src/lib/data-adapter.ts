@@ -1,12 +1,12 @@
 import { CapitalCandle, RawBar } from '../types';
 
-import { getSessionType } from './timezones';
+import { getUsSessionType } from './timezones';
 
 /**
  * Transforms Capital.com API candles into the internal RawBar format.
  * Defaults to using 'bid' prices for chart rendering.
  */
-export function transformCapitalCandleToRawBar(candle: CapitalCandle, ticker: string, useAsk = false): RawBar {
+export function transformCapitalCandleToRawBar(candle: CapitalCandle, useAsk = false): RawBar {
   const priceKey = useAsk ? 'ask' : 'bid';
   
   // Capital.com provides snapshotTimeUTC (e.g. "2024-01-15T14:30:00").
@@ -32,13 +32,15 @@ export function transformCapitalCandleToRawBar(candle: CapitalCandle, ticker: st
     low: getPrice(candle.lowPrice, priceKey),
     close: getPrice(candle.closePrice, priceKey),
     volume: candle.lastTradedVolume ?? 0, // Fallback to 0 if not provided
-    session: getSessionType(date.getTime() / 1000, ticker),
+    // By the New York clock alone: whether the instrument has US sessions at all
+    // is decided where the tag is used, since that can become known after the fetch.
+    session: getUsSessionType(date.getTime() / 1000),
   };
 }
 
-export function transformCapitalCandles(candles: CapitalCandle[], ticker: string, useAsk = false): RawBar[] {
+export function transformCapitalCandles(candles: CapitalCandle[], useAsk = false): RawBar[] {
   console.log("data-adapter input candles:", JSON.stringify(candles.slice(0, 2)));
-  const transformed = candles.map(c => transformCapitalCandleToRawBar(c, ticker, useAsk));
+  const transformed = candles.map(c => transformCapitalCandleToRawBar(c, useAsk));
   console.log("data-adapter output bars:", JSON.stringify(transformed.slice(0, 2)));
   
   // Sort in ascending order by time string (which is lexicographically sortable)

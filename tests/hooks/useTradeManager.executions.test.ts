@@ -4,6 +4,7 @@ import { useTradeManager } from '../../src/hooks/useTradeManager';
 import { useTradeStore } from '../../src/store/useTradeStore';
 import type { Execution } from '../../src/types/trade';
 import type { ChartBar, Timeframe } from '../../src/types';
+import { seedUsShares } from '../helpers/instruments';
 
 /**
  * Regression tests for issue (2) of chart-execution-markers:
@@ -71,6 +72,7 @@ function setup(opts: {
 const execMarkers = (markers: any[]) => markers.filter(m => m.type === 'EXECUTION');
 
 beforeEach(() => {
+  seedUsShares('AAPL');
   useTradeStore.setState({ executions: [], positions: [], pendingOrders: {} } as any);
 });
 

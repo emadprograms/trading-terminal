@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useChartLifecycle } from '../../src/hooks/useChartLifecycle';
 import { usePriceStore } from '../../src/store/usePriceStore';
 import type { ChartBar } from '../../src/types';
+import { seedUsShares } from '../helpers/instruments';
 
 /**
  * Regression tests for the live-candle pipeline in useChartLifecycle:
@@ -152,6 +153,7 @@ const REST_1MIN: ChartBar[] = [
 describe('useChartLifecycle live candles', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    seedUsShares('AAPL', 'MSFT');
     h.priceSeriesRef.current = h.makeSeries();
     h.volumeSeriesRef.current = h.makeSeries();
     usePriceStore.setState({ prices: {} });

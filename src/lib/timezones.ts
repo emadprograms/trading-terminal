@@ -1,24 +1,21 @@
-const KNOWN_UTC_TICKERS = new Set([
-  'BTC', 'ETH', 'SOL', 'ADA', 'XRP', 'DOT', 'DOGE', 'AVAX', 'LINK', 'LTC'
-]);
+import { useInstrumentDetailsStore } from '../store/useInstrumentDetailsStore';
+import { isUsEquity, type InstrumentDetails } from './instrumentClass';
 
-export function getTzForTicker(ticker: string): string {
-  if (!ticker) return 'UTC';
-  
-  const t = ticker.toUpperCase();
-  
-  if (
-    t.includes('USD') || 
-    t.includes('/') || 
-    KNOWN_UTC_TICKERS.has(t) ||
-    t.startsWith('^') || 
-    t.startsWith('/') || 
-    t.startsWith('=')
-  ) {
-    return 'UTC';
-  }
+export type TickerTz = 'UTC' | 'America/New_York';
+export type SessionType = 'PRE' | 'RTH' | 'POST' | 'OTHER';
 
-  return 'America/New_York';
+/** New York (US session rules) only for an identified US equity; otherwise 24h UTC. */
+export function tzForDetails(details: InstrumentDetails | undefined): TickerTz {
+  return isUsEquity(details) ? 'America/New_York' : 'UTC';
+}
+
+/**
+ * Time zone of an instrument according to what is known right now. Market details
+ * arrive after the first render: anything memoised or drawn from this must also
+ * depend on `useTickerTz`.
+ */
+export function getTzForTicker(ticker: string): TickerTz {
+  return tzForDetails(useInstrumentDetailsStore.getState().details[ticker]);
 }
 
 export function getTzLabel(tz: string): string {
@@ -52,10 +49,8 @@ function getNewYorkOffsetMinutes(timestamp: number): number {
   return offset;
 }
 
-export function getSessionType(timestamp: number, ticker: string): 'PRE' | 'RTH' | 'POST' | 'OTHER' {
-  const tz = getTzForTicker(ticker);
-  if (tz === 'UTC') return 'RTH';
-
+/** The US equity session a moment falls in, by the New York clock. */
+export function getUsSessionType(timestamp: number): SessionType {
   const date = new Date(timestamp * 1000);
   const totalMinutesUTC = date.getUTCHours() * 60 + date.getUTCMinutes();
   let totalMinutes = totalMinutesUTC + getNewYorkOffsetMinutes(timestamp);
@@ -66,4 +61,10 @@ export function getSessionType(timestamp: number, ticker: string): 'PRE' | 'RTH'
   if (totalMinutes >= 570 && totalMinutes < 960) return 'RTH';
   if (totalMinutes >= 960 && totalMinutes < 1200) return 'POST';
   return 'OTHER';
+}
+
+/** Session of a moment for one instrument; instruments without US sessions are always 'RTH'. */
+export function getSessionType(timestamp: number, ticker: string): SessionType {
+  if (getTzForTicker(ticker) === 'UTC') return 'RTH';
+  return getUsSessionType(timestamp);
 }

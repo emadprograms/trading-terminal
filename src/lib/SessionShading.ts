@@ -13,7 +13,7 @@ import type {
 } from 'lightweight-charts';
 import type { Timeframe, ChartTarget, ChartScope } from '../types';
 
-import { getSessionType } from './timezones';
+import { getUsSessionType } from './timezones';
 
 
 interface ShadedBar {
@@ -173,7 +173,7 @@ export class SessionShadingPlugin implements ISeriesPrimitive<Time> {
         bars.push({
             time: d.time,
             x: timeScale.timeToCoordinate(d.time),
-            type: getSessionType(d.time as number, this._isET ? 'AAPL' : 'BTC')
+            type: getUsSessionType(d.time as number) // only reached for US charts (_isET)
         });
     }
     

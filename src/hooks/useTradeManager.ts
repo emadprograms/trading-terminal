@@ -4,6 +4,7 @@ import type { DataChangedScope, ISeriesApi, MismatchDirection } from 'lightweigh
 import type { ChartBar, Timeframe } from '../types';
 import { findSeriesBarAtTime, getExecutionArrowScale, type TradePlugin, type ChartMarker } from '../lib/TradePlugin';
 import { barTimeToSeconds, buildExecutionMarkers, indexSeriesBars } from '../lib/executionMarkers';
+import { useTickerTz } from './useTickerTz';
 
 interface UseTradeManagerParams {
   ticker: string;
@@ -209,9 +210,11 @@ export function useTradeManager({
     };
   }, [priceSeriesRef, priceSeries, pluginVersion]);
 
+  // Which fills are shown, and on which daily bar, depends on the instrument's session rules.
+  const tz = useTickerTz(ticker);
   const lastExecutionMarkersRef = useRef<{ key: string; markers: ChartMarker[] }>({ key: '', markers: [] });
   const executionMarkers = useMemo((): ChartMarker[] => {
-    const contextKey = `${ticker}|${timeframe}|${showEth}`;
+    const contextKey = `${ticker}|${timeframe}|${showEth}|${tz}`;
     if (tickerExecutions.length === 0) return [];
 
     const series = priceSeriesRef.current;
@@ -237,7 +240,7 @@ export function useTradeManager({
     lastExecutionMarkersRef.current = { key: contextKey, markers };
     return markers;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tickerExecutions, ticker, timeframe, showEth, chartData, seriesDataVersion, priceSeries]);
+  }, [tickerExecutions, ticker, timeframe, showEth, tz, chartData, seriesDataVersion, priceSeries]);
 
   // Map to ChartMarkers
   // Calculate base markers synchronously via useMemo to prevent race conditions and missing updates
