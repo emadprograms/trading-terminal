@@ -16,6 +16,7 @@ vi.mock('../../../src/lib/sync-coordinator', () => ({
 vi.mock('../../../src/lib/db');
 vi.mock('../../../src/lib/ws-manager', () => ({
   wsManager: {
+    subscribe: vi.fn(),
     unsubscribe: vi.fn(),
     onConnect: vi.fn(() => vi.fn())
   }
