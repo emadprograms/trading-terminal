@@ -134,8 +134,8 @@ describe('useTradeStore - Execution Dedup (phantom markers fix)', () => {
     expect(state.executions).toHaveLength(0);
   });
 
-  it('syncExecutions deduplicates by dealId+action, not by id', async () => {
-    // Seed with an execution that has the OLD id format (from syncPositions/addPosition)
+  it('syncExecutions replaces a locally recorded execution with its history record (same dealId+action, same time)', async () => {
+    // Seed with a locally recorded execution (no `source`), OLD id format
     useTradeStore.setState({
       executions: [
         {

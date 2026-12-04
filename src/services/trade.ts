@@ -165,56 +165,60 @@ export const tradeApi = {
   /**
    * Fetch all open positions.
    * GET /api/v1/positions
+   *
+   * Rejects on ANY failure (HTTP error, network error, malformed body). An empty
+   * array means the broker reported a flat account — never "the request failed".
    */
   async fetchPositions(): Promise<any[]> {
-    try {
-      const data = await fetchTradeApi('get', `order/v1/positions?_t=${Date.now()}`);
-      return data.positions || [];
-    } catch (error: any) {
-      console.error('[TradeAPI] Failed to fetch positions:', error);
-      return [];
-    }
+    const data = await fetchTradeApi('get', `order/v1/positions?_t=${Date.now()}`);
+    return requireArrayField(data, 'positions', 'GET order/v1/positions');
   },
 
   /**
    * Fetch all working orders.
    * GET /api/v1/workingorders
+   *
+   * Rejects on ANY failure; an empty array means "no working orders".
    */
   async fetchWorkingOrders(): Promise<any[]> {
-    try {
-      const data = await fetchTradeApi('get', `order/v1/workingorders?_t=${Date.now()}`);
-      return data.workingOrders || [];
-    } catch (error: any) {
-      console.error('[TradeAPI] Failed to fetch working orders:', error);
-      return [];
-    }
+    const data = await fetchTradeApi('get', `order/v1/workingorders?_t=${Date.now()}`);
+    return requireArrayField(data, 'workingOrders', 'GET order/v1/workingorders');
   },
 
   /**
    * Fetch detailed activity history for executions.
    * GET /api/v1/history/activity
+   *
+   * Rejects on failure; callers decide whether a partial history is acceptable.
    */
   async fetchActivityHistory(lastPeriodSeconds = 86400): Promise<any[]> {
-    try {
-      const data = await fetchTradeApi('get', `order/v1/history/activity?detailed=true&lastPeriod=${lastPeriodSeconds}&_t=${Date.now()}`);
-      return data.activities || [];
-    } catch (error: any) {
-      console.error('[TradeAPI] Failed to fetch activity history:', error);
-      return [];
-    }
+    const data = await fetchTradeApi('get', `order/v1/history/activity?detailed=true&lastPeriod=${lastPeriodSeconds}&_t=${Date.now()}`);
+    return requireArrayField(data, 'activities', 'GET order/v1/history/activity');
   },
 
   /**
    * Fetch detailed activity history for a specific date range.
    * GET /api/v1/history/activity
+   *
+   * Rejects on failure; callers decide whether a partial history is acceptable.
    */
   async fetchActivityHistoryRange(from: string, to: string): Promise<any[]> {
-    try {
-      const data = await fetchTradeApi('get', `order/v1/history/activity?detailed=true&from=${from}&to=${to}&_t=${Date.now()}`);
-      return data.activities || [];
-    } catch (error: any) {
-      console.error('[TradeAPI] Failed to fetch activity history range:', error);
-      return [];
-    }
+    const data = await fetchTradeApi('get', `order/v1/history/activity?detailed=true&from=${from}&to=${to}&_t=${Date.now()}`);
+    return requireArrayField(data, 'activities', 'GET order/v1/history/activity');
   },
 };
+
+/**
+ * Snapshot endpoints always return their list field (empty when there is nothing).
+ * A response without it (proxy error page, empty/non-JSON body) is a failed read,
+ * not an empty account, so it must not be turned into [].
+ */
+function requireArrayField(data: any, field: string, label: string): any[] {
+  const value = data?.[field];
+  if (!Array.isArray(value)) {
+    const msg = `${label}: response has no "${field}" array`;
+    console.error(`[TradeAPI] ${msg}`);
+    throw new Error(msg);
+  }
+  return value;
+}

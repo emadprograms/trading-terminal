@@ -79,4 +79,10 @@ export interface Execution {
   timestamp: number;
   action: 'ENTRY' | 'EXIT';
   openPrice?: number;
+  /**
+   * 'history' = derived from broker activity history (authoritative).
+   * Anything else (undefined/'local') = recorded locally, e.g. on a confirmed close;
+   * syncExecutions replaces it with the matching history record once that arrives.
+   */
+  source?: 'history' | 'local';
 }

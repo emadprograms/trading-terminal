@@ -3,6 +3,16 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { toast } from 'sonner';
 import { Order, Position, OrderStatus, TradeConfirmation, Execution } from '../types/trade';
 import { tradeApi, MarketOrderParams, LimitOrderParams } from '../services/trade';
+import {
+  nextSyncSeq, isStaleSync, markSyncApplied, mapRawPosition, mergePositions, reconcilePendingOrders,
+  pruneTerminalOrders, isConfirmableDealReference, mapActivitiesToExecutions, mergeExecutions,
+} from './tradeSync';
+
+// Sync-integrity API (see ./tradeSync). markRecentlyClosed is for the flatten/close/cancel paths.
+export {
+  markRecentlyClosed, isRecentlyClosed, clearRecentlyClosed,
+  RECENTLY_CLOSED_TTL_MS, MAX_TERMINAL_ORDERS, TERMINAL_ORDER_TTL_MS,
+} from './tradeSync';
 
 interface TradeState {
   pendingOrders: Record<string, Order>;
@@ -792,125 +802,46 @@ export const useTradeStore = create<TradeState>()(
       },
 
       syncPositions: async () => {
+        // Snapshot of local state when the request is issued: anything that differs from it
+        // when the response arrives was changed locally in the meantime and wins over the
+        // (older) broker snapshot.
+        const seq = nextSyncSeq();
+        const { positions: positionsBefore, pendingOrders: ordersBefore } = get();
+
+        let rawPositions: any[];
+        let rawOrders: any[];
         try {
-          const rawPositions = await tradeApi.fetchPositions();
-          const rawOrders = await tradeApi.fetchWorkingOrders();
-
-          const mappedPositions: Position[] = rawPositions.map(raw => {
-            const p = raw.position || raw;
-            const m = raw.market || raw;
-              const rawDate = p.createdDate || p.timestamp;
-              let timestamp = Date.now();
-              if (rawDate) {
-                const dateStr = String(rawDate);
-                timestamp = new Date(dateStr.includes('T') && !dateStr.endsWith('Z') ? `${dateStr}Z` : dateStr).getTime();
-              }
-              
-            return {
-              dealId: p.dealId,
-              epic: m.epic || p.epic,
-              size: p.size,
-              direction: p.direction,
-              entryPrice: p.level || p.entryPrice || 0,
-              stopLevel: p.stopLevel,
-              profitLevel: p.profitLevel,
-              timestamp,
-            };
-          });
-
-          const state = get();
-          const updatedPending = { ...state.pendingOrders };
-
-          rawOrders.forEach(raw => {
-            const data = raw.workingOrderData || raw;
-            const m = raw.marketData || raw.market || raw;
-            const dealRef = data.dealReference || data.dealId;
-            
-            if (updatedPending[dealRef]) {
-              // Update optimistic order with real dealId
-              updatedPending[dealRef] = {
-                ...updatedPending[dealRef],
-                dealId: data.dealId,
-                workingOrderId: data.dealId,
-                size: updatedPending[dealRef].size || data.size || data.orderSize || 0
-              };
-            } else {
-              const rawDate = data.createdDate || data.timestamp;
-              let timestamp = Date.now();
-              if (rawDate) {
-                const dateStr = String(rawDate);
-                timestamp = new Date(dateStr.includes('T') && !dateStr.endsWith('Z') ? `${dateStr}Z` : dateStr).getTime();
-              }
-
-              updatedPending[dealRef] = {
-                dealReference: dealRef,
-                dealId: data.dealId,
-                workingOrderId: data.dealId,
-                epic: m.epic || data.epic,
-                size: data.size || data.orderSize || 0,
-                level: data.level || data.orderLevel,
-                type: data.type || 'LIMIT',
-                direction: data.direction,
-                status: 'PENDING',
-                timestamp,
-              };
-            }
-          });
-
-          // Cleanup stale pending orders (older than 5s) that are no longer returned by the API
-          const now = Date.now();
-          Object.values(updatedPending).forEach(o => {
-            if (o.status === 'PENDING') {
-              const isStillInApi = rawOrders.some(raw => {
-                 const data = raw.workingOrderData || raw;
-                 return (data.dealReference === o.dealReference) || (data.dealId && data.dealId === o.dealId);
-              });
-              if (!isStillInApi && (now - o.timestamp > 5000)) {
-                 delete updatedPending[o.dealReference];
-              }
-            }
-          });
-          
-          const newExecutions: Execution[] = [];
-          const priceStore = (await import('./usePriceStore')).usePriceStore;
-
-          // NOTE: ENTRY execution creation has been intentionally removed from syncPositions.
-          // syncExecutions() is the SINGLE source of truth for historical execution markers.
-          // This prevents duplicate markers caused by different ID formats between the two paths.
-
-          // Detect closed positions (EXIT) — real-time signal, kept here for immediate feedback
-          state.positions.forEach(p => {
-            const stillExists = mappedPositions.some(newPos => newPos.dealId === p.dealId);
-            if (!stillExists) {
-              const execExists = state.executions.some(e => e.dealId === p.dealId && e.action === 'EXIT');
-              if (!execExists) {
-                const currentPriceObj = priceStore.getState().prices[p.epic];
-                const exitPrice = currentPriceObj 
-                    ? (p.direction === 'BUY' ? currentPriceObj.bid : currentPriceObj.ask) 
-                    : p.entryPrice;
-
-                newExecutions.push({
-                  id: `${p.dealId}_EXIT_${Date.now()}`,
-                  dealId: p.dealId,
-                  epic: p.epic,
-                  size: p.size,
-                  price: exitPrice,
-                  direction: p.direction === 'BUY' ? 'SELL' : 'BUY',
-                  timestamp: Date.now(),
-                  action: 'EXIT'
-                });
-              }
-            }
-          });
-
-          set(state => ({
-            positions: mappedPositions,
-            executions: newExecutions.length > 0 ? [...state.executions, ...newExecutions] : state.executions,
-            pendingOrders: updatedPending
-          }));
-          
+          [rawPositions, rawOrders] = await Promise.all([
+            tradeApi.fetchPositions(),
+            tradeApi.fetchWorkingOrders(),
+          ]);
         } catch (error) {
-          console.error('[TradeStore] Failed to sync positions:', error);
+          // A failed read says nothing about the account (429/5xx/timeout/401): keep state as-is.
+          console.error('[TradeStore] syncPositions: snapshot fetch failed, keeping current state:', error);
+          return;
+        }
+
+        if (isStaleSync(seq)) {
+          console.warn(`[TradeStore] syncPositions: dropping stale snapshot #${seq}; a newer one was already applied.`);
+          return;
+        }
+
+        try {
+          const serverPositions = rawPositions
+            .map(mapRawPosition)
+            .filter((p): p is Position => p !== null);
+          const now = Date.now();
+
+          // No awaits between reading current state and writing it (no lost updates).
+          // No EXIT executions here: a position missing from a snapshot is not a fill.
+          // Real exits come from syncExecutions (activity history) or confirmed closes.
+          markSyncApplied(seq);
+          set(state => ({
+            positions: mergePositions(serverPositions, state.positions, positionsBefore, state.closingDealIds),
+            pendingOrders: reconcilePendingOrders(rawOrders, state.pendingOrders, ordersBefore, now),
+          }));
+        } catch (error) {
+          console.error('[TradeStore] syncPositions: failed to apply snapshot, keeping current state:', error);
         }
       },
 
@@ -935,56 +866,31 @@ export const useTradeStore = create<TradeState>()(
           for (let i = 0; i < effectiveDays; i++) {
             const toDate = new Date(Date.now() - i * 24 * 3600 * 1000);
             const fromDate = new Date(Date.now() - (i + 1) * 24 * 3600 * 1000);
-            
-            const chunk = await tradeApi.fetchActivityHistoryRange(formatIso(fromDate), formatIso(toDate));
-            if (Array.isArray(chunk)) {
-              allActivities.push(...chunk);
+            const from = formatIso(fromDate);
+            const to = formatIso(toDate);
+
+            // The merge below is additive (it never deletes history), so a failed chunk only
+            // means "no new data for that day" and the remaining days are still useful.
+            try {
+              const chunk = await tradeApi.fetchActivityHistoryRange(from, to);
+              if (Array.isArray(chunk)) {
+                allActivities.push(...chunk);
+              }
+            } catch (error) {
+              console.error(`[TradeStore] syncExecutions: activity ${from}..${to} failed, skipping chunk:`, error);
             }
           }
 
-          const mapped: Execution[] = allActivities
-            .filter(a => {
-              const isValidType = a.type === 'POSITION';
-              const isFilledStatus = ['ACCEPTED', 'EXECUTED', 'FILLED', 'OPENED', 'CLOSED'].includes(a.status);
-              return isValidType && isFilledStatus && a.details && (a.details.level || a.details.openPrice);
-            })
-            .map(a => {
-              const d = a.details;
-              const rawDate = a.dateUTC || a.date;
-              let timestamp = Date.now();
-              if (rawDate) {
-                const dateStr = rawDate.endsWith('Z') ? rawDate : `${rawDate}Z`;
-                timestamp = new Date(dateStr).getTime();
-              }
-              return {
-                id: `${a.dealId}_${d.direction}_${timestamp}`,
-                dealId: a.dealId,
-                epic: a.epic || '',
-                size: Math.abs(d.size || 0),
-                price: d.level || d.openPrice || 0,
-                direction: d.direction,
-                timestamp,
-                action: d.openPrice ? 'EXIT' : 'ENTRY',
-                openPrice: d.openPrice
-              };
-            });
+          if (allActivities.length === 0) return;
 
-          set(state => {
-            // Dedup by dealId+action (not by id) to collapse entries from different code paths
-            // that may have different ID formats. syncExecutions data wins over stale entries.
-            const dedupMap = new Map<string, Execution>();
-            // First, add existing executions (from localStorage or other paths)
-            state.executions.forEach(e => {
-              const key = `${e.dealId}_${e.action}`;
-              dedupMap.set(key, e);
-            });
-            // Then overwrite with syncExecutions data (authoritative source)
-            mapped.forEach(e => {
-              const key = `${e.dealId}_${e.action}`;
-              dedupMap.set(key, e);
-            });
-            return { executions: Array.from(dedupMap.values()) };
-          });
+          set(state => ({
+            // One execution per fill (partial closes / scale-ins stay separate); locally
+            // recorded executions are replaced by their history record once it arrives.
+            executions: mergeExecutions(
+              state.executions,
+              mapActivitiesToExecutions(allActivities, { executions: state.executions, positions: state.positions }),
+            ),
+          }));
         } catch (error) {
           console.error('[TradeStore] Failed to sync executions:', error);
         }
@@ -1247,23 +1153,28 @@ export const useTradeStore = create<TradeState>()(
     {
       name: 'trade-storage',
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ 
-        pendingOrders: state.pendingOrders,
+      partialize: (state) => ({
+        // Terminal orders are bounded so the persisted store cannot grow forever.
+        pendingOrders: pruneTerminalOrders(state.pendingOrders, Date.now()),
         positions: state.positions
       }),
       merge: (persistedState: any, currentState) => {
         return {
           ...currentState,
           ...persistedState,
+          // Clean up stores persisted before terminal orders were pruned.
+          pendingOrders: pruneTerminalOrders(persistedState?.pendingOrders ?? currentState.pendingOrders, Date.now()),
           // Explicitly ignore executions from localStorage to prevent stale/phantom markers
           executions: currentState.executions,
         };
       },
       onRehydrateStorage: () => (state) => {
         if (state) {
-          Object.keys(state.pendingOrders).forEach(dealReference => {
-            if (state.pendingOrders[dealReference].status === 'PENDING') {
-              state.startWatchdog(dealReference);
+          Object.entries(state.pendingOrders).forEach(([key, order]) => {
+            // /confirms only knows dealReferences; sync-created entries are keyed by dealId
+            // and are reconciled by syncPositions instead.
+            if (order.status === 'PENDING' && isConfirmableDealReference(key, order)) {
+              state.startWatchdog(key);
             }
           });
         }
