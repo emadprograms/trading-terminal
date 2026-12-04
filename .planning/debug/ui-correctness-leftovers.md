@@ -59,8 +59,25 @@ started: unknown / since introduction.
   found: 3 files / 84 tests green.
   implication: defect 1 fixed.
 
+- timestamp: 2026-12-04T11:28:00Z
+  checked: defect 2 - payload semantics. Official Capital.com Postman collection and open-api.capital.com samples; Capital.com help "Balance explanation" (via search)
+  found: both official samples satisfy balance = deposit + profitLoss (92.89 = 90.38 + 2.51; 124.95 = 125.18 - 0.23). Broker definitions: Equity = Funds + P&L, Available = Equity - Margin, Margin level = Equity / Margin.
+  implication: the report's premise "balance excludes open P&L" conflicts with the documented payload; blindly adding profitLoss would double count. So equity = balance, plus P&L only if balance == deposit while P&L != 0. margin = equity - available; deposit is funds, not margin. NEEDS HUMAN CHECK against a live/demo account.
+
+- timestamp: 2026-12-04T11:30:00Z
+  checked: RED run of new AccountHeader tests on unmodified code
+  found: 8 failed / 3 passed (margin shows deposit $90.38; EUR shown as $; zeros for missing values; no unavailable state; another account's figures borrowed when selected id missing).
+  implication: confirmed. GREEN after fix. One older mock lacked `currency` (real payload always has it) and was made realistic.
+
+- timestamp: 2026-12-04T11:33:00Z
+  checked: defect 3 - tsc
+  found: `<style jsx>` (no styled-jsx in Vite) in AccountHeader/AccountSelector; OrderHistory wrote `currentMarket`, a field that does not exist in TradeState and that no app code reads (only tests/e2e/order-history-real.spec.ts).
+  implication: removed the attribute and the dead write; e2e assertion now checks the chart's persisted ticker. tsc 10 -> 7, none left in the three files.
+
 ## Decisions
 
+- D3 MARGIN LVL hidden while no margin is in use; any figure the payload cannot support is hidden; failed/empty/selected-account-missing shows "Account data unavailable" instead of $0.00 or another account's figures.
+- D4 Currency from account.currency; no USD assumption when absent.
 - D1 Trade only when the typed character CONFIRMS the physical key (letter, or US/ABC/British macOS Option(+Shift) character for that same physical key). Anything else that looks like a trade key is refused with a toast. Fail closed: German-mac Option+Q/S and non-Latin layouts are refused too (no reliable way to read the key label there).
 - D2 No physical code (virtual keyboard / remote desktop sends code ''): the typed letter is the only reading and is used.
 

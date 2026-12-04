@@ -110,8 +110,6 @@ test.describe('Order History & Netting Engine (Real Flow)', () => {
     // Currently the user is NOT on AAPL (the app defaults to whatever). 
     // We want to assert that clicking the history actually changes the active market to AAPL!
     await page.evaluate(() => {
-      (window as any).useTradeStore.setState({ currentMarket: { epic: 'TSLA' } });
-      
       // Mock the chart visible range to simulate the user's current zoom level
       // Let's say the user is looking at a 1000 second window
       (window as any).__MOCK_CURRENT_ZOOM_WIDTH = 1000;
@@ -122,12 +120,12 @@ test.describe('Order History & Netting Engine (Real Flow)', () => {
 
     await tradeCard.click();
 
-    const currentEpic = await page.evaluate(() => {
-      const state = (window as any).useTradeStore.getState();
-      return state.currentMarket?.epic;
+    const chartTickers = await page.evaluate(() => {
+      const workspace = JSON.parse(localStorage.getItem('workspace-storage') || '{}').state;
+      return Object.values(workspace?.tickers ?? {});
     });
     
-    expect(currentEpic).toBe('AAPL');
+    expect(chartTickers).toContain('AAPL');
 
     // Node-side polling to avoid browser-side freezing
     let navRange = null;
