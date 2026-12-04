@@ -26,6 +26,13 @@ interface UseKeyboardShortcutsParams {
 // any two bare modifier keydowns < 400ms apart, which every chord starts with
 // (Alt+Q, Shift+Space, Ctrl+Z, ...). They are now recognised only from two
 // clean taps: bare modifier pressed and released with nothing else in between.
+//
+// No shortcut acts while the user is typing (focus in a text-entry control, or
+// IME composition). Such events are left completely alone, so the character or
+// native editing behaviour still happens. The only exception is Escape closing
+// the ticker/timeframe prompt from its own input. Inputs that take no typing
+// (checkbox, radio, range, ...) accept the Alt trade chords only; every other
+// key stays with the control.
 // ---------------------------------------------------------------------------
 
 /** Max gap between the two presses, and max hold time of each press. */
@@ -101,14 +108,38 @@ function isTapModifier(key: string): key is TapModifier {
   return key === 'Alt' || key === 'Control' || key === 'Shift';
 }
 
+/**
+ * Input types that take no typing. Every other type counts as text entry,
+ * including unknown ones, which browsers render as a text field.
+ */
+const NON_TYPING_INPUT_TYPES: ReadonlySet<string> = new Set([
+  'button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit',
+]);
+
 /** True for focus targets where keystrokes are text entry. */
-function isEditableTarget(target: EventTarget | null): boolean {
+function isTextEntryTarget(target: EventTarget | null): boolean {
   if (!target || typeof (target as Element).tagName !== 'string') return false;
   const el = target as HTMLElement;
   const tag = el.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') return !NON_TYPING_INPUT_TYPES.has((el as HTMLInputElement).type);
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
   if (el.isContentEditable) return true;
   return !!el.closest?.('[contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]');
+}
+
+/** Any INPUT, whatever its type, or text-entry control: its keys belong to it. */
+function isFieldTarget(target: EventTarget | null): boolean {
+  return (target as Element | null)?.tagName === 'INPUT' || isTextEntryTarget(target);
+}
+
+/** The keystroke is being consumed by an input method (229 covers browsers that only flag it so). */
+function isImeKeystroke(e: KeyboardEvent): boolean {
+  return e.isComposing || e.keyCode === 229;
+}
+
+/** Keystrokes that are never part of a double-tap, and whose modifiers are not cancelled. */
+function isFieldKeystroke(e: KeyboardEvent): boolean {
+  return isImeKeystroke(e) || isFieldTarget(e.target);
 }
 
 /** A modifier pressed on its own: no other modifier held. */
@@ -125,16 +156,15 @@ function trackTapKeyDown(e: KeyboardEvent) {
   const startsTap =
     pendingTap === null &&
     !e.repeat &&
-    !e.isComposing &&
     isTapModifier(e.key) &&
     isBareModifierPress(e) &&
-    !isEditableTarget(e.target);
+    !isFieldKeystroke(e);
   if (startsTap) {
     pendingTap = { key: e.key as TapModifier, downAt: Date.now() };
     return;
   }
   // Any other key (incl. a second modifier or the other Shift key), auto-repeat,
-  // chorded modifier, or text-entry keystroke: whatever was in flight is not a tap.
+  // chorded modifier, or field keystroke: whatever was in flight is not a tap.
   resetTaps();
 }
 
@@ -146,7 +176,7 @@ function trackTapKeyUp(e: KeyboardEvent): TapModifier | null {
     tap !== null &&
     e.key === tap.key &&
     Date.now() - tap.downAt < DOUBLE_TAP_WINDOW_MS &&
-    !isEditableTarget(e.target);
+    !isFieldKeystroke(e);
   if (!isCleanTap) {
     lastTap = null;
     return null;
@@ -187,7 +217,7 @@ function resolveActiveTarget(): ShortcutTarget | null {
 
 function onWindowKeyDown(e: KeyboardEvent) {
   trackTapKeyDown(e);
-  if (e.repeat || e.isComposing) return;
+  if (e.repeat || isImeKeystroke(e)) return;
   // Escape inside a prompt input belongs to the chart that owns it, wherever the pointer is.
   if (e.key === 'Escape') {
     for (const owner of shortcutTargets) {
@@ -197,11 +227,12 @@ function onWindowKeyDown(e: KeyboardEvent) {
       }
     }
   }
+  if (isTextEntryTarget(e.target)) return;
   const target = resolveActiveTarget();
   if (!target) return;
   if (isTapModifier(e.key)) {
     // A bare modifier press is never an action by itself (double-taps fire on release).
-    if (!isEditableTarget(e.target)) e.preventDefault();
+    if (!isFieldTarget(e.target)) e.preventDefault();
     return;
   }
   target.handleKeyDown(e);
@@ -209,11 +240,11 @@ function onWindowKeyDown(e: KeyboardEvent) {
 
 function onWindowKeyUp(e: KeyboardEvent) {
   const doubleTap = trackTapKeyUp(e);
-  if (!isTapModifier(e.key)) return;
+  if (!isTapModifier(e.key) || isFieldKeystroke(e)) return;
   const target = resolveActiveTarget();
   if (!target) return;
   // Stops Windows browsers from moving focus to the menu bar on Alt release.
-  if (!isEditableTarget(e.target)) e.preventDefault();
+  e.preventDefault();
   if (!doubleTap) return;
   const ticker = target.getTicker();
   const store = useTradeStore.getState();
@@ -308,21 +339,17 @@ export function useKeyboardShortcuts({
   }, [isSelected]);
 
   // Chart-scoped key handling. Only invoked by the global dispatcher when this
-  // chart is THE active chart; modifier double-taps are handled by the dispatcher.
+  // chart is THE active chart and the user is not typing; modifier double-taps
+  // are handled by the dispatcher.
   const handleKeyDownRef = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
     handleKeyDownRef.current = (e: KeyboardEvent) => {
-      const isEditable = isEditableTarget(e.target);
-      const target = e.target as HTMLElement | null;
-      // Trade chords stay usable from form controls (e.g. right after editing the
-      // order size), but never from free-text fields where Option/Alt+letter types
-      // a character (œ, ∑, å, ß on macOS).
-      const isFormControl = target?.tagName === 'INPUT' || target?.tagName === 'SELECT';
       // Alt only: AltGr is reported as Ctrl+Alt (AltGr+Q types "@" on German layouts).
       const isAltOnlyChord = e.altKey && !e.ctrlKey && !e.metaKey && !e.getModifierState?.('AltGraph');
       const tradeKey = isAltOnlyChord ? readTradeKey(e) : null;
 
-      if (isEditable && !(tradeKey && isFormControl)) return;
+      // Only inputs that take no typing get this far; they keep all but the trade chords.
+      if (!tradeKey && isFieldTarget(e.target)) return;
 
       if (e.altKey || e.ctrlKey) {
         const keyLower = e.key.toLowerCase();
