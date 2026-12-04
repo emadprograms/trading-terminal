@@ -188,6 +188,7 @@ export default function ChartUnit({
           chartContainerRef={chartContainerRef}
           chartRef={chartRef}
           priceSeriesRef={priceSeriesRef}
+          ticker={data.ticker}
           isDrawingMode={keyboard.isDrawingMode}
           isViewModified={chart.isViewModified}
           resetView={chart.resetView}

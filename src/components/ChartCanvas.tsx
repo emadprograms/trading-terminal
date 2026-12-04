@@ -9,6 +9,8 @@ interface ChartCanvasProps {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
   chartRef: React.RefObject<IChartApi | null>;
   priceSeriesRef: React.RefObject<ISeriesApi<"Candlestick"> | null>;
+  /** Ticker displayed by this chart (alerts created with the '+' button target it). */
+  ticker: string;
   isDrawingMode: boolean;
   isViewModified: boolean;
   resetView: () => void;
@@ -26,6 +28,7 @@ export function ChartCanvas({
   chartContainerRef,
   chartRef,
   priceSeriesRef,
+  ticker,
   isDrawingMode,
   isViewModified,
   resetView,
@@ -73,7 +76,7 @@ export function ChartCanvas({
         />
       ))}
       
-      <CrosshairAlertButton chartContainerRef={chartContainerRef} chartRef={chartRef} priceSeriesRef={priceSeriesRef} />
+      <CrosshairAlertButton chartContainerRef={chartContainerRef} priceSeriesRef={priceSeriesRef} ticker={ticker} />
     </div>
   );
 }

@@ -1,69 +1,67 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { useAlertStore } from '../store/useAlertStore';
-import type { IChartApi, ISeriesApi } from 'lightweight-charts';
+import type { ISeriesApi } from 'lightweight-charts';
 
 interface CrosshairAlertButtonProps {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
-  chartRef: React.RefObject<IChartApi | null>;
   priceSeriesRef: React.RefObject<ISeriesApi<"Candlestick"> | null>;
+  /** Ticker actually displayed by this chart; the alert is created for it. */
+  ticker: string;
 }
 
-export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, chartRef, priceSeriesRef }) => {
-  const [isVisible, setIsVisible] = useState(false);
-  const [positionY, setPositionY] = useState(0);
-  const [currentPrice, setCurrentPrice] = useState<number | null>(null);
-  
+/** Crosshair prices are raw floats; keep 6 significant digits (1.08123, 5012.25, 151.234). */
+export const roundAlertPrice = (price: number): number => Number(price.toPrecision(6));
+
+export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, priceSeriesRef, ticker }) => {
   const openPanelWithPrice = useAlertStore(state => state.openPanelWithPrice);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const priceRef = useRef<number | null>(null);
 
+  // Listeners are attached unconditionally and the series is read inside the
+  // handler. The parent creates the series in an effect that runs after this
+  // child effect (and again after every remount), so gating on
+  // priceSeriesRef.current here would never attach in production.
   useEffect(() => {
-    if (!chartContainerRef.current || !priceSeriesRef.current) return;
-
     const container = chartContainerRef.current;
-    
-    const handleMouseMove = (e: MouseEvent) => {
-      const rect = container.getBoundingClientRect();
-      // Mouse Y relative to the chart container
-      const y = e.clientY - rect.top;
-      const x = e.clientX - rect.left;
+    if (!container) return;
 
-      // Only show if we are on the right side (Y-axis area, typically rightmost 60px)
-      // or we just want to show it anywhere on hover? The requirement says:
-      // "Hovering over the Y-axis of the chart reveals the plus symbol correctly aligned with the crosshair."
-      // But we can also show it whenever the mouse is in the container.
-      
-      if (priceSeriesRef.current) {
-        const price = priceSeriesRef.current.coordinateToPrice(y);
-        setIsVisible(true);
-        setPositionY(y);
-        setCurrentPrice(price || 0); // fallback if null
-        
-        if (buttonRef.current) {
-          buttonRef.current.style.display = 'flex';
-          buttonRef.current.style.top = `${y}px`;
-        }
-      }
-    };
-
-    const handleMouseLeave = () => {
-      setIsVisible(false);
+    const hide = () => {
+      priceRef.current = null;
       if (buttonRef.current) buttonRef.current.style.display = 'none';
     };
 
+    const handleMouseMove = (e: MouseEvent) => {
+      const btn = buttonRef.current;
+      if (!btn) return;
+      const series = priceSeriesRef.current;
+      const y = e.clientY - container.getBoundingClientRect().top;
+      const raw = series ? series.coordinateToPrice(y) : null;
+      if (raw === null || raw === undefined || !Number.isFinite(raw as number)) {
+        hide();
+        return;
+      }
+      priceRef.current = roundAlertPrice(raw as number);
+      btn.style.display = 'flex';
+      btn.style.top = `${y}px`;
+    };
+
+    // mouseleave is NOT captured: only leaving the container hides the button,
+    // not moving from the chart canvas onto the button itself.
     container.addEventListener('mousemove', handleMouseMove, true);
-    container.addEventListener('mouseleave', handleMouseLeave, true);
+    container.addEventListener('mouseleave', hide);
 
     return () => {
       container.removeEventListener('mousemove', handleMouseMove, true);
-      container.removeEventListener('mouseleave', handleMouseLeave, true);
+      container.removeEventListener('mouseleave', hide);
     };
   }, [chartContainerRef, priceSeriesRef]);
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (currentPrice !== null) {
-      openPanelWithPrice(currentPrice);
+    const price = priceRef.current;
+    if (price !== null && ticker) {
+      openPanelWithPrice(price, ticker);
     }
   };
 
@@ -73,10 +71,10 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
       data-testid="crosshair-alert-btn"
       onClick={handleClick}
       style={{
-        display: isVisible ? 'flex' : 'none',
+        display: 'none',
         position: 'absolute',
         right: '50px', // Right before the Y-axis
-        top: `${positionY}px`,
+        top: 0,
         transform: 'translateY(-50%)',
         width: '24px',
         height: '24px',
@@ -90,7 +88,7 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
         cursor: 'pointer',
         border: 'none'
       }}
-      title="Create Alert Here"
+      title={`Create alert on ${ticker} here`}
     >
       <Plus size={16} />
     </button>
