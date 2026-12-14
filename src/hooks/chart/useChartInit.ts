@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createChart, IChartApi, ISeriesApi, Time, TickMarkType } from 'lightweight-charts';
 import { priceFormatFor } from '../../lib/pricePrecision';
+import { BASE_CHART_OPTIONS, DARK_CHART_OPTIONS } from '../../lib/chartTheme';
 import { usePricePrecision } from '../usePricePrecision';
 import type { Timeframe } from '../../types';
 
@@ -27,15 +28,13 @@ export function useChartInit({
 
     const chart = createChart(chartContainerRef.current, {
       layout: {
-        background: { color: 'transparent' },
-        textColor: '#94a3b8',
+        ...BASE_CHART_OPTIONS.layout,
+        ...DARK_CHART_OPTIONS.layout,
         attributionLogo: false,
       },
-      grid: {
-        vertLines: { color: 'rgba(255, 255, 255, 0.05)' },
-        horzLines: { color: 'rgba(255, 255, 255, 0.05)' },
-      },
-      crosshair: { mode: 0 },
+      grid: DARK_CHART_OPTIONS.grid,
+      crosshair: { mode: 0, ...DARK_CHART_OPTIONS.crosshair },
+      rightPriceScale: BASE_CHART_OPTIONS.rightPriceScale,
       localization: {
         timeFormatter: (time: Time) => {
           const date = new Date((time as number) * 1000);
@@ -43,7 +42,8 @@ export function useChartInit({
         }
       },
       timeScale: {
-        borderColor: 'rgba(255, 255, 255, 0.1)',
+        ...BASE_CHART_OPTIONS.timeScale,
+        ...DARK_CHART_OPTIONS.timeScale,
         timeVisible: true,
         secondsVisible: false,
         shiftVisibleRangeOnNewBar: false,

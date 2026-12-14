@@ -3,6 +3,7 @@ import { IChartApi, ISeriesApi, MouseEventParams, Time, TickMarkType, IPriceLine
 import type { ActiveTrade, ChartBar, DrawType, RawBar, RayDrawing, RectDrawing, RectPoint, TickerDrawings, Timeframe, HistoryPrependState } from '../types';
 import { getTzForTicker, type TickerTz } from '../lib/timezones';
 import { useTickerTz } from './useTickerTz';
+import { DARK_CHART_OPTIONS, LIGHT_CHART_OPTIONS } from '../lib/chartTheme';
 import {
   applyTickToBars,
   getBucketTime,
@@ -194,11 +195,7 @@ export function useChartLifecycle({
     if (!initChartRef.current || !initPriceSeriesRef.current || !initVolumeSeriesRef.current) return;
 
     if (theme === 'light') {
-        initChartRef.current.applyOptions({
-            layout: { background: { color: '#cccccc' }, textColor: '#000000' },
-            grid: { vertLines: { color: 'rgba(0, 0, 0, 0.05)' }, horzLines: { color: 'rgba(0, 0, 0, 0.05)' } },
-            timeScale: { borderColor: '#a3a3a3' }
-        });
+        initChartRef.current.applyOptions(LIGHT_CHART_OPTIONS);
         initChartRef.current.priceScale('right').applyOptions({
             borderColor: '#a3a3a3'
         });
@@ -215,13 +212,9 @@ export function useChartLifecycle({
             });
         }
     } else {
-        initChartRef.current.applyOptions({
-            layout: { background: { color: 'transparent' }, textColor: '#94a3b8' },
-            grid: { vertLines: { color: 'rgba(255, 255, 255, 0.05)' }, horzLines: { color: 'rgba(255, 255, 255, 0.05)' } },
-            timeScale: { borderColor: 'rgba(255, 255, 255, 0.1)' }
-        });
+        initChartRef.current.applyOptions(DARK_CHART_OPTIONS);
         initChartRef.current.priceScale('right').applyOptions({
-            borderColor: 'rgba(255, 255, 255, 0.1)'
+            borderColor: 'rgba(255, 255, 255, 0.06)'
         });
         if (typeof initPriceSeriesRef.current.applyOptions === 'function') {
             initPriceSeriesRef.current.applyOptions({
