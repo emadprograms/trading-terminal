@@ -90,4 +90,33 @@ describe('TradeControls', () => {
       stopDistance: 100
     }));
   });
+
+  it('keeps order settings in a menu behind the order chip', () => {
+    render(<TradeControls ticker="AAPL" />);
+    const chip = screen.getByRole('button', { name: /^MKT/ });
+    expect(chip).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('dialog', { name: 'Order settings' })).toBeNull();
+
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute('aria-expanded', 'true');
+    const menu = screen.getByRole('dialog', { name: 'Order settings' });
+    expect(menu).toBeVisible();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(chip).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('sends a limit order at the level set in the menu', () => {
+    const { container } = render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(screen.getByRole('button', { name: /MKT/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Limit' }));
+
+    const levelInput = container.querySelector('input[step="0.00001"]') as HTMLInputElement;
+    expect(levelInput.value).toBe('151');
+    fireEvent.change(levelInput, { target: { value: '149.5' } });
+    expect(screen.getByRole('button', { name: /LMT @ 149.5/ })).toBeDefined();
+
+    fireEvent.click(screen.getByText('BUY'));
+    expect(mockPlaceOrder).toHaveBeenCalledWith(expect.objectContaining({ type: 'LIMIT', level: 149.5 }));
+  });
 });

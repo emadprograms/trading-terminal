@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createChart, IChartApi, ISeriesApi, Time, TickMarkType } from 'lightweight-charts';
 import { priceFormatFor } from '../../lib/pricePrecision';
-import { BASE_CHART_OPTIONS, DARK_CHART_OPTIONS } from '../../lib/chartTheme';
+import { BASE_CHART_OPTIONS, DARK_CANDLE_OPTIONS, DARK_CHART_OPTIONS } from '../../lib/chartTheme';
 import { usePricePrecision } from '../usePricePrecision';
 import type { Timeframe } from '../../types';
 
@@ -98,11 +98,7 @@ export function useChartInit({
     });
 
     const priceSeries = chart.addCandlestickSeries({
-      upColor: '#26a69a', 
-      downColor: '#ef5350', 
-      borderVisible: false, 
-      wickUpColor: '#26a69a', 
-      wickDownColor: '#ef5350',
+      ...DARK_CANDLE_OPTIONS,
       lastValueVisible: false, // Hide default price label
     });
 

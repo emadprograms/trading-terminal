@@ -316,8 +316,8 @@ body {
 
 .chart-card {
   background: var(--bg-card);
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
   backdrop-filter: var(--glass-blur);
   display: flex;
   flex-direction: column;
@@ -329,8 +329,8 @@ body {
 }
 
 .chart-card.is-selected {
-  border-color: #42a5f5 !important;
-  box-shadow: 0 0 0 2px rgba(66, 165, 245, 0.4);
+  border-color: rgba(66, 165, 245, 0.7) !important;
+  box-shadow: 0 0 0 1px rgba(66, 165, 245, 0.35), 0 8px 24px rgba(0, 0, 0, 0.35);
   z-index: 5;
 }
 
@@ -346,20 +346,20 @@ body {
 }
 
 .chart-card.is-maximized .chart-panes {
-  /* Grow to fill, leaving room for the order bar under the chart. */
   flex: 1;
   height: 0;
 }
 
 .chart-header {
-  padding: 5px 8px;
-  min-height: 40px;
+  padding: 6px 8px;
+  min-height: 42px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.015));
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  gap: 6px 8px;
+  background: rgba(255, 255, 255, 0.025);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .chart-panes {
@@ -1062,28 +1062,29 @@ select:focus, input:focus {
   border-color: rgba(248, 113, 113, 0.22);
 }
 
-/* --- Order bar (docked under each chart) --- */
+/* --- Buy/sell controls in the chart header --- */
+.chart-trade {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding-right: 8px;
+  margin-right: 2px;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+}
+
 .trade-controls {
-  position: relative;
-  flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 5px 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
   color: #fff;
   font-family: 'Inter', system-ui, sans-serif;
-  background: linear-gradient(0deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.015));
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
   transition: opacity 0.15s ease;
 }
 
-.trade-controls::-webkit-scrollbar { display: none; }
-
-.trade-controls.is-executing {
+.trade-controls.is-executing .trade-ticket {
   opacity: 0.7;
   pointer-events: none;
 }
@@ -1093,16 +1094,16 @@ select:focus, input:focus {
   display: flex;
   align-items: stretch;
   gap: 2px;
+  flex-shrink: 0;
 }
 
 .trade-btn {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  min-width: 92px;
-  height: 34px;
-  padding: 0 12px;
+  align-items: center;
+  gap: 8px;
+  min-width: 104px;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid transparent;
   color: #fff;
   cursor: pointer;
@@ -1114,34 +1115,36 @@ select:focus, input:focus {
 .trade-btn:disabled { cursor: not-allowed; opacity: 0.55; }
 
 .trade-btn.sell {
-  align-items: flex-start;
-  border-radius: 8px 3px 3px 8px;
-  background: rgba(239, 83, 80, 0.16);
-  border-color: rgba(239, 83, 80, 0.35);
+  justify-content: space-between;
+  padding-right: 16px;
+  border-radius: 7px 3px 3px 7px;
+  background: rgba(242, 54, 69, 0.14);
+  border-color: rgba(242, 54, 69, 0.32);
 }
 
 .trade-btn.sell:hover:not(:disabled) {
-  background: #ef5350;
-  border-color: #ef5350;
+  background: #f23645;
+  border-color: #f23645;
 }
 
 .trade-btn.buy {
-  align-items: flex-end;
-  border-radius: 3px 8px 8px 3px;
-  background: rgba(38, 166, 154, 0.16);
-  border-color: rgba(38, 166, 154, 0.35);
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  padding-left: 16px;
+  border-radius: 3px 7px 7px 3px;
+  background: rgba(34, 171, 148, 0.14);
+  border-color: rgba(34, 171, 148, 0.32);
 }
 
 .trade-btn.buy:hover:not(:disabled) {
-  background: #26a69a;
-  border-color: #26a69a;
+  background: #22ab94;
+  border-color: #22ab94;
 }
 
 .trade-btn-label {
-  font-size: 0.58rem;
+  font-size: 0.6rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  opacity: 0.85;
 }
 
 .trade-btn.sell .trade-btn-label { color: #fca5a5; }
@@ -1151,9 +1154,8 @@ select:focus, input:focus {
 .trade-btn-price {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 0.86rem;
+  font-size: 0.82rem;
   font-weight: 700;
-  line-height: 1.1;
 }
 
 /* Spread badge centred on the seam between SELL and BUY */
@@ -1163,7 +1165,7 @@ select:focus, input:focus {
   top: 50%;
   transform: translate(-50%, -50%);
   z-index: 1;
-  padding: 1px 5px;
+  padding: 1px 4px;
   border-radius: 5px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -1175,110 +1177,180 @@ select:focus, input:focus {
   white-space: nowrap;
 }
 
-.trade-ticket { flex-shrink: 0; }
-
-.trade-params {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  padding-left: 10px;
-  border-left: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.trade-controls .pnl-chip {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.trade-select,
-.trade-field,
-.trade-chip {
-  height: 26px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  color: #e2e8f0;
-  font-size: 0.72rem;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.trade-select {
-  padding: 0 6px;
-  font-weight: 600;
-  outline: none;
-  cursor: pointer;
-}
-
-.trade-select option { background: #0f172a; }
-
 .trade-field {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 0 4px 0 7px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
   cursor: text;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
-.trade-field:focus-within,
-.trade-select:focus {
+.trade-field:focus-within {
   border-color: rgba(66, 165, 245, 0.6);
   background: rgba(66, 165, 245, 0.08);
 }
 
 .trade-field-label {
-  font-size: 0.62rem;
+  font-size: 0.66rem;
   font-weight: 600;
   color: #8b95a7;
   user-select: none;
 }
 
-.trade-field input {
+.trade-field input,
+.order-field input {
   background: transparent;
   border: none;
   outline: none;
   color: #fff;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 0.74rem;
-  text-align: right;
+  font-size: 0.76rem;
   -moz-appearance: textfield;
 }
 
+.trade-field input { text-align: right; }
+
 .trade-field input::-webkit-outer-spin-button,
-.trade-field input::-webkit-inner-spin-button {
+.trade-field input::-webkit-inner-spin-button,
+.order-field input::-webkit-outer-spin-button,
+.order-field input::-webkit-inner-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
 
-.trade-field input::placeholder { color: #475569; }
+/* Order chip: shows the order settings, opens the menu */
+.order-menu { position: relative; }
 
-.trade-chip {
+.order-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  color: #cbd5e1;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.order-chip:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); }
+.order-chip.has-settings { color: #fff; border-color: rgba(66, 165, 245, 0.45); }
+.order-chip.active { border-color: rgba(66, 165, 245, 0.7); background: rgba(66, 165, 245, 0.1); }
+.order-chip svg { color: #8b95a7; }
+
+.order-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1100;
+  width: 240px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(17, 22, 32, 0.97);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+  cursor: default;
+}
+
+.order-popover[hidden] { display: none; }
+
+.order-type-seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.order-type-seg button {
+  flex: 1;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #94a3b8;
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.order-type-seg button:hover { color: #e2e8f0; }
+.order-type-seg button.active { background: rgba(255, 255, 255, 0.1); color: #fff; }
+
+.order-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+
+.order-field input {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.order-field input:focus { border-color: rgba(66, 165, 245, 0.6); }
+.order-field input::placeholder { color: #475569; }
+
+.order-toggle {
   position: relative;
   display: flex;
   align-items: center;
-  padding: 0 8px;
-  font-weight: 700;
-  font-size: 0.62rem;
-  letter-spacing: 0.05em;
-  color: #8b95a7;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: #cbd5e1;
   cursor: pointer;
   user-select: none;
 }
 
-.trade-chip input {
+.order-toggle input {
   position: absolute;
   opacity: 0;
   width: 0;
   height: 0;
 }
 
-.trade-chip:hover { border-color: rgba(255, 255, 255, 0.18); }
-
-.trade-chip.active {
-  color: #fbbf24;
-  background: rgba(251, 191, 36, 0.1);
-  border-color: rgba(251, 191, 36, 0.4);
+.order-toggle-track {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  transition: background 0.15s ease;
 }
 
-.trade-chip:focus-within { border-color: rgba(66, 165, 245, 0.6); }
+.order-toggle-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 0.15s ease;
+}
+
+.order-toggle input:checked + .order-toggle-track { background: #fbbf24; }
+.order-toggle input:checked + .order-toggle-track .order-toggle-thumb { transform: translateX(12px); }
+.order-toggle input:focus-visible + .order-toggle-track { outline: 2px solid rgba(66, 165, 245, 0.7); outline-offset: 2px; }

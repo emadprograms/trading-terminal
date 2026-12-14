@@ -25,7 +25,9 @@ async function quoteTicket(page: Page, epic: string) {
 /** Choose LIMIT (the level starts at the ask) and send a buy resting below the market. */
 async function placeLimitBuy(page: Page) {
   await quoteTicket(page, 'SPY');
-  await page.locator('.trade-controls select').first().selectOption('LIMIT');
+  // Order type sits in the order settings menu behind the order chip.
+  await page.locator('.trade-controls .order-chip').first().click();
+  await page.locator('.trade-controls .order-popover').first().getByRole('button', { name: 'Limit' }).click();
   const levelInput = page.locator('input[step="0.00001"]').first();
   await expect(levelInput).toHaveValue(String(ASK));
   await levelInput.fill(String(LIMIT_LEVEL));

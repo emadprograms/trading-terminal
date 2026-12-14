@@ -1,4 +1,5 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { usePriceStore } from '../store/usePriceStore';
 import { useTradeStore } from '../store/useTradeStore';
@@ -105,9 +106,34 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   const spread = bid !== undefined && ask !== undefined ? Math.max(0, ask - bid).toFixed(precision) : null;
 
   const gslId = React.useId();
+  const menuId = React.useId();
+
+  // Order type, stop loss and GSL live in a small menu behind the order chip.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    window.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpen]);
+
+  const TYPE_SHORT: Record<string, string> = { MARKET: 'MKT', LIMIT: 'LMT', STOP: 'STP' };
+  const orderSummary = [
+    orderType === 'MARKET' ? 'MKT' : `${TYPE_SHORT[orderType] ?? orderType} @ ${level}`,
+    stopDistance ? `SL ${stopDistance}` : 'No SL',
+    ...(guaranteedStop ? ['GSL'] : []),
+  ].join(' · ');
 
   return (
-    <div className={`trade-controls order-bar ${isExecuting ? 'is-executing' : ''}`}>
+    <div className={`trade-controls ${isExecuting ? 'is-executing' : ''}`}>
       <div className="trade-ticket">
         <button
           type="button"
@@ -132,61 +158,78 @@ export function TradeControls({ ticker }: TradeControlsProps) {
         </button>
       </div>
 
-      <div className="trade-params">
-        <select
-          className="trade-select"
-          value={orderType}
-          onChange={(e) => handleTypeChange(e.target.value as OrderType)}
-          title="Order type"
+      <label className="trade-field trade-size" title="Size">
+        <span className="trade-field-label">Size</span>
+        <input
+          type="number"
+          value={tradeSize}
+          onChange={(e) => setTradeSize(Number(e.target.value))}
+          style={{ width: '40px' }}
+        />
+      </label>
+
+      <div className="order-menu" ref={menuRef}>
+        <button
+          type="button"
+          className={`order-chip ${menuOpen ? 'active' : ''} ${orderType !== 'MARKET' || stopDistance ? 'has-settings' : ''}`}
+          aria-haspopup="dialog"
+          aria-expanded={menuOpen}
+          aria-controls={menuId}
+          title="Order settings"
+          onClick={() => setMenuOpen(open => !open)}
         >
-          <option value="MARKET">MKT</option>
-          <option value="LIMIT">LMT</option>
-          <option value="STOP">STP</option>
-        </select>
+          <span className="order-chip-text">{orderSummary}</span>
+          <ChevronDown size={13} aria-hidden="true" />
+        </button>
 
-        <label className="trade-field" title="Size">
-          <span className="trade-field-label">Size</span>
-          <input
-            type="number"
-            value={tradeSize}
-            onChange={(e) => setTradeSize(Number(e.target.value))}
-            style={{ width: '44px' }}
-          />
-        </label>
+        <div className="order-popover" id={menuId} role="dialog" aria-label="Order settings" hidden={!menuOpen}>
+          <div className="order-type-seg" role="group" aria-label="Order type">
+            {(['MARKET', 'LIMIT', 'STOP'] as OrderType[]).map(type => (
+              <button
+                key={type}
+                type="button"
+                className={orderType === type ? 'active' : ''}
+                aria-pressed={orderType === type}
+                onClick={() => handleTypeChange(type)}
+              >
+                {type.charAt(0) + type.slice(1).toLowerCase()}
+              </button>
+            ))}
+          </div>
 
-        <label className="trade-field" title="Stop loss distance in points">
-          <span className="trade-field-label">SL</span>
-          <input
-            type="number"
-            value={stopDistance}
-            onChange={(e) => setStopDistance(Number(e.target.value))}
-            placeholder="Points"
-            style={{ width: '52px' }}
-          />
-        </label>
+          {orderType !== 'MARKET' && (
+            <label className="order-field">
+              <span>{orderType === 'LIMIT' ? 'Limit price' : 'Stop price'}</span>
+              <input
+                type="number"
+                step="0.00001"
+                value={level}
+                onChange={(e) => setLevel(Number(e.target.value))}
+              />
+            </label>
+          )}
 
-        <label className={`trade-chip ${guaranteedStop ? 'active' : ''}`} htmlFor={gslId} title="Guaranteed stop">
-          <input
-            type="checkbox"
-            id={gslId}
-            checked={guaranteedStop}
-            onChange={(e) => setGuaranteedStop(e.target.checked)}
-          />
-          GSL
-        </label>
-
-        {orderType !== 'MARKET' && (
-          <label className="trade-field" title="Order level">
-            <span className="trade-field-label">@</span>
+          <label className="order-field">
+            <span>Stop loss distance</span>
             <input
               type="number"
-              step="0.00001"
-              value={level}
-              onChange={(e) => setLevel(Number(e.target.value))}
-              style={{ width: '80px' }}
+              value={stopDistance || ''}
+              onChange={(e) => setStopDistance(Number(e.target.value))}
+              placeholder="Points"
             />
           </label>
-        )}
+
+          <label className="order-toggle" htmlFor={gslId}>
+            <input
+              type="checkbox"
+              id={gslId}
+              checked={guaranteedStop}
+              onChange={(e) => setGuaranteedStop(e.target.checked)}
+            />
+            <span className="order-toggle-track" aria-hidden="true"><span className="order-toggle-thumb" /></span>
+            Guaranteed stop
+          </label>
+        </div>
       </div>
 
       {tickerPositions.length > 0 && (

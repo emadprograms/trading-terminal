@@ -192,6 +192,7 @@ export default function ChartUnit({
         onUpdateDrawings={onUpdateDrawings}
         isMaximized={isMaximized}
         onToggleMaximize={onToggleMaximize}
+        tradeControls={<TradeControls ticker={data.ticker} />}
       />
       
       <StitchingErrorBanner error={data.stitchingError} />
@@ -274,9 +275,6 @@ export default function ChartUnit({
           </div>
         )}
       </div>
-
-      {/* Order bar docked under the chart, so nothing covers the candles. */}
-      <TradeControls ticker={data.ticker} />
     </div>
   );
 }
