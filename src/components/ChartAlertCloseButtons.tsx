@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Bell, X } from 'lucide-react';
 import { useAlertStore } from '../store/useAlertStore';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
@@ -12,7 +12,9 @@ interface ChartAlertCloseButtonsProps {
   ticker: string;
 }
 
-const CHIP_HEIGHT = 18;
+const CHIP_HEIGHT = 20;
+/** The X is a bit wider than the bell so it is easy to hit. */
+const CLOSE_WIDTH = 24;
 /** Fallback price axis width until the chart reports it. */
 const DEFAULT_AXIS_WIDTH = 50;
 
@@ -35,12 +37,22 @@ const axisWidth = (chart: IChartApi | null | undefined): number => {
  * while this chart has alerts.
  */
 export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ chartContainerRef, priceSeriesRef, chartRef, ticker }) => {
-  const alerts = useAlertStore((s) => s.alerts);
+  // Select a plain string so live ticks (which rewrite every alert's lastPrice)
+  // don't re-render the markers, e.g. while the user is clicking an X.
+  const levels = useAlertStore((s) =>
+    s.alerts
+      .filter((a) => !a.triggered && a.epic === ticker)
+      .map((a) => `${a.id}:${a.targetPrice}`)
+      .join('|'),
+  );
   const removeAlert = useAlertStore((s) => s.removeAlert);
   const chipsRef = useRef<Map<string, HTMLDivElement>>(new Map());
 
-  const active = alerts.filter((a) => !a.triggered && a.epic === ticker);
-  const levels = active.map((a) => `${a.id}:${a.targetPrice}`).join('|');
+  const active = useMemo(
+    () => useAlertStore.getState().alerts.filter((a) => !a.triggered && a.epic === ticker),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [levels, ticker],
+  );
 
   useEffect(() => {
     if (!levels) return;
@@ -87,6 +99,7 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
             else chipsRef.current.delete(a.id);
           }}
           data-testid="alert-line-marker"
+          data-alert-marker=""
           title={`Alert ${a.epic} ${a.targetPrice}`}
           style={{
             display: 'none',
@@ -112,7 +125,7 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
               borderRadius: '3px 0 0 3px',
             }}
           >
-            <Bell size={11} strokeWidth={2.5} aria-hidden="true" />
+            <Bell size={12} strokeWidth={2.5} aria-hidden="true" />
           </span>
           <button
             type="button"
@@ -124,11 +137,13 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
               removeAlert(a.id);
             }}
             onMouseDown={(e) => e.stopPropagation()}
+            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#e68900'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ff9800'; }}
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: `${CHIP_HEIGHT}px`,
+              width: `${CLOSE_WIDTH}px`,
               padding: 0,
               backgroundColor: '#ff9800',
               color: '#000',
@@ -137,7 +152,7 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
               cursor: 'pointer',
             }}
           >
-            <X size={11} strokeWidth={3} />
+            <X size={14} strokeWidth={3} />
           </button>
         </div>
       ))}

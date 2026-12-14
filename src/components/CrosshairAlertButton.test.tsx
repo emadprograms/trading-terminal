@@ -94,6 +94,32 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     expect(useAlertStore.getState().alerts.map((a) => a.targetPrice)).toEqual([1.2, 1.1]);
   });
 
+  it('is orange like the alert line', () => {
+    const ref: SeriesRef = { current: makeSeries(() => 1.1) };
+    const { container } = renderCanvas('EURUSD', ref);
+    expect(button(container.current!).style.backgroundColor).toBe('rgb(255, 152, 0)');
+  });
+
+  it("hides while the pointer is over an alert's bell/X marker, and comes back off it", () => {
+    useAlertStore.getState().addAlert('EURUSD', 1.1, 1.0);
+    const ref: SeriesRef = { current: { coordinateToPrice: vi.fn(() => 1.1), priceToCoordinate: vi.fn(() => 120) } };
+    const { container } = renderCanvas('EURUSD', ref);
+
+    fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 120 });
+    expect(button(container.current!).style.display).toBe('flex');
+
+    const close = container.current!.querySelector('[data-testid="alert-line-close"]') as HTMLButtonElement;
+    fireEvent.mouseMove(close, { clientX: 300, clientY: 120 });
+    expect(button(container.current!).style.display).toBe('none');
+
+    // Clicking the X deletes the alert and creates none.
+    fireEvent.click(close);
+    expect(useAlertStore.getState().alerts).toHaveLength(0);
+
+    fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 150 });
+    expect(button(container.current!).style.display).toBe('flex');
+  });
+
   it('targets the chart that was clicked, not another one', () => {
     const refA: SeriesRef = { current: null };
     const refB: SeriesRef = { current: null };
