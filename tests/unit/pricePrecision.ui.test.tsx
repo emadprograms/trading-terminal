@@ -3,7 +3,7 @@ import { render, renderHook, screen, act, waitFor, cleanup, fireEvent } from '@t
 import { http, HttpResponse } from 'msw';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { server } from '../setup';
-import { ChartHeader } from '../../src/components/ChartHeader';
+import { TradeControls } from '../../src/components/TradeControls';
 import { Watchlist } from '../../src/components/Watchlist';
 import { AlertsPanel } from '../../src/components/AlertsPanel';
 import { CrosshairAlertButton } from '../../src/components/CrosshairAlertButton';
@@ -87,26 +87,8 @@ vi.mock('../../src/lib/ws-manager', () => ({
 const quote = (epic: string, bid: number, ask: number, timestamp = 1) =>
   act(() => usePriceStore.getState().updatePrice(epic, bid, ask, timestamp));
 
-const headerFor = (ticker: string) => (
-  <ChartHeader
-    ticker={ticker}
-    setTicker={() => {}}
-    timeframe="5min"
-    setTimeframe={() => {}}
-    showEth={false}
-    setShowEth={() => {}}
-    showVP={false}
-    setShowVP={() => {}}
-    isDrawingMode={false}
-    setIsDrawingMode={() => {}}
-    drawType="ray"
-    setDrawType={() => {}}
-    groupColor="none"
-    onUpdateDrawings={() => {}}
-    isMaximized={false}
-    onToggleMaximize={() => {}}
-  />
-);
+// The live bid/ask is shown on the SELL/BUY buttons of the order bar under each chart.
+const headerFor = (ticker: string) => <TradeControls ticker={ticker} />;
 
 const headerPrices = (container: HTMLElement) => [
   container.querySelector('.price-value.bid')?.textContent,
@@ -122,7 +104,7 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-describe('chart header', () => {
+describe('order bar quote', () => {
   it('keeps 5 decimals for FX', () => {
     const { container } = render(headerFor('EURUSD'));
     quote('EURUSD', 1.08123, 1.08135);
