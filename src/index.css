@@ -1082,28 +1082,44 @@ select:focus, input:focus {
 .trade-btn:active:not(:disabled) { transform: scale(0.97); }
 .trade-btn:disabled { cursor: not-allowed; opacity: 0.55; }
 
+.trade-btn {
+  /* Dull red / green at rest so they're always visible, bright on hover. */
+  --sell-dull: #7a2c33;
+  --sell-dull-border: #96363f;
+  --sell-bright: #f23645;
+  --buy-dull: #1f6157;
+  --buy-dull-border: #27796c;
+  --buy-bright: #22ab94;
+}
+
 .trade-btn.sell {
   padding-right: 16px;
   border-radius: 7px 3px 3px 7px;
-  background: rgba(242, 54, 69, 0.14);
-  border-color: rgba(242, 54, 69, 0.32);
+  background: var(--sell-dull);
+  border-color: var(--sell-dull-border);
+  color: #f1f5f9;
 }
 
-.trade-btn.sell:hover:not(:disabled) {
-  background: #f23645;
-  border-color: #f23645;
+.trade-btn.sell:hover:not(:disabled),
+.trade-btn.sell:focus-visible {
+  background: var(--sell-bright);
+  border-color: var(--sell-bright);
+  color: #fff;
 }
 
 .trade-btn.buy {
   padding-left: 16px;
   border-radius: 3px 7px 7px 3px;
-  background: rgba(34, 171, 148, 0.14);
-  border-color: rgba(34, 171, 148, 0.32);
+  background: var(--buy-dull);
+  border-color: var(--buy-dull-border);
+  color: #f1f5f9;
 }
 
-.trade-btn.buy:hover:not(:disabled) {
-  background: #22ab94;
-  border-color: #22ab94;
+.trade-btn.buy:hover:not(:disabled),
+.trade-btn.buy:focus-visible {
+  background: var(--buy-bright);
+  border-color: var(--buy-bright);
+  color: #fff;
 }
 
 .trade-btn-price {
