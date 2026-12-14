@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, fireEvent, screen, cleanup } from '@testing-library/react';
+import { render, fireEvent, screen, cleanup, act } from '@testing-library/react';
 
 vi.mock('../lib/ws-manager', () => ({
   wsManager: { subscribe: vi.fn(), unsubscribe: vi.fn() },
@@ -17,12 +17,12 @@ const makeSeries = (priceAt: (y: number) => number | null) => ({
   coordinateToPrice: vi.fn(priceAt),
 });
 
-function renderCanvas(ticker: string, priceSeriesRef: SeriesRef) {
+function renderCanvas(ticker: string, priceSeriesRef: SeriesRef, chartRef: { current: any } = { current: null }) {
   const chartContainerRef = React.createRef<HTMLDivElement>();
   const utils = render(
     <ChartCanvas
       chartContainerRef={chartContainerRef}
-      chartRef={{ current: null }}
+      chartRef={chartRef}
       priceSeriesRef={priceSeriesRef as any}
       ticker={ticker}
       isDrawingMode={false}
@@ -118,6 +118,53 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
 
     fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 150 });
     expect(button(container.current!).style.display).toBe('flex');
+  });
+
+  it('keeps the crosshair at the + price while the pointer is on +, and lets the chart take it back after', () => {
+    const handlers: Array<(p: any) => void> = [];
+    const chart = {
+      subscribeCrosshairMove: vi.fn((h: (p: any) => void) => handlers.push(h)),
+      unsubscribeCrosshairMove: vi.fn(),
+      setCrosshairPosition: vi.fn(),
+      clearCrosshairPosition: vi.fn(),
+    };
+    const series = { coordinateToPrice: vi.fn(() => 1.0812345678), data: () => [{ time: 50 }, { time: 60 }] };
+    const ref: SeriesRef = { current: null };
+    const { container, unmount } = renderCanvas('EURUSD', ref, { current: chart });
+    ref.current = series;
+
+    // On the chart: the chart draws its own crosshair; we only note its time.
+    fireEvent.mouseMove(container.current!, { clientX: 100, clientY: 120 });
+    expect(chart.setCrosshairPosition).not.toHaveBeenCalled();
+    act(() => handlers.forEach((h) => h({ time: 55 })));
+
+    // On the '+': crosshair held at the button's price and the last crosshair time.
+    const btn = button(container.current!);
+    fireEvent.mouseMove(btn, { clientX: 300, clientY: 120 });
+    expect(chart.setCrosshairPosition).toHaveBeenLastCalledWith(1.0812345678, 55, series);
+    expect(btn.style.display).toBe('flex');
+
+    // Leaving the chart area clears the held crosshair.
+    fireEvent.mouseLeave(container.current!);
+    expect(chart.clearCrosshairPosition).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(chart.unsubscribeCrosshairMove).toHaveBeenCalled();
+  });
+
+  it('uses the last bar time when the crosshair has not reported one yet', () => {
+    const chart = {
+      subscribeCrosshairMove: vi.fn(),
+      unsubscribeCrosshairMove: vi.fn(),
+      setCrosshairPosition: vi.fn(),
+      clearCrosshairPosition: vi.fn(),
+    };
+    const series = { coordinateToPrice: vi.fn(() => 2), data: () => [{ time: 50 }, { time: 60 }] };
+    const ref: SeriesRef = { current: series };
+    const { container } = renderCanvas('EURUSD', ref, { current: chart });
+    fireEvent.mouseMove(container.current!, { clientX: 100, clientY: 10 });
+    fireEvent.mouseMove(button(container.current!), { clientX: 300, clientY: 10 });
+    expect(chart.setCrosshairPosition).toHaveBeenLastCalledWith(2, 60, series);
   });
 
   it('targets the chart that was clicked, not another one', () => {

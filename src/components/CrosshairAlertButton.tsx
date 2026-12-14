@@ -3,11 +3,13 @@ import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAlertStore } from '../store/useAlertStore';
 import { useInstrumentStore, selectKnownPrecision } from '../store/useInstrumentStore';
-import type { ISeriesApi } from 'lightweight-charts';
+import type { IChartApi, ISeriesApi, MouseEventParams, Time } from 'lightweight-charts';
 
 interface CrosshairAlertButtonProps {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
   priceSeriesRef: React.RefObject<ISeriesApi<"Candlestick"> | null>;
+  /** Used to keep the crosshair (and its price label) shown while the pointer is on '+'. */
+  chartRef?: React.RefObject<IChartApi | null>;
   /** Ticker actually displayed by this chart; the alert is created for it. */
   ticker: string;
 }
@@ -19,7 +21,7 @@ interface CrosshairAlertButtonProps {
 export const roundAlertPrice = (price: number, precision?: number): number =>
   Number(precision === undefined ? price.toPrecision(6) : price.toFixed(precision));
 
-export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, priceSeriesRef, ticker }) => {
+export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, priceSeriesRef, chartRef, ticker }) => {
   const addAlert = useAlertStore(state => state.addAlert);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const priceRef = useRef<number | null>(null);
@@ -32,9 +34,71 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
     const container = chartContainerRef.current;
     if (!container) return;
 
+    // The '+' sits on top of the chart canvas, so the chart sees the pointer
+    // leave and drops its crosshair. While the pointer is on '+', we put the
+    // crosshair back ourselves at the button's price, at the last bar time the
+    // crosshair was on (or the last bar), so the exact price stays readable.
+    let lastTime: Time | null = null;
+    let subscribed: { chart: IChartApi; handler: (p: MouseEventParams<Time>) => void } | null = null;
+    let holding = false;
+
+    const watchCrosshair = () => {
+      const chart = chartRef?.current;
+      if (!chart || subscribed?.chart === chart) return;
+      unwatchCrosshair();
+      const handler = (p: MouseEventParams<Time>) => {
+        if (!holding && p.time !== undefined) lastTime = p.time;
+      };
+      try {
+        chart.subscribeCrosshairMove(handler);
+        subscribed = { chart, handler };
+      } catch {
+        // chart already removed
+      }
+    };
+
+    const unwatchCrosshair = () => {
+      if (!subscribed) return;
+      try {
+        subscribed.chart.unsubscribeCrosshairMove(subscribed.handler);
+      } catch {
+        // chart already removed
+      }
+      subscribed = null;
+    };
+
+    const holdCrosshair = (price: number) => {
+      const chart = chartRef?.current;
+      const series = priceSeriesRef.current;
+      if (!chart || !series || typeof chart.setCrosshairPosition !== 'function') return;
+      let time = lastTime;
+      if (time === null && typeof series.data === 'function') {
+        const bars = series.data();
+        time = bars.length ? bars[bars.length - 1].time : null;
+      }
+      if (time === null) return;
+      try {
+        chart.setCrosshairPosition(price, time, series);
+        holding = true;
+      } catch {
+        // chart already removed
+      }
+    };
+
+    const releaseCrosshair = () => {
+      if (!holding) return;
+      holding = false;
+      try {
+        chartRef?.current?.clearCrosshairPosition();
+      } catch {
+        // chart already removed
+      }
+    };
+
     const hide = () => {
       priceRef.current = null;
       if (buttonRef.current) buttonRef.current.style.display = 'none';
+      releaseCrosshair();
     };
 
     const handleMouseMove = (e: MouseEvent) => {
@@ -57,6 +121,13 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
       priceRef.current = raw as number;
       btn.style.display = 'flex';
       btn.style.top = `${y}px`;
+      watchCrosshair();
+      if (target && btn.contains(target)) {
+        holdCrosshair(raw as number);
+      } else {
+        // Back on the chart: it draws its own crosshair again.
+        holding = false;
+      }
     };
 
     // mouseleave is NOT captured: only leaving the container hides the button,
@@ -67,8 +138,9 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
     return () => {
       container.removeEventListener('mousemove', handleMouseMove, true);
       container.removeEventListener('mouseleave', hide);
+      unwatchCrosshair();
     };
-  }, [chartContainerRef, priceSeriesRef]);
+  }, [chartContainerRef, priceSeriesRef, chartRef]);
 
   // One click creates the alert at the crosshair price; no form, no second
   // confirmation. The Alerts panel form stays for typing a level by hand.
