@@ -3,7 +3,7 @@ import { IChartApi, ISeriesApi, MouseEventParams, Time, TickMarkType, IPriceLine
 import type { ActiveTrade, ChartBar, DrawType, RawBar, RayDrawing, RectDrawing, RectPoint, TickerDrawings, Timeframe, HistoryPrependState } from '../types';
 import { getTzForTicker, type TickerTz } from '../lib/timezones';
 import { useTickerTz } from './useTickerTz';
-import { DARK_CHART_OPTIONS, LIGHT_CHART_OPTIONS } from '../lib/chartTheme';
+import { CANDLE_DOWN, CANDLE_UP, DARK_CANDLE_OPTIONS, DARK_CHART_OPTIONS, LIGHT_CHART_OPTIONS, isUpVolumeColor, volumeColor, watermarkOptions } from '../lib/chartTheme';
 import {
   applyTickToBars,
   getBucketTime,
@@ -217,19 +217,16 @@ export function useChartLifecycle({
             borderColor: 'rgba(255, 255, 255, 0.06)'
         });
         if (typeof initPriceSeriesRef.current.applyOptions === 'function') {
-            initPriceSeriesRef.current.applyOptions({
-                upColor: '#26a69a',
-                downColor: '#ef5350',
-                borderVisible: false,
-                borderColor: 'transparent',
-                borderUpColor: 'transparent',
-                borderDownColor: 'transparent',
-                wickUpColor: '#26a69a',
-                wickDownColor: '#ef5350',
-            });
+            initPriceSeriesRef.current.applyOptions(DARK_CANDLE_OPTIONS);
         }
     }
   }, [theme, initChartRef.current, initPriceSeriesRef.current, initVolumeSeriesRef.current]);
+
+  // Faint symbol and timeframe behind the candles.
+  useEffect(() => {
+    if (typeof initChartRef.current?.applyOptions !== 'function') return;
+    initChartRef.current.applyOptions(watermarkOptions(ticker, timeframe, theme) as any);
+  }, [ticker, timeframe, theme, initChartRef.current]);
 
   // 3c. Update volume series colors when theme changes
   useEffect(() => {
@@ -238,10 +235,10 @@ export function useChartLifecycle({
     if (!currentData || currentData.length === 0) return;
     
     const newData = currentData.map((item: any) => {
-      let isUp = item.color === '#26a69a' || item.color === 'rgba(0, 0, 0, 0.15)' || item.color === '#999999';
+      const isUp = isUpVolumeColor(item.color);
       return {
         ...item,
-        color: isUp ? (theme === 'light' ? 'rgba(0, 0, 0, 0.15)' : '#26a69a') : (theme === 'light' ? 'rgba(0, 0, 0, 0.5)' : '#ef5350')
+        color: volumeColor(isUp, theme)
       };
     });
     if (typeof initVolumeSeriesRef.current.setData === 'function') {
@@ -410,7 +407,7 @@ export function useChartLifecycle({
         return {
           time: time as Time,
           value: volume,
-          color: isUp ? (theme === 'light' ? 'rgba(0, 0, 0, 0.15)' : '#26a69a') : (theme === 'light' ? 'rgba(0, 0, 0, 0.5)' : '#ef5350')
+          color: volumeColor(isUp, theme)
         };
       }));
     } catch (err) {
@@ -556,7 +553,7 @@ export function useChartLifecycle({
       const showAsk = priceLinesPref === 'both' || priceLinesPref === 'ask';
 
       // Update Bid Line
-      const bidColor = themeRef.current === 'light' ? '#999999' : '#ef5350';
+      const bidColor = themeRef.current === 'light' ? '#999999' : CANDLE_DOWN;
       if (bid && showBid) {
         if (!bidLineRef.current) {
           bidLineRef.current = initPriceSeriesRef.current.createPriceLine({
@@ -576,7 +573,7 @@ export function useChartLifecycle({
       }
 
       // Update Ask Line
-      const askColor = themeRef.current === 'light' ? '#555555' : '#26a69a';
+      const askColor = themeRef.current === 'light' ? '#555555' : CANDLE_UP;
       if (ask && showAsk) {
         if (!askLineRef.current) {
           askLineRef.current = initPriceSeriesRef.current.createPriceLine({
@@ -701,9 +698,7 @@ export function useChartLifecycle({
           volumeSeries.update({
             time: bucketTime as any,
             value: lastCandle.volume,
-            color: lastCandle.close >= lastCandle.open
-              ? (themeRef.current === 'light' ? 'rgba(0, 0, 0, 0.15)' : '#26a69a')
-              : (themeRef.current === 'light' ? 'rgba(0, 0, 0, 0.5)' : '#ef5350'),
+            color: volumeColor(lastCandle.close >= lastCandle.open, themeRef.current),
           });
         } else {
           // New candle bucket
@@ -728,7 +723,7 @@ export function useChartLifecycle({
           volumeSeries.update({
             time: bucketTime as any,
             value: 0,
-            color: themeRef.current === 'light' ? 'rgba(0, 0, 0, 0.15)' : '#26a69a',
+            color: volumeColor(true, themeRef.current),
           });
         }
       } catch (err) {

@@ -25,13 +25,15 @@ interface ChartHeaderProps {
   isMaximized: boolean;
   onToggleMaximize: () => void;
   onSelect?: () => void;
+  /** Buy/sell controls shown in the middle of the header. */
+  tradeControls?: React.ReactNode;
 }
 
 export function ChartHeader({
   ticker, setTicker, timeframe, setTimeframe, showEth, setShowEth, showVP, setShowVP,
   isDrawingMode, setIsDrawingMode, drawType, setDrawType, groupColor,
   onGroupChange, onTickerChange, onUpdateDrawings, isMaximized, onToggleMaximize,
-  onSelect
+  onSelect, tradeControls
 }: ChartHeaderProps) {
   const [isTickerOpen, setIsTickerOpen] = useState(false);
   const [isTfOpen, setIsTfOpen] = useState(false);
@@ -316,6 +318,8 @@ export function ChartHeader({
         </div>
       </div>
       
+      {tradeControls && <div className="chart-trade">{tradeControls}</div>}
+
       {/* ZONE C: WINDOW & ACTION CONTROLS */}
       <div className="chart-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         {/* REFACTORED GROUP PICKER (DROPDOWN) - MOVED TO RIGHT */}
