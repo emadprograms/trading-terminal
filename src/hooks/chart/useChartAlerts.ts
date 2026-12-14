@@ -62,7 +62,7 @@ export function useChartAlerts({ ticker, priceSeriesRef, isReady = true }: UseCh
             lineWidth: 2,
             lineStyle: 0,
             axisLabelVisible: true,
-            title: 'ALERT',
+            title: '', // no label: the X button marks the line (ChartAlertCloseButtons)
           });
           lines.set(id, { line, price: a.targetPrice });
         } else if (entry.price !== a.targetPrice) {

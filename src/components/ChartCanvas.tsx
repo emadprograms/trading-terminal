@@ -2,6 +2,7 @@ import React from 'react';
 import { RefreshCcw } from 'lucide-react';
 import { TradeBadge } from './TradeBadge';
 import { CrosshairAlertButton } from './CrosshairAlertButton';
+import { ChartAlertCloseButtons } from './ChartAlertCloseButtons';
 import type { ChartMarker } from '../lib/TradePlugin';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 
@@ -84,6 +85,7 @@ export function ChartCanvas({
         ))}
       </div>
       
+      <ChartAlertCloseButtons chartContainerRef={chartContainerRef} priceSeriesRef={priceSeriesRef} ticker={ticker} />
       <CrosshairAlertButton chartContainerRef={chartContainerRef} priceSeriesRef={priceSeriesRef} ticker={ticker} />
     </div>
   );
