@@ -1,29 +1,9 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Maximize2, Minimize2, Search, ChevronDown, Clock, Minus, Square, Trash2, Settings } from 'lucide-react';
 import { BORDER_COLORS, DrawType, GroupColor, Timeframe } from '../types';
-import { usePriceStore } from '../store/usePriceStore';
 import { useTradeStore } from '../store/useTradeStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
 import { useSettingsStore } from '../store/useSettingsStore';
-import { usePricePrecision } from '../hooks/usePricePrecision';
-
-/**
- * 'up' or 'down' for the move that produced `value`, so the quote can flash once
- * per tick (the element is re-keyed on each price, restarting its CSS animation).
- */
-function useTickDirection(value: number | undefined): 'up' | 'down' | null {
-  const previous = useRef<number | undefined>(undefined);
-  const direction = useRef<'up' | 'down' | null>(null);
-  if (value !== previous.current) {
-    if (value !== undefined && previous.current !== undefined) {
-      direction.current = value > previous.current ? 'up' : 'down';
-    } else {
-      direction.current = null;
-    }
-    previous.current = value;
-  }
-  return direction.current;
-}
 
 interface ChartHeaderProps {
   ticker: string;
@@ -58,28 +38,11 @@ export function ChartHeader({
   const [isGroupOpen, setIsGroupOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [tickerSearch, setTickerSearch] = useState('');
-  const price = usePriceStore((state) => state.prices[ticker]);
-  const precision = usePricePrecision(ticker, price?.bid, price?.ask);
-  const bidTick = useTickDirection(price?.bid);
-  const askTick = useTickDirection(price?.ask);
-  const positions = useTradeStore((state) => state.positions);
   const historyLookbackDays = useTradeStore((state) => state.historyLookbackDays);
   const setHistoryLookbackDays = useTradeStore((state) => state.setHistoryLookbackDays);
   const watchlistSymbols = useWatchlistStore((state) => state.symbols);
   const priceLinesSetting = useSettingsStore((state) => state.chartSettings[ticker]?.priceLines || 'both');
   const updateChartSettings = useSettingsStore((state) => state.updateChartSettings);
-
-  const tickerPositions = positions.filter(p => p.epic === ticker);
-  const unrealizedPnL = React.useMemo(() => {
-    if (!price) return 0;
-    return tickerPositions.reduce((total, pos) => {
-      const currentPrice = pos.direction === 'BUY' ? price.bid : price.ask;
-      const pnlPerUnit = pos.direction === 'BUY' 
-        ? currentPrice - pos.entryPrice 
-        : pos.entryPrice - currentPrice;
-      return total + (pnlPerUnit * pos.size);
-    }, 0);
-  }, [tickerPositions, price]);
 
   const tickerRef = useRef<HTMLDivElement>(null);
   const tfRef = useRef<HTMLDivElement>(null);
@@ -160,32 +123,6 @@ export function ChartHeader({
                 ))}
                 {filteredTickers.length === 0 && <div className="dropdown-item" style={{opacity: 0.5}}>No results</div>}
               </div>
-            </div>
-          )}
-        </div>
-
-        {/* LIVE PRICE DISPLAY */}
-        <div className="live-price-display">
-          {!price ? (
-            <span className="quote-connecting">Connecting…</span>
-          ) : (
-            <div className="quote-pill" title="Bid / spread / ask">
-              <div className="quote-side">
-                <span className="price-label">BID</span>
-                <span key={`b-${price.bid}`} className={`price-value bid ${bidTick ? `tick-${bidTick}` : ''}`}>{price.bid.toFixed(precision)}</span>
-              </div>
-              <span className="quote-spread" title="Spread">{Math.max(0, price.ask - price.bid).toFixed(precision)}</span>
-              <div className="quote-side">
-                <span className="price-label">ASK</span>
-                <span key={`a-${price.ask}`} className={`price-value ask ${askTick ? `tick-${askTick}` : ''}`}>{price.ask.toFixed(precision)}</span>
-              </div>
-            </div>
-          )}
-
-          {tickerPositions.length > 0 && (
-            <div className={`pnl-chip ${unrealizedPnL >= 0 ? 'positive' : 'negative'}`} title="Unrealized PnL">
-              <span className="pnl-chip-label">PnL</span>
-              <span className="pnl-chip-value">{unrealizedPnL > 0 ? '+' : ''}{unrealizedPnL.toFixed(2)}</span>
             </div>
           )}
         </div>

@@ -346,8 +346,9 @@ body {
 }
 
 .chart-card.is-maximized .chart-panes {
-  height: 100%;
-  flex: none;
+  /* Grow to fill, leaving room for the order bar under the chart. */
+  flex: 1;
+  height: 0;
 }
 
 .chart-header {
@@ -1008,78 +1009,18 @@ select:focus, input:focus {
   box-shadow: 0 0 0 2px rgba(38, 166, 154, 0.2);
 }
 
-/* --- Live quote (chart header) --- */
-.live-price-display {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.quote-connecting {
-  font-size: 0.72rem;
-  color: var(--text-secondary);
-  opacity: 0.6;
-}
-
-.quote-pill {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  height: 28px;
-  padding: 0 3px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.quote-side {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  padding: 0 7px;
-}
-
-.quote-side .price-label {
-  font-size: 0.6rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--text-secondary);
-  opacity: 0.7;
-}
-
-.price-value {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.8rem;
-  font-weight: 600;
-  padding: 1px 3px;
-  border-radius: 4px;
-}
-
-.price-value.bid { color: #f87171; }
-.price-value.ask { color: #34d399; }
-
+/* --- Price tick flash (order bar prices) --- */
 .price-value.tick-up { animation: tickUp 0.6s ease-out; }
 .price-value.tick-down { animation: tickDown 0.6s ease-out; }
 
 @keyframes tickUp {
-  from { background: rgba(52, 211, 153, 0.28); }
-  to { background: transparent; }
+  from { text-shadow: 0 0 10px rgba(52, 211, 153, 0.9); color: #a7f3d0; }
+  to { text-shadow: none; }
 }
 
 @keyframes tickDown {
-  from { background: rgba(248, 113, 113, 0.28); }
-  to { background: transparent; }
-}
-
-.quote-spread {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: 0.62rem;
-  color: var(--text-secondary);
-  padding: 2px 5px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.06);
+  from { text-shadow: 0 0 10px rgba(248, 113, 113, 0.9); color: #fecaca; }
+  to { text-shadow: none; }
 }
 
 .pnl-chip {
@@ -1121,27 +1062,26 @@ select:focus, input:focus {
   border-color: rgba(248, 113, 113, 0.22);
 }
 
-/* --- Order ticket (floats over the chart's top-left) --- */
+/* --- Order bar (docked under each chart) --- */
 .trade-controls {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  z-index: 20;
+  position: relative;
+  flex-shrink: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 5px;
+  gap: 10px;
+  min-height: 46px;
+  padding: 5px 8px;
   color: #fff;
   font-family: 'Inter', system-ui, sans-serif;
-  background: rgba(13, 17, 26, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 11px;
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(0deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.015));
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   transition: opacity 0.15s ease;
 }
+
+.trade-controls::-webkit-scrollbar { display: none; }
 
 .trade-controls.is-executing {
   opacity: 0.7;
@@ -1160,8 +1100,8 @@ select:focus, input:focus {
   flex-direction: column;
   justify-content: center;
   gap: 1px;
-  min-width: 88px;
-  height: 38px;
+  min-width: 92px;
+  height: 34px;
   padding: 0 12px;
   border: 1px solid transparent;
   color: #fff;
@@ -1216,29 +1156,39 @@ select:focus, input:focus {
   line-height: 1.1;
 }
 
-/* Spread badge sitting on the seam between SELL and BUY */
+/* Spread badge centred on the seam between SELL and BUY */
 .trade-spread {
   position: absolute;
   left: 50%;
-  bottom: -7px;
-  transform: translateX(-50%);
+  top: 50%;
+  transform: translate(-50%, -50%);
   z-index: 1;
-  padding: 1px 6px;
-  border-radius: 6px;
+  padding: 1px 5px;
+  border-radius: 5px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 0.58rem;
+  font-size: 0.56rem;
   color: #cbd5e1;
-  background: #111827;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #0b1020;
+  border: 1px solid rgba(255, 255, 255, 0.14);
   pointer-events: none;
   white-space: nowrap;
 }
+
+.trade-ticket { flex-shrink: 0; }
 
 .trade-params {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.trade-controls .pnl-chip {
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .trade-select,

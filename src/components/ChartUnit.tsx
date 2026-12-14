@@ -233,10 +233,6 @@ export default function ChartUnit({
           rectAnchor={keyboard.rectAnchor}
         />
         
-        <TradeControls 
-          ticker={data.ticker}
-        />
-        
         {/* KEYBOARD ACTION MODAL */}
         {keyboard.keyboardAction.active && (
           <div className="keyboard-action-modal">
@@ -278,6 +274,9 @@ export default function ChartUnit({
           </div>
         )}
       </div>
+
+      {/* Order bar docked under the chart, so nothing covers the candles. */}
+      <TradeControls ticker={data.ticker} />
     </div>
   );
 }
