@@ -84,9 +84,9 @@ export function ChartHeader({
               setIsTickerOpen(!isTickerOpen);
             }}
           >
-            <Search size={14} className="text-secondary" />
-            <span style={{fontWeight: '700'}}>{ticker}</span>
-            <ChevronDown size={14} className="text-secondary" />
+            <Search size={14} className="text-secondary header-optional-icon" />
+            <span className="header-ticker" style={{fontWeight: '700'}}>{ticker}</span>
+            <ChevronDown size={14} className="text-secondary header-chevron" />
           </div>
           
           {isTickerOpen && (
@@ -136,9 +136,9 @@ export function ChartHeader({
               setIsTfOpen(!isTfOpen);
             }}
           >
-            <Clock size={14} className="text-secondary" />
+            <Clock size={14} className="text-secondary header-optional-icon" />
             <span>{timeframe.replace('min', 'm')}</span>
-            <ChevronDown size={14} className="text-secondary" />
+            <ChevronDown size={14} className="text-secondary header-chevron" />
           </div>
           
           {isTfOpen && (
@@ -171,7 +171,7 @@ export function ChartHeader({
             title="Settings & Tools"
           >
             <Settings size={16} className={isSettingsOpen || isDrawingMode ? 'text-primary' : 'text-secondary'} />
-            <ChevronDown size={12} className="text-secondary" style={{marginLeft: '-2px'}} />
+            <ChevronDown size={12} className="text-secondary header-chevron" style={{marginLeft: '-2px'}} />
           </div>
 
           {isSettingsOpen && (
@@ -321,11 +321,12 @@ export function ChartHeader({
       {tradeControls && <div className="chart-trade">{tradeControls}</div>}
 
       {/* ZONE C: WINDOW & ACTION CONTROLS */}
-      <div className="chart-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+      <div className="chart-actions">
         {/* REFACTORED GROUP PICKER (DROPDOWN) - MOVED TO RIGHT */}
         <div className="custom-dropdown-container" ref={groupRef}>
           <div 
-            className={`custom-select ${isGroupOpen ? 'active' : ''} ${groupColor !== 'none' ? 'group-active' : ''}`}
+            className={`custom-select group-select ${isGroupOpen ? 'active' : ''} ${groupColor !== 'none' ? 'group-active' : ''}`}
+            title="Group"
             onClick={() => {
               setIsGroupOpen(!isGroupOpen);
             }}
@@ -344,8 +345,8 @@ export function ChartHeader({
                 backgroundColor: groupColor !== 'none' ? BORDER_COLORS[groupColor] : '#555' 
               }} 
             />
-            <span style={{fontWeight: '600'}}>Group</span>
-            <ChevronDown size={14} className="text-secondary" />
+            <span className="header-group-label" style={{fontWeight: '600'}}>Group</span>
+            <ChevronDown size={14} className="text-secondary header-chevron" />
           </div>
 
           {isGroupOpen && (

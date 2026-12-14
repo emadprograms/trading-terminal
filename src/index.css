@@ -309,6 +309,8 @@ body {
 .grid-3 > div:nth-child(3), .grid-3b > div:nth-child(3), .grid-3l > div:nth-child(3), .grid-3r > div:nth-child(3) { grid-area: c; }
 
 .chart-card {
+  /* The header compacts itself by the card's width (see "one line" below). */
+  container: chart-card / inline-size;
   background: var(--bg-card);
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 10px;
@@ -348,10 +350,13 @@ body {
   padding: 6px 8px;
   min-height: 42px;
   display: flex;
-  flex-wrap: wrap;
+  /* Always one line: parts shrink and compact, never wrap to a second row. */
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  min-width: 0;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 8px;
+  gap: 8px;
   background: rgba(255, 255, 255, 0.025);
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
@@ -382,6 +387,15 @@ body {
 
 .chart-controls {
   display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.chart-actions {
+  display: flex;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
@@ -1030,7 +1044,7 @@ select:focus, input:focus {
 .trade-controls {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
   gap: 6px;
   color: #fff;
@@ -1366,3 +1380,33 @@ select:focus, input:focus {
 
 .theme-light .order-panel { background: #f8fafc; color: #0f172a; }
 .theme-light .order-side-price, .theme-light .order-panel-symbol { color: #0f172a; }
+
+/* --- Chart header stays on one line: compact it as the chart gets narrower --- */
+@container chart-card (max-width: 620px) {
+  .chart-header { gap: 6px; padding: 6px; }
+  .chart-controls, .chart-actions { gap: 4px; }
+  .chart-header .custom-select { min-width: 0; padding: 0 7px; gap: 4px; }
+  .chart-header .header-optional-icon { display: none; }
+  .chart-header .header-group-label { display: none; }
+  .chart-trade { padding-right: 6px; }
+  .trade-btn { min-width: 70px; padding: 0 8px; }
+  .trade-btn.sell { padding-right: 12px; }
+  .trade-btn.buy { padding-left: 12px; }
+}
+
+@container chart-card (max-width: 460px) {
+  .chart-header .header-chevron { display: none; }
+  .chart-header .custom-select.icon-only { min-width: 0; }
+  .chart-trade { border-right: none; padding-right: 0; margin-right: 0; }
+  .trade-spread { display: none; }
+  .trade-btn { min-width: 0; padding: 0 6px; }
+  .trade-btn.sell, .trade-btn.buy { padding: 0 6px; }
+  .trade-btn-price { font-size: 0.74rem; }
+}
+
+@container chart-card (max-width: 340px) {
+  .chart-header { gap: 4px; padding: 4px; }
+  .chart-header .custom-select { padding: 0 5px; font-size: 0.72rem; }
+  .chart-header .btn-icon { padding: 4px; }
+  .trade-btn-price { font-size: 0.68rem; }
+}
