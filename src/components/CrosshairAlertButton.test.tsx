@@ -5,9 +5,11 @@ import { render, fireEvent, screen, cleanup } from '@testing-library/react';
 vi.mock('../lib/ws-manager', () => ({
   wsManager: { subscribe: vi.fn(), unsubscribe: vi.fn() },
 }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { ChartCanvas } from './ChartCanvas';
 import { useAlertStore } from '../store/useAlertStore';
+import { toast } from 'sonner';
 
 type SeriesRef = { current: any };
 
@@ -40,7 +42,8 @@ const button = (root: HTMLElement) =>
 describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticker)', () => {
   beforeEach(() => {
     cleanup();
-    useAlertStore.setState({ alerts: [], prefilledPrice: null, prefilledEpic: null });
+    useAlertStore.setState({ alerts: [], prefilledPrice: null, prefilledEpic: null, openRequestId: 0 });
+    vi.mocked(toast.success).mockClear();
   });
 
   it('shows the + button even though the price series is only created after the button mounted (prod mount order, no StrictMode)', () => {
@@ -57,7 +60,7 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     expect(priceSeriesRef.current.coordinateToPrice).toHaveBeenCalledWith(120);
   });
 
-  it('clicking + opens the alert flow for THIS chart ticker with the crosshair price', () => {
+  it('one click on + creates the alert for THIS chart ticker at the crosshair price, without opening the form', () => {
     const priceSeriesRef: SeriesRef = { current: null };
     const { container } = renderCanvas('EURUSD', priceSeriesRef);
     priceSeriesRef.current = makeSeries(() => 1.0812345678);
@@ -66,8 +69,29 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     fireEvent.click(button(container.current!));
 
     const s = useAlertStore.getState();
-    expect(s.prefilledEpic).toBe('EURUSD');
-    expect(s.prefilledPrice).toBe(1.08123); // 6 significant digits
+    expect(s.alerts).toHaveLength(1);
+    expect(s.alerts[0].epic).toBe('EURUSD');
+    expect(s.alerts[0].targetPrice).toBe(1.08123); // 6 significant digits
+    expect(s.alerts[0].triggered).toBe(false);
+    // No price form: nothing is prefilled and no open request is issued.
+    expect(s.prefilledPrice).toBeNull();
+    expect(s.prefilledEpic).toBeNull();
+    expect(s.openRequestId).toBe(0);
+    expect(toast.success).toHaveBeenCalledWith('Alert set on EURUSD at 1.08123');
+  });
+
+  it('each click adds one alert at the price under the pointer', () => {
+    const y2p = (y: number) => (y === 40 ? 1.2 : 1.1);
+    const ref: SeriesRef = { current: null };
+    const { container } = renderCanvas('EURUSD', ref);
+    ref.current = makeSeries((y) => y2p(y));
+
+    fireEvent.mouseMove(container.current!, { clientX: 5, clientY: 40 });
+    fireEvent.click(button(container.current!));
+    fireEvent.mouseMove(container.current!, { clientX: 5, clientY: 80 });
+    fireEvent.click(button(container.current!));
+
+    expect(useAlertStore.getState().alerts.map((a) => a.targetPrice)).toEqual([1.2, 1.1]);
   });
 
   it('targets the chart that was clicked, not another one', () => {
@@ -80,8 +104,10 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
 
     fireEvent.mouseMove(b.container.current!, { clientX: 10, clientY: 50 });
     fireEvent.click(button(b.container.current!));
-    expect(useAlertStore.getState().prefilledEpic).toBe('US500');
-    expect(useAlertStore.getState().prefilledPrice).toBe(5012.25);
+    const alerts = useAlertStore.getState().alerts;
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].epic).toBe('US500');
+    expect(alerts[0].targetPrice).toBe(5012.25);
     expect(a.container.current).not.toBe(b.container.current);
   });
 
@@ -110,5 +136,8 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     expect(button(container.current!).style.display).toBe('none');
     fireEvent.click(button(container.current!));
     expect(screen.queryByText('nothing')).toBeNull();
+    // A click with no price under the pointer creates nothing.
+    expect(useAlertStore.getState().alerts).toHaveLength(0);
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });

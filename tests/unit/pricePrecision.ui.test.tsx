@@ -312,7 +312,8 @@ describe('alert price picked from the crosshair, and the alert toast', () => {
     fireEvent.click(screen.getByTestId('crosshair-alert-btn'));
     cleanup();
     container.remove();
-    return useAlertStore.getState().prefilledPrice;
+    // '+' creates the alert directly; return the level of the newest alert.
+    return useAlertStore.getState().alerts.at(-1)?.targetPrice ?? null;
   };
 
   it('rounds the picked price to the instrument precision', () => {

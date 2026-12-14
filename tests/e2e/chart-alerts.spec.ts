@@ -101,21 +101,24 @@ test.describe('Chart Alerts E2E', () => {
     await expect.poll(() => orangePixels(page)).toBe(0);
     await plusButton.click();
 
-    // The panel opens for THIS chart's ticker with the crosshair price.
+    // One click creates the alert for THIS chart's ticker at the crosshair price: no form.
+    await expect(page.locator('input[name="alertPrice"]')).toHaveCount(0);
+    await page.click('button[title="Alerts"]');
     await expect(page.locator('.alerts-panel')).toBeVisible();
-    const epic = (await page.getByTestId('alert-target-epic').textContent())!.trim();
+    const row = page.getByTestId('alert-row');
+    await expect(row).toHaveCount(1);
+    const epic = (await row.locator('strong').textContent())!.trim();
     expect(epic).not.toBe('MOCK_EPIC');
     if (chartTicker) expect(epic).toBe(chartTicker);
-    const priceInput = page.locator('input[name="alertPrice"]');
-    const level = parseFloat(await priceInput.inputValue());
+    const levelText = ((await row.textContent()) ?? '').slice(epic.length).trim().split(/\s+/)[0];
+    const level = parseFloat(levelText);
     expect(Number.isFinite(level)).toBe(true);
+    await expect(page.locator('.active-alerts-list')).toContainText(epic);
 
-    // Baseline on the lower side, then create.
+    // Baseline on the lower side (first tick after creation sets the reference).
     const below = Number((level - Math.abs(level) * 0.01).toPrecision(6));
     const above = Number((level + Math.abs(level) * 0.01).toPrecision(6));
     await tickUntilShown(page, epic, below);
-    await page.click('button:has-text("Create Alert")');
-    await expect(page.locator('.active-alerts-list')).toContainText(epic);
 
     // The alert line is drawn on the chart.
     await expect.poll(() => orangePixels(page), { timeout: 5000 }).toBeGreaterThan(0);
@@ -130,7 +133,7 @@ test.describe('Chart Alerts E2E', () => {
     await tickUntilShown(page, epic, below);
     await expect(page.locator('.alert-toast')).toHaveCount(0);
     await sendTick(page, epic, above);
-    await expect(page.locator('.alert-toast')).toContainText(`${epic} crossed above ${level}`);
+    await expect(page.locator('.alert-toast')).toContainText(`${epic} crossed above ${levelText}`);
     await expect.poll(() => orangePixels(page), { timeout: 5000 }).toBe(0);
   });
 });
