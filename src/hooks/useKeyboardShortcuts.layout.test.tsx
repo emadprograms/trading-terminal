@@ -25,13 +25,15 @@ vi.mock('../store/useTradeStore', () => ({
 vi.mock('../store/useSettingsStore', () => ({
   useSettingsStore: {
     getState: () => ({
-      getOrderSettings: () => ({ tradeSize: 2, stopDistance: 10, guaranteedStop: false }),
+      getOrderSettings: () => ({ tradeSize: 2, stopDistance: 10, takeProfitDistance: 20, guaranteedStop: false }),
     }),
   },
 }));
 
+const quoteAge = vi.hoisted(() => ({ ms: 0 }));
 vi.mock('../store/usePriceStore', () => ({
-  usePriceStore: { getState: () => ({ prices: {} }) },
+  // A quote for every symbol, `quoteAge.ms` old: shortcuts refuse to trade without a live price.
+  usePriceStore: { getState: () => ({ prices: new Proxy({}, { get: () => ({ bid: 100, ask: 100.1, timestamp: 0, receivedAt: Date.now() - quoteAge.ms }) }) }) },
 }));
 
 vi.mock('sonner', () => ({
@@ -184,8 +186,20 @@ describe('trade shortcuts still work when the readings agree', () => {
     press(alt(key, code, shift));
 
     expect(placeOrder).toHaveBeenCalledTimes(1);
-    expect(placeOrder.mock.calls[0][0]).toMatchObject({ epic: 'AAPL', direction, size, stopDistance });
+    expect(placeOrder.mock.calls[0][0]).toMatchObject({ epic: 'AAPL', direction, size, stopDistance, profitDistance: 20 });
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing on a frozen quote, and says why', () => {
+    quoteAge.ms = 120_000;
+    try {
+      mountChart();
+      press(alt('q', 'KeyQ'));
+      expect(placeOrder).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/No price update/));
+    } finally {
+      quoteAge.ms = 0;
+    }
   });
 
   it('an unrelated Alt chord is neither traded nor reported', () => {

@@ -4,6 +4,7 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { toast } from 'sonner';
+import { buildOrderRequest, effectiveGuaranteedStop, ticketProblem, ORDER_SENT_TEXT } from '../lib/orderTicket';
 
 interface UseKeyboardShortcutsParams {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
@@ -376,24 +377,34 @@ export function useKeyboardShortcuts({
           }
 
           const priceData = usePriceStore.getState().prices[ticker];
-          const direction = tradeKey.key === 'q' || tradeKey.key === 'w' ? 'BUY' : 'SELL';
+          const direction: 'BUY' | 'SELL' = tradeKey.key === 'q' || tradeKey.key === 'w' ? 'BUY' : 'SELL';
 
           const stopMultiplier = e.shiftKey ? 2 : 1;
-          const stopDistance = settings.stopDistance ? settings.stopDistance * stopMultiplier : undefined;
+          const stopDistance = settings.stopDistance > 0 ? settings.stopDistance * stopMultiplier : 0;
 
-          const promise = useTradeStore.getState().placeOrder({
+          // Same checks and the same take profit as the chart's BUY / SELL buttons.
+          const ticket = {
             epic: ticker,
-            size,
             direction,
-            type: 'MARKET',
+            type: 'MARKET' as const,
+            size,
             stopDistance,
-            guaranteedStop: settings.guaranteedStop,
+            takeProfitDistance: settings.takeProfitDistance ?? 0,
+            guaranteedStop: effectiveGuaranteedStop(settings),
             bid: priceData?.bid,
-            ofr: priceData?.ask
-          });
+            ask: priceData?.ask,
+            quoteReceivedAt: priceData?.receivedAt,
+          };
+          const problem = ticketProblem(ticket);
+          if (problem) {
+            toast.error(problem);
+            return;
+          }
+
+          const promise = useTradeStore.getState().placeOrder(buildOrderRequest(ticket));
           toast.promise(promise, {
-            loading: `Placing ${direction} ${size}...`,
-            success: 'Order Submitted',
+            loading: `Sending ${direction} ${size}...`,
+            success: ORDER_SENT_TEXT,
             error: (err) => err.message || 'Placement Failed'
           });
           return;

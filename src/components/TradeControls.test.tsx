@@ -96,7 +96,7 @@ describe('TradeControls (chart price buttons)', () => {
       type: 'MARKET',
       size: 3,
       stopDistance: 2,
-      profitLevel: 146,
+      profitDistance: 4,
       guaranteedStop: true,
     }));
   });

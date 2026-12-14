@@ -14,6 +14,8 @@ export interface MarketOrderParams {
   stopLevel?: number;
   stopDistance?: number;
   profitLevel?: number;
+  /** Take profit as a distance from the fill (market orders). */
+  profitDistance?: number;
 }
 
 export interface LimitOrderParams extends MarketOrderParams {

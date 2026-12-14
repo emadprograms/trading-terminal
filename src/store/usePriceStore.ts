@@ -4,6 +4,8 @@ export interface PriceData {
   bid: number;
   ask: number;
   timestamp: number;
+  /** Local time (Date.now()) this quote arrived: how fresh it is, whatever the broker's clock says. */
+  receivedAt?: number;
 }
 
 interface PriceState {
@@ -18,7 +20,7 @@ export const usePriceStore = create<PriceState>((set) => ({
     set((state) => ({
       prices: {
         ...state.prices,
-        [epic]: { bid, ask, timestamp },
+        [epic]: { bid, ask, timestamp, receivedAt: Date.now() },
       },
     })),
   clearPrice: (epic) =>

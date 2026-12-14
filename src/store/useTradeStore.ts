@@ -105,7 +105,12 @@ interface TradeState {
 let tradeGeneration = 0;
 
 const BUFFER_TTL = 30000; // 30 seconds
-const WATCHDOG_DELAY = 2000; // 2 seconds
+/**
+ * When to ask GET /confirms for a new order's verdict, in ms after the previous ask (the first
+ * after the order POST answered). Capital.com's stream has no confirmations, so this poll is the
+ * only way to learn ACCEPTED / REJECTED: ask almost at once, then back off.
+ */
+export const ORDER_CONFIRM_POLL_DELAYS = [150, 350, 500, 1000, 2000, 4000];
 const BATCH_THROTTLE = 100; // 100ms between calls
 const PROCESSED_CONFIRMATION_TTL = 60 * 60 * 1000; // remember processed confirmations for 1h
 const UNKNOWN_OUTCOME_RECHECK_DELAY = 5000; // second reconcile pass after an unknown order outcome
@@ -929,23 +934,32 @@ export const useTradeStore = create<TradeState>()(
             delete finalParams.guaranteedStop;
           }
 
-          // Handle stopLoss logic
+          // Stop loss. A market order sends the stop (and take profit) as a DISTANCE: the broker
+          // measures it from the real fill, so a fast move between the last quote and the fill can't
+          // put the stop on the wrong side of the entry or make the broker reject it. A working order
+          // sends a level measured from its own price, which is known exactly.
+          const isMarket = !isWorkingOrder;
+          let estimatedStopLevel: number | undefined;
           if (params.stopDistance && params.stopDistance > 0) {
-             const basePrice = (type === 'MARKET' || !type) 
-                 ? (params.direction === 'BUY' ? ofr : bid) 
+             const basePrice = isMarket
+                 ? (params.direction === 'BUY' ? ofr : bid)
                  : params.level;
-                 
              if (basePrice !== undefined) {
-                 const rawStop = params.direction === 'BUY' 
-                     ? basePrice - params.stopDistance 
+                 const rawStop = params.direction === 'BUY'
+                     ? basePrice - params.stopDistance
                      : basePrice + params.stopDistance;
-                 finalParams.stopLevel = parseFloat(rawStop.toFixed(5));
+                 estimatedStopLevel = parseFloat(rawStop.toFixed(5));
+             }
+             if (isMarket) {
+                 finalParams.stopDistance = params.stopDistance;
+                 delete finalParams.stopLevel;
+             } else if (estimatedStopLevel !== undefined) {
+                 finalParams.stopLevel = estimatedStopLevel;
                  delete finalParams.stopDistance;
-                 if ((type === 'MARKET' || !type) && params.guaranteedStop) {
-                     finalParams.guaranteedStop = true;
-                 }
              }
           }
+          if (!isMarket) delete finalParams.profitDistance;
+          if (isMarket && finalParams.profitDistance > 0) delete finalParams.profitLevel;
 
           // Remove any undefined fields to ensure clean payload
           Object.keys(finalParams).forEach(key => {
@@ -971,7 +985,7 @@ export const useTradeStore = create<TradeState>()(
             level: isWorkingOrder ? params.level : (params.direction === 'BUY' ? ofr : bid),
             timestamp: Date.now(),
             guaranteedStop: finalParams.guaranteedStop,
-            stopLevel: finalParams.stopLevel,
+            stopLevel: finalParams.stopLevel ?? estimatedStopLevel,
             stopDistance: params.stopDistance,
             bid,
             ofr
@@ -1346,9 +1360,22 @@ export const useTradeStore = create<TradeState>()(
         }
 
         const generation = tradeGeneration;
-        const timer = setTimeout(async () => {
-          const currentOrder = get().pendingOrders[dealReference];
-          if (currentOrder && currentOrder.status === 'PENDING') {
+        const forget = () => set(state => {
+          const newTimers = { ...state.watchdogTimers };
+          delete newTimers[dealReference];
+          return { watchdogTimers: newTimers };
+        });
+        const isPending = () => get().pendingOrders[dealReference]?.status === 'PENDING';
+
+        const schedule = (attempt: number) => {
+          const delay = ORDER_CONFIRM_POLL_DELAYS[attempt];
+          if (delay === undefined || generation !== tradeGeneration) {
+            if (generation === tradeGeneration) forget();
+            return;
+          }
+          const timer = setTimeout(async () => {
+            if (generation !== tradeGeneration) return;
+            if (!isPending()) { forget(); return; }
             try {
               const confirmation = await tradeApi.getConfirmation(dealReference);
               // A late answer for a previous environment/account must not be buffered here.
@@ -1357,23 +1384,16 @@ export const useTradeStore = create<TradeState>()(
                 get().handleConfirmation({ ...confirmation, dealReference: confirmation.dealReference || dealReference });
               }
             } catch (error) {
-              console.error(`[Watchdog] Polling failed for ${dealReference}:`, error);
+              // Normal right after the order: the broker may not have the verdict yet.
+              console.warn(`[Watchdog] No verdict yet for ${dealReference}:`, error);
             }
-          }
-          
-          set(state => {
-            const newTimers = { ...state.watchdogTimers };
-            delete newTimers[dealReference];
-            return { watchdogTimers: newTimers };
-          });
-        }, WATCHDOG_DELAY);
-
-        set(state => ({
-          watchdogTimers: {
-            ...state.watchdogTimers,
-            [dealReference]: timer
-          }
-        }));
+            if (generation !== tradeGeneration) return;
+            if (isPending()) schedule(attempt + 1);
+            else forget();
+          }, delay);
+          set(state => ({ watchdogTimers: { ...state.watchdogTimers, [dealReference]: timer } }));
+        };
+        schedule(0);
       },
 
       updateOrderStatus: (dealReference, status, details) => 

@@ -99,14 +99,15 @@ describe('useTradeStore.placeOrder', () => {
       expect(tradeApi.placeMarketOrder).not.toHaveBeenCalled();
     });
 
-    it('sends guaranteedStop with a computed stopLevel when a stop distance is set', async () => {
+    it('sends guaranteedStop with the stop as a distance on a market order', async () => {
       await store().placeOrder({
         epic: 'AAPL', size: 1, direction: 'BUY', guaranteedStop: true, stopDistance: 2, bid: 99.9, ofr: 100,
       });
 
       expect(tradeApi.placeMarketOrder).toHaveBeenCalledWith(
-        expect.objectContaining({ guaranteedStop: true, stopLevel: 98 }),
+        expect.objectContaining({ guaranteedStop: true, stopDistance: 2 }),
       );
+      expect(vi.mocked(tradeApi.placeMarketOrder).mock.calls[0][0]).not.toHaveProperty('stopLevel');
     });
   });
 

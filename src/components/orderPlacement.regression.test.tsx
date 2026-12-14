@@ -1,0 +1,244 @@
+// Regression tests for order placement, run against the real stores with a fake broker.
+// Each one pins a problem found by probing the order paths (see the PR that added this file).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, fireEvent, act } from '@testing-library/react';
+
+vi.mock('sonner', () => {
+  const toast: any = vi.fn();
+  toast.success = vi.fn(); toast.error = vi.fn(); toast.warning = vi.fn(); toast.info = vi.fn();
+  toast.promise = vi.fn((p: Promise<any>) => { p?.catch?.(() => {}); });
+  return { toast };
+});
+
+vi.mock('../services/trade', () => ({
+  tradeApi: {
+    placeMarketOrder: vi.fn(),
+    placeLimitOrder: vi.fn(),
+    getConfirmation: vi.fn(),
+    fetchPositions: vi.fn().mockResolvedValue([]),
+    fetchWorkingOrders: vi.fn().mockResolvedValue([]),
+    fetchActivityHistoryRange: vi.fn().mockResolvedValue([]),
+    fetchLivePositions: vi.fn().mockResolvedValue([]),
+  },
+}));
+
+import { tradeApi } from '../services/trade';
+import { useTradeStore, ORDER_CONFIRM_POLL_DELAYS } from '../store/useTradeStore';
+import { usePriceStore } from '../store/usePriceStore';
+import { useSettingsStore } from '../store/useSettingsStore';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { useAlertStore } from '../store/useAlertStore';
+import { OrderPanel } from './OrderPanel';
+import { TradeControls } from './TradeControls';
+import { ONE_CLICK_GUARD_MS, STALE_QUOTE_MS } from '../lib/orderTicket';
+import { toast } from 'sonner';
+
+/** Quotes as the price stream delivers them; `age` makes one look that many ms old. */
+const quote = (prices: Record<string, [number, number, number?]>) =>
+  usePriceStore.setState({
+    prices: Object.fromEntries(Object.entries(prices).map(([e, [bid, ask, age]]) =>
+      [e, { bid, ask, timestamp: Date.now(), receivedAt: Date.now() - (age ?? 0) }])),
+  });
+
+const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+const marketCalls = () => vi.mocked(tradeApi.placeMarketOrder).mock.calls.map(([p]) => p as any);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useTradeStore.getState().resetTradeState();
+  useSettingsStore.setState({ orderSettings: {}, orderPanelOpen: true });
+  useAlertStore.setState({ chartEpics: { '0': 'AAPL', '1': 'NVDA' } } as any);
+  useWorkspaceStore.setState({ selectedId: '0' } as any);
+  vi.mocked(tradeApi.placeMarketOrder).mockResolvedValue('ref_m');
+  vi.mocked(tradeApi.placeLimitOrder).mockResolvedValue('ref_w');
+  vi.mocked(tradeApi.getConfirmation).mockResolvedValue({ dealReference: 'ref_m', dealStatus: 'ACCEPTED', status: 'OPEN', dealId: 'D1', level: 101, affectedDeals: [{ dealId: 'D1', status: 'OPENED' }] } as any);
+});
+
+afterEach(() => { vi.useRealTimers(); });
+
+describe('order panel: switching charts', () => {
+  it('does not carry one symbol\'s stop-order price to another chart', async () => {
+    quote({ AAPL: [199.9, 200], NVDA: [139.9, 140] });
+    render(<OrderPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    fireEvent.change(screen.getByLabelText(/Stop price/), { target: { value: '205' } });
+    act(() => { useWorkspaceStore.setState({ selectedId: '1' } as any); });
+
+    expect(screen.getByText('NVDA')).toBeInTheDocument();
+    // The panel starts fresh for NVDA: market buy, no stop price box holding 205.
+    expect(screen.queryByLabelText(/Stop price/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Buy 1 NVDA MKT$/ }));
+    await act(async () => { await flush(); });
+    expect(tradeApi.placeLimitOrder).not.toHaveBeenCalled();
+    expect(marketCalls()).toEqual([expect.objectContaining({ epic: 'NVDA', direction: 'BUY' })]);
+  });
+});
+
+describe('guaranteed stop', () => {
+  it('turns off with the stop loss, so the one-click buttons keep working', async () => {
+    quote({ AAPL: [199.9, 200] });
+    useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 1, guaranteedStop: true });
+    render(<><OrderPanel /><TradeControls ticker="AAPL" /></>);
+    fireEvent.change(screen.getByLabelText(/Stop loss/), { target: { value: '' } });
+
+    expect(useSettingsStore.getState().orderSettings.AAPL.guaranteedStop).toBe(false);
+    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: /^Buy 1 at/ }));
+    await act(async () => { await flush(); });
+    expect(marketCalls()).toEqual([expect.objectContaining({ epic: 'AAPL', direction: 'BUY' })]);
+    expect(marketCalls()[0]).not.toHaveProperty('guaranteedStop');
+  });
+
+  it('an old saved GSL flag with no stop is ignored by the buttons instead of blocking them', async () => {
+    quote({ AAPL: [199.9, 200] });
+    useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 0, guaranteedStop: true });
+    render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(screen.getByRole('button', { name: /^Buy 1 at/ }));
+    await act(async () => { await flush(); });
+    expect(marketCalls()).toHaveLength(1);
+  });
+});
+
+describe('order confirmation speed', () => {
+  it('asks the broker for the verdict within a fraction of a second, and stops once it has it', async () => {
+    vi.useFakeTimers();
+    quote({ AAPL: [100, 101] });
+    await useTradeStore.getState().placeOrder({ epic: 'AAPL', size: 1, direction: 'BUY', type: 'MARKET', bid: 100, ofr: 101 });
+    await vi.advanceTimersByTimeAsync(ORDER_CONFIRM_POLL_DELAYS[0] + 10);
+    expect(tradeApi.getConfirmation).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(tradeApi.getConfirmation).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps asking, then gives up, while the broker has no verdict yet', async () => {
+    vi.useFakeTimers();
+    vi.mocked(tradeApi.getConfirmation).mockRejectedValue(new Error('404 not found yet'));
+    await useTradeStore.getState().placeOrder({ epic: 'AAPL', size: 1, direction: 'BUY', type: 'MARKET', bid: 100, ofr: 101 });
+    await vi.advanceTimersByTimeAsync(ORDER_CONFIRM_POLL_DELAYS.reduce((a, b) => a + b, 0) + 1000);
+    expect(tradeApi.getConfirmation).toHaveBeenCalledTimes(ORDER_CONFIRM_POLL_DELAYS.length);
+    expect(useTradeStore.getState().watchdogTimers).toEqual({});
+  });
+});
+
+describe('market orders send the stop and target as distances', () => {
+  it('lets the broker measure them from the real fill', async () => {
+    useSettingsStore.getState().updateOrderSettings('AAPL', { tradeSize: 3, stopDistance: 1, takeProfitDistance: 2 });
+    quote({ AAPL: [100, 101] });
+    render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(screen.getByRole('button', { name: /^Buy 3 at/ }));
+    await act(async () => { await flush(); });
+    const sent = marketCalls()[0];
+    expect(sent).toMatchObject({ epic: 'AAPL', size: 3, direction: 'BUY', stopDistance: 1, profitDistance: 2 });
+    expect(sent).not.toHaveProperty('stopLevel');
+    expect(sent).not.toHaveProperty('profitLevel');
+  });
+
+  it('a working order still sends levels measured from its own price', async () => {
+    quote({ AAPL: [100, 101] });
+    await useTradeStore.getState().placeOrder({
+      epic: 'AAPL', size: 1, direction: 'BUY', type: 'LIMIT', level: 99, stopDistance: 2, profitLevel: 104, bid: 100, ofr: 101,
+    });
+    expect(vi.mocked(tradeApi.placeLimitOrder).mock.calls[0][0]).toMatchObject({ level: 99, stopLevel: 97, profitLevel: 104 });
+  });
+});
+
+describe('double-click on a one-click button', () => {
+  it('sends one order when the second click lands after the broker already answered', async () => {
+    quote({ AAPL: [100, 101] });
+    render(<TradeControls ticker="AAPL" />);
+    const buy = screen.getByRole('button', { name: /^Buy 1 at/ });
+    fireEvent.click(buy);
+    await act(async () => { await flush(); });
+    fireEvent.click(buy);
+    await act(async () => { await flush(); });
+    expect(marketCalls()).toHaveLength(1);
+    expect(toast.info).toHaveBeenCalledWith(expect.stringMatching(/ignored/), expect.anything());
+  });
+
+  it('a deliberate second order after the guard window goes through', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    quote({ AAPL: [100, 101] });
+    render(<TradeControls ticker="AAPL" />);
+    const buy = screen.getByRole('button', { name: /^Buy 1 at/ });
+    fireEvent.click(buy);
+    await act(async () => { await flush(); });
+    vi.setSystemTime(Date.now() + ONE_CLICK_GUARD_MS + 50);
+    quote({ AAPL: [100, 101] });
+    fireEvent.click(buy);
+    await act(async () => { await flush(); });
+    expect(marketCalls()).toHaveLength(2);
+  });
+
+  it('the order panel button ignores a double-click too', async () => {
+    quote({ AAPL: [100, 101] });
+    render(<OrderPanel />);
+    const send = screen.getByRole('button', { name: /^Buy 1 AAPL MKT$/ });
+    fireEvent.click(send);
+    await act(async () => { await flush(); });
+    fireEvent.click(send);
+    await act(async () => { await flush(); });
+    expect(marketCalls()).toHaveLength(1);
+  });
+});
+
+describe('frozen quote after the price stream stops', () => {
+  it('refuses a one-click order on a quote older than the limit', async () => {
+    quote({ AAPL: [100, 101, STALE_QUOTE_MS + 30_000] });
+    render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(screen.getByRole('button', { name: /^Buy 1 at/ }));
+    await act(async () => { await flush(); });
+    expect(tradeApi.placeMarketOrder).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/No price update/));
+  });
+
+  it('refuses the order panel\'s market order on a stale quote', async () => {
+    quote({ AAPL: [100, 101, STALE_QUOTE_MS + 30_000] });
+    render(<OrderPanel />);
+    expect(screen.getByRole('button', { name: /^Buy 1 AAPL MKT$/ })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent(/No price update/);
+  });
+
+  it('still trades on a quote that is a few seconds old', async () => {
+    quote({ AAPL: [100, 101, 5_000] });
+    render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(screen.getByRole('button', { name: /^Buy 1 at/ }));
+    await act(async () => { await flush(); });
+    expect(marketCalls()).toHaveLength(1);
+  });
+
+  it('the price store stamps each quote with its local arrival time', () => {
+    const before = Date.now();
+    usePriceStore.getState().updatePrice('AAPL', 100, 101, 1);
+    expect(usePriceStore.getState().prices.AAPL.receivedAt).toBeGreaterThanOrEqual(before);
+  });
+});
+
+describe('No SL tag', () => {
+  it('shows on a symbol with no stop and hides once a stop is set', () => {
+    quote({ AAPL: [100, 101] });
+    render(<TradeControls ticker="AAPL" />);
+    expect(screen.getByText('No SL')).toBeInTheDocument();
+    act(() => { useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 1 }); });
+    expect(screen.queryByText('No SL')).toBeNull();
+  });
+});
+
+describe('checks that already held', () => {
+  it('right symbol and size per chart', async () => {
+    useSettingsStore.getState().updateOrderSettings('MSFT', { tradeSize: 7 });
+    quote({ AAPL: [100, 101], MSFT: [400, 400.5] });
+    render(<><TradeControls ticker="AAPL" /><TradeControls ticker="MSFT" /></>);
+    fireEvent.click(screen.getByRole('button', { name: /^Sell 7 at/ }));
+    await act(async () => { await flush(); });
+    expect(marketCalls()[0]).toMatchObject({ epic: 'MSFT', size: 7, direction: 'SELL' });
+    expect(marketCalls()[0]).not.toHaveProperty('stopDistance');
+  });
+
+  it('a session change while the order is prepared never sends it', async () => {
+    quote({ AAPL: [100, 101] });
+    const p = useTradeStore.getState().placeOrder({ epic: 'AAPL', size: 1, direction: 'BUY', type: 'LIMIT', level: 99 });
+    useTradeStore.getState().resetTradeState();
+    await expect(p).rejects.toThrow(/Session changed/);
+    expect(tradeApi.placeLimitOrder).not.toHaveBeenCalled();
+  });
+});

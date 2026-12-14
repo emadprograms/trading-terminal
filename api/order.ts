@@ -10,7 +10,8 @@ const marketOrderSchema = z.object({
   guaranteedStop: z.boolean().optional(),
   stopLevel: z.number().optional(),
   stopDistance: z.number().optional(),
-  profitLevel: z.number().optional()
+  profitLevel: z.number().optional(),
+  profitDistance: z.number().positive().optional()
 });
 
 const limitOrderSchema = z.object({

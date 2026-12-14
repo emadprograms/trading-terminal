@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ChevronRight, ChevronLeft, Minus, Plus } from 'lucide-react';
 import { usePriceStore } from '../store/usePriceStore';
@@ -6,7 +6,7 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
 import { useSelectedChartEpic } from '../hooks/useSelectedChartEpic';
-import { bracketPrices, buildOrderRequest, submitLabel, ticketProblem, type Side } from '../lib/orderTicket';
+import { bracketPrices, buildOrderRequest, effectiveGuaranteedStop, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 import type { OrderType, Position } from '../types/trade';
 
 const NO_POSITIONS: Position[] = [];
@@ -26,6 +26,7 @@ const ORDER_TYPES: { value: OrderType; label: string }[] = [
  */
 export function OrderPanel() {
   const open = useSettingsStore((s) => s.orderPanelOpen);
+  const epic = useSelectedChartEpic();
   const setOpen = useSettingsStore((s) => s.setOrderPanelOpen);
 
   if (!open) {
@@ -38,17 +39,19 @@ export function OrderPanel() {
       </aside>
     );
   }
-  return <OrderPanelBody onCollapse={() => setOpen(false)} />;
+  // Keyed on the symbol: side, order type and the limit/stop price start fresh for each chart,
+  // so a price typed for one symbol can never be sent as an order on another.
+  return <OrderPanelBody key={epic || 'none'} epic={epic} onCollapse={() => setOpen(false)} />;
 }
 
-function OrderPanelBody({ onCollapse }: { onCollapse: () => void }) {
-  const epic = useSelectedChartEpic();
+function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => void }) {
   const settings = useSettingsStore((s) => (epic ? s.orderSettings[epic] : undefined));
   const updateSettings = useSettingsStore((s) => s.updateOrderSettings);
   const size = settings?.tradeSize ?? 1;
   const stopDistance = settings?.stopDistance ?? 0;
   const takeProfitDistance = settings?.takeProfitDistance ?? 0;
-  const guaranteedStop = settings?.guaranteedStop ?? false;
+  // A guaranteed stop only counts while there is a stop.
+  const guaranteedStop = effectiveGuaranteedStop(settings);
   const save = (patch: Parameters<typeof updateSettings>[1]) => { if (epic) updateSettings(epic, patch); };
 
   const [side, setSide] = useState<Side>('BUY');
@@ -73,7 +76,7 @@ function OrderPanelBody({ onCollapse }: { onCollapse: () => void }) {
   const totalPnl = symbolPositions.reduce((sum, p) => sum + (pnlOf(p) ?? 0), 0);
 
   const level = orderType === 'MARKET' ? undefined : Number(levelText) || undefined;
-  const ticket = { epic, direction: side, type: orderType, size, level, stopDistance, takeProfitDistance, guaranteedStop, bid, ask };
+  const ticket = { epic, direction: side, type: orderType, size, level, stopDistance, takeProfitDistance, guaranteedStop, bid, ask, quoteReceivedAt: price?.receivedAt };
   const problem = ticketProblem(ticket);
   const { stopPrice, targetPrice } = bracketPrices(ticket);
 
@@ -86,12 +89,25 @@ function OrderPanelBody({ onCollapse }: { onCollapse: () => void }) {
     }
   };
 
+  const lastSubmitAt = useRef(0);
   const submit = () => {
-    if (problem) return;
+    // A double-click must never send two orders, even if the broker answered before the second click.
+    const now = Date.now();
+    if (now - lastSubmitAt.current < ONE_CLICK_GUARD_MS) {
+      toast.info('Second click ignored: only one order was sent.', { id: `double-click-panel-${epic}` });
+      return;
+    }
+    // Checked again at the click: the quote may have gone stale since the last render.
+    const problemNow = ticketProblem({ ...ticket, now });
+    if (problemNow) {
+      toast.error(problemNow);
+      return;
+    }
+    lastSubmitAt.current = now;
     const promise = placeOrder(buildOrderRequest(ticket));
     toast.promise(promise, {
-      loading: `Placing ${submitLabel(ticket)}...`,
-      success: 'Order Submitted',
+      loading: `Sending ${submitLabel(ticket)}...`,
+      success: ORDER_SENT_TEXT,
       error: (err) => err?.message || 'Placement Failed',
     });
   };
@@ -156,7 +172,11 @@ function OrderPanelBody({ onCollapse }: { onCollapse: () => void }) {
 
         <label className="order-field">
           <span>Stop loss (points)</span>
-          <input type="number" min={0} placeholder="Off" value={numberField(stopDistance)} onChange={(e) => save({ stopDistance: Number(e.target.value) || 0 })} />
+          <input type="number" min={0} placeholder="Off" value={numberField(stopDistance)} onChange={(e) => {
+            const next = Number(e.target.value) || 0;
+            // Clearing the stop also turns the guaranteed stop off, so it can't stay stuck on.
+            save(next > 0 ? { stopDistance: next } : { stopDistance: 0, guaranteedStop: false });
+          }} />
           {stopPrice !== undefined && <small className="order-hint loss">Stop at {stopPrice.toFixed(precision)}</small>}
         </label>
 
