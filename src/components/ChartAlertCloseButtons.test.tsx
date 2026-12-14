@@ -111,6 +111,21 @@ describe('ChartAlertCloseButtons (bell + X on the alert line)', () => {
     expect(markers(root)[0].style.right).toBe('50px');
   });
 
+  it('keeps the same marker element across live ticks (no re-render mid-click)', () => {
+    act(() => {
+      useAlertStore.getState().addAlert('EURUSD', 5, 4);
+    });
+    const { root } = renderButtons('EURUSD');
+    const before = closeButtons(root)[0];
+    act(() => {
+      useAlertStore.getState().evaluatePrice('EURUSD', 4.2);
+      useAlertStore.getState().evaluatePrice('EURUSD', 4.3);
+    });
+    expect(closeButtons(root)[0]).toBe(before);
+    fireEvent.click(before);
+    expect(useAlertStore.getState().alerts).toHaveLength(0);
+  });
+
   it('adds an X when an alert is created while the chart is open', () => {
     const { root } = renderButtons('EURUSD');
     expect(closeButtons(root)).toHaveLength(0);

@@ -40,6 +40,13 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
     const handleMouseMove = (e: MouseEvent) => {
       const btn = buttonRef.current;
       if (!btn) return;
+      // Over an alert's bell/X marker the '+' gets out of the way: no second
+      // alert at the same level, and nothing covering the X.
+      const target = e.target as Element | null;
+      if (target && typeof target.closest === 'function' && target.closest('[data-alert-marker]')) {
+        hide();
+        return;
+      }
       const series = priceSeriesRef.current;
       const y = e.clientY - container.getBoundingClientRect().top;
       const raw = series ? series.coordinateToPrice(y) : null;
@@ -92,8 +99,8 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
         width: '24px',
         height: '24px',
         padding: '2px',
-        backgroundColor: '#2563eb', // blue-600
-        color: 'white',
+        backgroundColor: '#ff9800', // same orange as the alert line and its marker
+        color: '#000',
         borderRadius: '4px 0 0 4px',
         zIndex: 50,
         alignItems: 'center',
