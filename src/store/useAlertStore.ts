@@ -51,9 +51,9 @@ interface AlertStore {
   evaluatePrice: (epic: string, price: number) => void;
 
   // ---- UI state (not persisted) ----
-  /** Price picked with the chart '+' button, consumed by the AlertsPanel. */
+  /** Price to prefill the AlertsPanel form with (the chart '+' button now creates alerts directly). */
   prefilledPrice: number | null;
-  /** Ticker of the chart whose '+' button was clicked. */
+  /** Ticker to prefill the AlertsPanel form with. */
   prefilledEpic: string | null;
   /** Monotonic one-shot request for the sidebar to show the Alerts panel. */
   openRequestId: number;

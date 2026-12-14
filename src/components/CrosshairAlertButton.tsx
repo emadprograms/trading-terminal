@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
+import { toast } from 'sonner';
 import { useAlertStore } from '../store/useAlertStore';
 import { useInstrumentStore, selectKnownPrecision } from '../store/useInstrumentStore';
 import type { ISeriesApi } from 'lightweight-charts';
@@ -19,7 +20,7 @@ export const roundAlertPrice = (price: number, precision?: number): number =>
   Number(precision === undefined ? price.toPrecision(6) : price.toFixed(precision));
 
 export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, priceSeriesRef, ticker }) => {
-  const openPanelWithPrice = useAlertStore(state => state.openPanelWithPrice);
+  const addAlert = useAlertStore(state => state.addAlert);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const priceRef = useRef<number | null>(null);
 
@@ -62,12 +63,18 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
     };
   }, [chartContainerRef, priceSeriesRef]);
 
+  // One click creates the alert at the crosshair price; no form, no second
+  // confirmation. The Alerts panel form stays for typing a level by hand.
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     const price = priceRef.current;
-    if (price !== null && ticker) {
-      const precision = selectKnownPrecision(useInstrumentStore.getState(), ticker);
-      openPanelWithPrice(roundAlertPrice(price, precision), ticker);
+    if (price === null || !ticker) return;
+    const precision = selectKnownPrecision(useInstrumentStore.getState(), ticker);
+    const level = roundAlertPrice(price, precision);
+    const alert = addAlert(ticker, level);
+    if (alert) {
+      const shown = precision === undefined ? String(level) : level.toFixed(precision);
+      toast.success(`Alert set on ${ticker} at ${shown}`);
     }
   };
 
@@ -94,7 +101,7 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
         cursor: 'pointer',
         border: 'none'
       }}
-      title={`Create alert on ${ticker} here`}
+      title={`Set alert on ${ticker} at this price`}
     >
       <Plus size={16} />
     </button>
