@@ -5,6 +5,8 @@ export interface OrderSettings {
   tradeSize: number;
   stopDistance: number;
   guaranteedStop: boolean;
+  /** Take profit distance in points; 0 means none. */
+  takeProfitDistance?: number;
 }
 
 export type PriceLinePreference = 'bid' | 'ask' | 'both' | 'none';
@@ -20,12 +22,16 @@ interface SettingsState {
   getOrderSettings: (ticker: string) => OrderSettings;
   updateChartSettings: (ticker: string, settings: Partial<ChartSettings>) => void;
   getChartSettings: (ticker: string) => ChartSettings;
+  /** Whether the order panel on the right is expanded. */
+  orderPanelOpen: boolean;
+  setOrderPanelOpen: (open: boolean) => void;
 }
 
 const DEFAULT_ORDER_SETTINGS: OrderSettings = {
   tradeSize: 1,
   stopDistance: 0,
   guaranteedStop: false,
+  takeProfitDistance: 0,
 };
 
 const DEFAULT_CHART_SETTINGS: ChartSettings = {
@@ -37,6 +43,8 @@ export const useSettingsStore = create<SettingsState>()(
     (set, get) => ({
       orderSettings: {},
       chartSettings: {},
+      orderPanelOpen: true,
+      setOrderPanelOpen: (open) => set({ orderPanelOpen: open }),
       
       updateOrderSettings: (ticker, settings) => {
         set((state) => {
