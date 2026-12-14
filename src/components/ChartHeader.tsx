@@ -7,6 +7,24 @@ import { useWatchlistStore } from '../store/useWatchlistStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
 
+/**
+ * 'up' or 'down' for the move that produced `value`, so the quote can flash once
+ * per tick (the element is re-keyed on each price, restarting its CSS animation).
+ */
+function useTickDirection(value: number | undefined): 'up' | 'down' | null {
+  const previous = useRef<number | undefined>(undefined);
+  const direction = useRef<'up' | 'down' | null>(null);
+  if (value !== previous.current) {
+    if (value !== undefined && previous.current !== undefined) {
+      direction.current = value > previous.current ? 'up' : 'down';
+    } else {
+      direction.current = null;
+    }
+    previous.current = value;
+  }
+  return direction.current;
+}
+
 interface ChartHeaderProps {
   ticker: string;
   setTicker: (t: string) => void;
@@ -42,6 +60,8 @@ export function ChartHeader({
   const [tickerSearch, setTickerSearch] = useState('');
   const price = usePriceStore((state) => state.prices[ticker]);
   const precision = usePricePrecision(ticker, price?.bid, price?.ask);
+  const bidTick = useTickDirection(price?.bid);
+  const askTick = useTickDirection(price?.ask);
   const positions = useTradeStore((state) => state.positions);
   const historyLookbackDays = useTradeStore((state) => state.historyLookbackDays);
   const setHistoryLookbackDays = useTradeStore((state) => state.setHistoryLookbackDays);
@@ -145,28 +165,27 @@ export function ChartHeader({
         </div>
 
         {/* LIVE PRICE DISPLAY */}
-        <div className="live-price-display" style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        <div className="live-price-display">
           {!price ? (
-            <span className="text-secondary" style={{fontSize: '12px', opacity: 0.5}}>Connecting...</span>
+            <span className="quote-connecting">Connecting…</span>
           ) : (
-            <div className="price-grid">
-              <div className="price-item">
+            <div className="quote-pill" title="Bid / spread / ask">
+              <div className="quote-side">
                 <span className="price-label">BID</span>
-                <span className="price-value bid">{price.bid.toFixed(precision)}</span>
+                <span key={`b-${price.bid}`} className={`price-value bid ${bidTick ? `tick-${bidTick}` : ''}`}>{price.bid.toFixed(precision)}</span>
               </div>
-              <div className="price-item">
+              <span className="quote-spread" title="Spread">{Math.max(0, price.ask - price.bid).toFixed(precision)}</span>
+              <div className="quote-side">
                 <span className="price-label">ASK</span>
-                <span className="price-value ask">{price.ask.toFixed(precision)}</span>
+                <span key={`a-${price.ask}`} className={`price-value ask ${askTick ? `tick-${askTick}` : ''}`}>{price.ask.toFixed(precision)}</span>
               </div>
             </div>
           )}
 
           {tickerPositions.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', fontSize: '11px', fontWeight: 600, borderLeft: '1px solid #334155', paddingLeft: '12px' }}>
-              <span style={{ color: '#94a3b8', fontSize: '9px', textTransform: 'uppercase' }}>Unrealized PnL</span>
-              <span style={{ color: unrealizedPnL >= 0 ? '#26a69a' : '#ef5350' }}>
-                {unrealizedPnL > 0 ? '+' : ''}{unrealizedPnL.toFixed(2)}
-              </span>
+            <div className={`pnl-chip ${unrealizedPnL >= 0 ? 'positive' : 'negative'}`} title="Unrealized PnL">
+              <span className="pnl-chip-label">PnL</span>
+              <span className="pnl-chip-value">{unrealizedPnL > 0 ? '+' : ''}{unrealizedPnL.toFixed(2)}</span>
             </div>
           )}
         </div>
