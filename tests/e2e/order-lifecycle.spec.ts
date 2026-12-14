@@ -8,7 +8,7 @@ const LIMIT_LEVEL = 450.018;
 /** A LIMIT/STOP order needs a live quote: push one through the real WebSocket message path. */
 async function quoteTicket(page: Page, epic: string) {
   await page.waitForFunction(() => !!(window as any).wsManager);
-  const buyBtn = page.locator('.trade-controls').first().getByRole('button', { name: /BUY/ });
+  const buyBtn = page.locator('.trade-controls').first().getByRole('button', { name: /^Buy/ });
   // Re-sent until shown: ticks are buffered while a chart is syncing.
   await expect
     .poll(async () => {
@@ -25,13 +25,13 @@ async function quoteTicket(page: Page, epic: string) {
 /** Choose LIMIT (the level starts at the ask) and send a buy resting below the market. */
 async function placeLimitBuy(page: Page) {
   await quoteTicket(page, 'SPY');
-  // Order type sits in the order settings menu behind the order chip.
-  await page.locator('.trade-controls .order-chip').first().click();
-  await page.locator('.trade-controls .order-popover').first().getByRole('button', { name: 'Limit' }).click();
-  const levelInput = page.locator('input[step="0.00001"]').first();
+  // Working orders are set up in the order panel on the right, for the selected chart.
+  const panel = page.locator('.order-panel');
+  await panel.getByRole('button', { name: 'Limit' }).click();
+  const levelInput = panel.locator('input[step="0.00001"]');
   await expect(levelInput).toHaveValue(String(ASK));
   await levelInput.fill(String(LIMIT_LEVEL));
-  await page.locator('.trade-controls').first().getByRole('button', { name: /BUY/ }).click();
+  await panel.getByRole('button', { name: 'Buy 1 SPY LMT' }).click();
   await expect(page.getByText('Order Submitted')).toBeVisible();
 }
 

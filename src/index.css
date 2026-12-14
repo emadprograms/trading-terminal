@@ -15,8 +15,6 @@
   --bg-card: #1e1e1e;
 }
 
-
-
 * {
   box-sizing: border-box;
   margin: 0;
@@ -63,10 +61,6 @@ body {
   justify-content: center;
   width: 100%;
 }
-
-
-
-
 
 .sidebar-section {
   display: flex;
@@ -525,7 +519,6 @@ body {
 .dropdown-item.danger:hover {
   background: rgba(239, 83, 80, 0.1);
 }
-
 
 @keyframes dropdownIn {
   from { opacity: 0; transform: translateY(-4px); }
@@ -1023,45 +1016,6 @@ select:focus, input:focus {
   to { text-shadow: none; }
 }
 
-.pnl-chip {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  height: 28px;
-  padding: 0 9px;
-  line-height: 26px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.pnl-chip-label {
-  font-family: 'Inter', sans-serif;
-  font-size: 0.6rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  opacity: 0.75;
-}
-
-.pnl-chip-value {
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-
-.pnl-chip.positive {
-  color: #34d399;
-  background: rgba(52, 211, 153, 0.1);
-  border-color: rgba(52, 211, 153, 0.22);
-}
-
-.pnl-chip.negative {
-  color: #f87171;
-  background: rgba(248, 113, 113, 0.1);
-  border-color: rgba(248, 113, 113, 0.22);
-}
-
 /* --- Buy/sell controls in the chart header --- */
 .chart-trade {
   flex: 1 1 auto;
@@ -1100,8 +1054,8 @@ select:focus, input:focus {
 .trade-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-width: 104px;
+  justify-content: center;
+  min-width: 84px;
   height: 28px;
   padding: 0 10px;
   border: 1px solid transparent;
@@ -1115,7 +1069,6 @@ select:focus, input:focus {
 .trade-btn:disabled { cursor: not-allowed; opacity: 0.55; }
 
 .trade-btn.sell {
-  justify-content: space-between;
   padding-right: 16px;
   border-radius: 7px 3px 3px 7px;
   background: rgba(242, 54, 69, 0.14);
@@ -1128,8 +1081,6 @@ select:focus, input:focus {
 }
 
 .trade-btn.buy {
-  flex-direction: row-reverse;
-  justify-content: space-between;
   padding-left: 16px;
   border-radius: 3px 7px 7px 3px;
   background: rgba(34, 171, 148, 0.14);
@@ -1140,16 +1091,6 @@ select:focus, input:focus {
   background: #22ab94;
   border-color: #22ab94;
 }
-
-.trade-btn-label {
-  font-size: 0.6rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-}
-
-.trade-btn.sell .trade-btn-label { color: #fca5a5; }
-.trade-btn.buy .trade-btn-label { color: #6ee7b7; }
-.trade-btn:hover:not(:disabled) .trade-btn-label { color: #fff; }
 
 .trade-btn-price {
   font-family: var(--font-mono);
@@ -1177,32 +1118,6 @@ select:focus, input:focus {
   white-space: nowrap;
 }
 
-.trade-field {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 4px 0 8px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  cursor: text;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.trade-field:focus-within {
-  border-color: rgba(66, 165, 245, 0.6);
-  background: rgba(66, 165, 245, 0.08);
-}
-
-.trade-field-label {
-  font-size: 0.66rem;
-  font-weight: 600;
-  color: #8b95a7;
-  user-select: none;
-}
-
-.trade-field input,
 .order-field input {
   background: transparent;
   border: none;
@@ -1214,61 +1129,11 @@ select:focus, input:focus {
   -moz-appearance: textfield;
 }
 
-.trade-field input { text-align: right; }
-
-.trade-field input::-webkit-outer-spin-button,
-.trade-field input::-webkit-inner-spin-button,
 .order-field input::-webkit-outer-spin-button,
 .order-field input::-webkit-inner-spin-button {
   -webkit-appearance: none;
   margin: 0;
 }
-
-/* Order chip: shows the order settings, opens the menu */
-.order-menu { position: relative; }
-
-.order-chip {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px 0 10px;
-  border-radius: 7px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  color: #cbd5e1;
-  font: inherit;
-  font-size: 0.72rem;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.order-chip:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.16); }
-.order-chip.has-settings { color: #fff; border-color: rgba(66, 165, 245, 0.45); }
-.order-chip.active { border-color: rgba(66, 165, 245, 0.7); background: rgba(66, 165, 245, 0.1); }
-.order-chip svg { color: #8b95a7; }
-
-.order-popover {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 1100;
-  width: 240px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 10px;
-  background: rgba(17, 22, 32, 0.97);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
-  cursor: default;
-}
-
-.order-popover[hidden] { display: none; }
 
 .order-type-seg {
   display: flex;
@@ -1354,3 +1219,150 @@ select:focus, input:focus {
 .order-toggle input:checked + .order-toggle-track { background: #fbbf24; }
 .order-toggle input:checked + .order-toggle-track .order-toggle-thumb { transform: translateX(12px); }
 .order-toggle input:focus-visible + .order-toggle-track { outline: 2px solid rgba(66, 165, 245, 0.7); outline-offset: 2px; }
+
+/* --- Order panel (right side, collapsible) --- */
+.order-panel {
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  flex-shrink: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border-color);
+  background: rgba(10, 12, 16, 0.92);
+  color: var(--text-primary);
+}
+
+.order-panel.is-collapsed {
+  width: 36px;
+  align-items: center;
+  padding-top: 8px;
+  gap: 12px;
+}
+
+.order-panel-rail-label {
+  writing-mode: vertical-rl;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8b95a7;
+}
+
+.order-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 10px 10px 14px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.order-panel-title { display: flex; flex-direction: column; min-width: 0; }
+.order-panel-symbol { font-weight: 700; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-panel-sub { font-size: 0.64rem; color: #8b95a7; text-transform: uppercase; letter-spacing: 0.08em; }
+
+.order-panel-toggle {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+.order-panel-toggle:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+
+.order-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+}
+
+.order-side { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+.order-side-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  color: #cbd5e1;
+  cursor: pointer;
+  font: inherit;
+}
+.order-side-word { font-size: 0.66rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+.order-side-price { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 0.95rem; font-weight: 700; color: #fff; }
+.order-side-btn.sell.active { background: rgba(242, 54, 69, 0.16); border-color: #f23645; }
+.order-side-btn.buy.active { background: rgba(34, 171, 148, 0.16); border-color: #22ab94; }
+.order-side-btn.sell .order-side-word { color: #f87171; }
+.order-side-btn.buy .order-side-word { color: #34d399; }
+
+.order-spread { margin-top: -8px; font-size: 0.66rem; color: #8b95a7; text-align: center; font-family: var(--font-mono); }
+
+.order-panel .order-field input { width: 100%; }
+
+.order-stepper { display: grid; grid-template-columns: 30px 1fr 30px; gap: 4px; }
+.order-stepper input { text-align: center; }
+.order-stepper button,
+.order-presets button {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.72rem;
+}
+.order-stepper button:hover,
+.order-presets button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.order-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.order-presets button { height: 24px; }
+.order-presets button.active { border-color: rgba(66, 165, 245, 0.7); color: #fff; }
+
+.order-hint { font-family: var(--font-mono); font-size: 0.66rem; }
+.order-hint.loss, .order-positions .loss { color: #f87171; }
+.order-hint.gain, .order-positions .gain { color: #34d399; }
+
+.order-toggle.is-disabled { opacity: 0.45; cursor: not-allowed; }
+
+.order-problem { font-size: 0.7rem; color: #fbbf24; }
+
+.order-submit {
+  height: 38px;
+  border-radius: 8px;
+  border: none;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+.order-submit.buy { background: #22ab94; }
+.order-submit.sell { background: #f23645; }
+.order-submit:hover:not(:disabled) { filter: brightness(1.1); }
+.order-submit:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.order-note { font-size: 0.64rem; color: #64748b; line-height: 1.4; }
+
+.order-positions { border-top: 1px solid var(--border-color); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.order-positions-head { display: flex; justify-content: space-between; font-size: 0.7rem; font-weight: 600; color: #94a3b8; }
+.order-positions ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.order-positions li { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 0.72rem; }
+.order-positions .buy-word { color: #34d399; }
+.order-positions .sell-word { color: #f87171; }
+.order-empty { font-size: 0.7rem; color: #64748b; }
+
+.theme-light .order-panel { background: #f8fafc; color: #0f172a; }
+.theme-light .order-side-price, .theme-light .order-panel-symbol { color: #0f172a; }

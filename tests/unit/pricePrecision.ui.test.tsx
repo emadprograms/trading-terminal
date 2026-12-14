@@ -87,7 +87,7 @@ vi.mock('../../src/lib/ws-manager', () => ({
 const quote = (epic: string, bid: number, ask: number, timestamp = 1) =>
   act(() => usePriceStore.getState().updatePrice(epic, bid, ask, timestamp));
 
-// The live bid/ask is shown on the SELL/BUY buttons of the order bar under each chart.
+// The live bid/ask is shown on the sell and buy price buttons at each chart's top right.
 const headerFor = (ticker: string) => <TradeControls ticker={ticker} />;
 
 const headerPrices = (container: HTMLElement) => [

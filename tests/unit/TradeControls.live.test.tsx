@@ -4,7 +4,7 @@ import { TradeControls } from '../../src/components/TradeControls';
 import { usePriceStore } from '../../src/store/usePriceStore';
 import React from 'react';
 
-// The live quote moved from the chart header to the SELL/BUY buttons of the order bar.
+// The live quote moved from the chart header to the sell and buy price buttons at the chart's top right.
 describe('TradeControls live price', () => {
   it('should update displayed price when usePriceStore updates', async () => {
     act(() => {

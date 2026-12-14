@@ -182,7 +182,7 @@ test.describe('Live API E2E Validation', () => {
 
     // 2. Place a micro-order
     console.log("Clicking BUY...");
-    const buyButton = page.locator('.trade-controls button').filter({ hasText: /buy|long/i }).first();
+    const buyButton = page.locator('.trade-controls').first().getByRole('button', { name: /^Buy/ });
     await buyButton.click();
 
     // 3. Assert that the confirmation toast or a market closed rejection appears

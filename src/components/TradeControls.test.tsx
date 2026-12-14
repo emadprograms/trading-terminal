@@ -3,8 +3,8 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { TradeControls } from './TradeControls';
 import { useTradeStore } from '../store/useTradeStore';
 import { usePriceStore } from '../store/usePriceStore';
+import { useSettingsStore } from '../store/useSettingsStore';
 
-// Mock stores
 vi.mock('../store/useTradeStore', () => ({
   useTradeStore: vi.fn(),
 }));
@@ -13,41 +13,114 @@ vi.mock('../store/usePriceStore', () => ({
   usePriceStore: vi.fn(),
 }));
 
-describe('TradeControls', () => {
+describe('TradeControls (chart price buttons)', () => {
   const mockPlaceOrder = vi.fn();
+
+  const usePrices = (prices: Record<string, { bid: number; ask: number }>) => {
+    (usePriceStore as any).mockImplementation((selector: any) => selector({ prices }));
+  };
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPlaceOrder.mockResolvedValue(undefined);
+    useSettingsStore.setState({ orderSettings: {} });
     (useTradeStore as any).mockImplementation((selector: any) => selector({
       executingOperations: new Set(),
       placeOrder: mockPlaceOrder,
     }));
-    (usePriceStore as any).mockImplementation((selector: any) => selector({
-      prices: {
-        'AAPL': { bid: 150, ask: 151 },
-      },
-    }));
+    usePrices({ AAPL: { bid: 150, ask: 151 } });
   });
 
-  it('renders BUY and SELL buttons with prices', () => {
+  const sellButton = () => screen.getByRole('button', { name: /^Sell/ });
+  const buyButton = () => screen.getByRole('button', { name: /^Buy/ });
+
+  it('shows only the bid and ask on the buttons, with no BUY or SELL words', () => {
     render(<TradeControls ticker="AAPL" />);
-    expect(screen.getByText('BUY')).toBeDefined();
-    expect(screen.getByText('SELL')).toBeDefined();
-    expect(screen.getByText('150.00')).toBeDefined();
-    expect(screen.getByText('151.00')).toBeDefined();
+    expect(sellButton()).toHaveTextContent(/^150\.00$/);
+    expect(buyButton()).toHaveTextContent(/^151\.00$/);
+    expect(screen.queryByText('BUY')).toBeNull();
+    expect(screen.queryByText('SELL')).toBeNull();
   });
 
-  it('calls placeOrder with BUY direction and new defaults', () => {
+  it('names each button for screen readers and hover', () => {
     render(<TradeControls ticker="AAPL" />);
-    fireEvent.click(screen.getByText('BUY'));
+    expect(sellButton()).toHaveAccessibleName('Sell 1 at 150.00');
+    expect(buyButton()).toHaveAccessibleName('Buy 1 at 151.00');
+  });
+
+  it('shows the spread between the buttons', () => {
+    render(<TradeControls ticker="AAPL" />);
+    expect(screen.getByTitle('Spread')).toHaveTextContent('1.00');
+  });
+
+  it('keeps the bid and ask price classes the live tests and tick flash rely on', () => {
+    const { container } = render(<TradeControls ticker="AAPL" />);
+    expect(container.querySelector('.price-value.bid')).toHaveTextContent('150.00');
+    expect(container.querySelector('.price-value.ask')).toHaveTextContent('151.00');
+  });
+
+  it('no longer has size, order menu or PnL in the chart header', () => {
+    const { container } = render(<TradeControls ticker="AAPL" />);
+    expect(container.querySelector('input')).toBeNull();
+    expect(container.querySelector('.order-chip')).toBeNull();
+    expect(container.querySelector('.pnl-chip')).toBeNull();
+  });
+
+  it('buys at market with the default size when the symbol has no saved settings', () => {
+    render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(buyButton());
+    expect(mockPlaceOrder).toHaveBeenCalledTimes(1);
     expect(mockPlaceOrder).toHaveBeenCalledWith(expect.objectContaining({
-      direction: 'BUY',
       epic: 'AAPL',
-      guaranteedStop: false,
+      direction: 'BUY',
+      type: 'MARKET',
+      size: 1,
+      level: undefined,
       stopDistance: undefined,
+      profitLevel: undefined,
+      guaranteedStop: false,
       bid: 150,
-      ofr: 151
+      ofr: 151,
     }));
+  });
+
+  it('sells at market with the size, stop, target and guaranteed stop saved in the order panel', () => {
+    useSettingsStore.getState().updateOrderSettings('AAPL', {
+      tradeSize: 3, stopDistance: 2, takeProfitDistance: 4, guaranteedStop: true,
+    });
+    render(<TradeControls ticker="AAPL" />);
+    expect(sellButton()).toHaveAccessibleName('Sell 3 at 150.00');
+    fireEvent.click(sellButton());
+    expect(mockPlaceOrder).toHaveBeenCalledWith(expect.objectContaining({
+      direction: 'SELL',
+      type: 'MARKET',
+      size: 3,
+      stopDistance: 2,
+      profitLevel: 146,
+      guaranteedStop: true,
+    }));
+  });
+
+  it('uses the settings of its own symbol, not another chart\'s', () => {
+    useSettingsStore.getState().updateOrderSettings('MSFT', { tradeSize: 9 });
+    render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(buyButton());
+    expect(mockPlaceOrder).toHaveBeenCalledWith(expect.objectContaining({ epic: 'AAPL', size: 1 }));
+  });
+
+  it('sends nothing while there is no live price', () => {
+    usePrices({});
+    render(<TradeControls ticker="AAPL" />);
+    expect(buyButton()).toHaveTextContent('---');
+    fireEvent.click(buyButton());
+    expect(mockPlaceOrder).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing when the saved size is 0', () => {
+    useSettingsStore.getState().updateOrderSettings('AAPL', { tradeSize: 0 });
+    render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(sellButton());
+    expect(mockPlaceOrder).not.toHaveBeenCalled();
   });
 
   const renderWithOperations = (ticker: string, ...operations: string[]) => {
@@ -56,7 +129,7 @@ describe('TradeControls', () => {
       placeOrder: mockPlaceOrder,
     }));
     render(<TradeControls ticker={ticker} />);
-    return [screen.getByRole('button', { name: /BUY/i }), screen.getByRole('button', { name: /SELL/i })];
+    return [buyButton(), sellButton()];
   };
 
   it.each(['placeOrder_AAPL', 'flattenSymbol_AAPL', 'flattenHalf_AAPL'])('disables buttons while %s runs', (operation) => {
@@ -72,51 +145,5 @@ describe('TradeControls', () => {
     ['ALL', 'flattenALL'],
   ])('keeps %s tradable while the unrelated %s runs', (ticker, operation) => {
     renderWithOperations(ticker, operation).forEach(button => expect(button).toBeEnabled());
-  });
-
-  it('allows changing size and SL distance', () => {
-    render(<TradeControls ticker="AAPL" />);
-    
-    const sizeInput = screen.getByDisplayValue('1');
-    fireEvent.change(sizeInput, { target: { value: '5' } });
-    
-    const slInput = screen.getByPlaceholderText('Points');
-    fireEvent.change(slInput, { target: { value: '100' } });
-    
-    fireEvent.click(screen.getByText('BUY'));
-    
-    expect(mockPlaceOrder).toHaveBeenCalledWith(expect.objectContaining({
-      size: 5,
-      stopDistance: 100
-    }));
-  });
-
-  it('keeps order settings in a menu behind the order chip', () => {
-    render(<TradeControls ticker="AAPL" />);
-    const chip = screen.getByRole('button', { name: /^MKT/ });
-    expect(chip).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('dialog', { name: 'Order settings' })).toBeNull();
-
-    fireEvent.click(chip);
-    expect(chip).toHaveAttribute('aria-expanded', 'true');
-    const menu = screen.getByRole('dialog', { name: 'Order settings' });
-    expect(menu).toBeVisible();
-
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(chip).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('sends a limit order at the level set in the menu', () => {
-    const { container } = render(<TradeControls ticker="AAPL" />);
-    fireEvent.click(screen.getByRole('button', { name: /MKT/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Limit' }));
-
-    const levelInput = container.querySelector('input[step="0.00001"]') as HTMLInputElement;
-    expect(levelInput.value).toBe('151');
-    fireEvent.change(levelInput, { target: { value: '149.5' } });
-    expect(screen.getByRole('button', { name: /LMT @ 149.5/ })).toBeDefined();
-
-    fireEvent.click(screen.getByText('BUY'));
-    expect(mockPlaceOrder).toHaveBeenCalledWith(expect.objectContaining({ type: 'LIMIT', level: 149.5 }));
   });
 });
