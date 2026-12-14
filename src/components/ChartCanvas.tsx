@@ -85,7 +85,7 @@ export function ChartCanvas({
         ))}
       </div>
       
-      <ChartAlertCloseButtons chartContainerRef={chartContainerRef} priceSeriesRef={priceSeriesRef} ticker={ticker} />
+      <ChartAlertCloseButtons chartContainerRef={chartContainerRef} priceSeriesRef={priceSeriesRef} chartRef={chartRef} ticker={ticker} />
       <CrosshairAlertButton chartContainerRef={chartContainerRef} priceSeriesRef={priceSeriesRef} ticker={ticker} />
     </div>
   );

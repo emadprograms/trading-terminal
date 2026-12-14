@@ -11,7 +11,11 @@ import { useAlertStore } from '../store/useAlertStore';
 
 const priceToY = (price: number) => 1000 - price * 100;
 
-function renderButtons(ticker: string, series: any = { priceToCoordinate: vi.fn(priceToY) }) {
+function renderButtons(
+  ticker: string,
+  series: any = { priceToCoordinate: vi.fn(priceToY) },
+  chart: any = { priceScale: () => ({ width: () => 64 }) },
+) {
   const container = document.createElement('div');
   Object.defineProperty(container, 'clientHeight', { value: 600 });
   document.body.appendChild(container);
@@ -19,6 +23,7 @@ function renderButtons(ticker: string, series: any = { priceToCoordinate: vi.fn(
     <ChartAlertCloseButtons
       chartContainerRef={{ current: container }}
       priceSeriesRef={{ current: series }}
+      chartRef={{ current: chart }}
       ticker={ticker}
     />,
     { container },
@@ -51,9 +56,12 @@ describe('ChartAlertCloseButtons (bell + X on the alert line)', () => {
     expect(closeButtons(root)).toHaveLength(2);
     expect(chips.map((c) => c.style.top)).toEqual(['500px', '400px']);
     expect(chips.every((c) => c.style.display === 'flex')).toBe(true);
-    // Bell icon, no text label.
-    expect(chips[0].querySelector('svg.lucide-bell')).not.toBeNull();
+    // Bell first, then the X, no text label, flush against the 64px price axis.
+    const parts = Array.from(chips[0].children);
+    expect(parts.map((el) => el.getAttribute('data-testid'))).toEqual(['alert-line-bell', 'alert-line-close']);
+    expect(parts[0].querySelector('svg.lucide-bell')).not.toBeNull();
     expect(chips[0].textContent).toBe('');
+    expect(chips.every((c) => c.style.right === '64px')).toBe(true);
   });
 
   it('clicking the X deletes that alert only', () => {
@@ -93,6 +101,14 @@ describe('ChartAlertCloseButtons (bell + X on the alert line)', () => {
     document.body.innerHTML = '';
     const noSeries = renderButtons('EURUSD', null);
     expect(markers(noSeries.root).map((c) => c.style.display)).toEqual(['none', 'none']);
+  });
+
+  it('falls back to a 50px axis while the chart has not reported its axis width', () => {
+    act(() => {
+      useAlertStore.getState().addAlert('EURUSD', 5, 4);
+    });
+    const { root } = renderButtons('EURUSD', undefined, null);
+    expect(markers(root)[0].style.right).toBe('50px');
   });
 
   it('adds an X when an alert is created while the chart is open', () => {

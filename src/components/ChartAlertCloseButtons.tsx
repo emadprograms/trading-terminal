@@ -1,27 +1,40 @@
 import React, { useEffect, useRef } from 'react';
 import { Bell, X } from 'lucide-react';
 import { useAlertStore } from '../store/useAlertStore';
-import type { ISeriesApi } from 'lightweight-charts';
+import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 
 interface ChartAlertCloseButtonsProps {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
   priceSeriesRef: React.RefObject<ISeriesApi<"Candlestick"> | null>;
+  /** Used to read the price axis width, so markers sit flush against it. */
+  chartRef?: React.RefObject<IChartApi | null>;
   /** Ticker displayed by this chart; only its active alerts get a button. */
   ticker: string;
 }
 
 const CHIP_HEIGHT = 18;
+/** Fallback price axis width until the chart reports it. */
+const DEFAULT_AXIS_WIDTH = 50;
+
+const axisWidth = (chart: IChartApi | null | undefined): number => {
+  try {
+    const w = chart?.priceScale('right').width();
+    return typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : DEFAULT_AXIS_WIDTH;
+  } catch {
+    return DEFAULT_AXIS_WIDTH; // chart already removed
+  }
+};
 
 /**
  * One small marker per active alert line of this chart, sitting on the line
- * just left of the '+' button: a bell (in place of a text label) and an X.
+ * flush against the price axis: a bell (in place of a text label), then an X.
  * Clicking the X deletes the alert (and so its line).
  *
  * The chart pans and rescales without telling React, so the buttons are
  * positioned imperatively: on every alert change and on each animation frame
  * while this chart has alerts.
  */
-export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ chartContainerRef, priceSeriesRef, ticker }) => {
+export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ chartContainerRef, priceSeriesRef, chartRef, ticker }) => {
   const alerts = useAlertStore((s) => s.alerts);
   const removeAlert = useAlertStore((s) => s.removeAlert);
   const chipsRef = useRef<Map<string, HTMLDivElement>>(new Map());
@@ -36,12 +49,16 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
     const place = () => {
       const series = priceSeriesRef.current;
       const height = chartContainerRef.current?.clientHeight ?? 0;
+      const right = `${axisWidth(chartRef?.current)}px`;
       for (const [id, chip] of chipsRef.current) {
         const price = byId.get(id);
         const y = price !== undefined && typeof series?.priceToCoordinate === 'function' ? series.priceToCoordinate(price) : null;
         const visible = y !== null && y !== undefined && Number.isFinite(y) && y >= 0 && (height === 0 || y <= height);
         chip.style.display = visible ? 'flex' : 'none';
-        if (visible) chip.style.top = `${y}px`;
+        if (visible) {
+          chip.style.top = `${y}px`;
+          chip.style.right = right;
+        }
       }
     };
 
@@ -58,7 +75,7 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
     };
     // `levels` captures every id/price that `active` would.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [levels, chartContainerRef, priceSeriesRef]);
+  }, [levels, chartContainerRef, priceSeriesRef, chartRef]);
 
   return (
     <>
@@ -74,20 +91,29 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
           style={{
             display: 'none',
             position: 'absolute',
-            right: '78px', // just left of the '+' button
+            right: `${DEFAULT_AXIS_WIDTH}px`, // set to the real axis width when placed
             top: 0,
             transform: 'translateY(-50%)',
             height: `${CHIP_HEIGHT}px`,
-            padding: '0 1px 0 3px',
             gap: '1px',
-            backgroundColor: '#ff9800', // same orange as the alert line
-            color: '#000',
-            borderRadius: '3px',
-            zIndex: 49,
-            alignItems: 'center',
+            zIndex: 51, // above the '+' button when both sit on the same price
+            alignItems: 'stretch',
           }}
         >
-          <Bell size={11} strokeWidth={2.5} aria-hidden="true" />
+          <span
+            data-testid="alert-line-bell"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: `${CHIP_HEIGHT}px`,
+              backgroundColor: '#ff9800', // same orange as the alert line
+              color: '#000',
+              borderRadius: '3px 0 0 3px',
+            }}
+          >
+            <Bell size={11} strokeWidth={2.5} aria-hidden="true" />
+          </span>
           <button
             type="button"
             data-testid="alert-line-close"
@@ -102,12 +128,12 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              width: '14px',
-              height: '14px',
+              width: `${CHIP_HEIGHT}px`,
               padding: 0,
-              background: 'transparent',
-              color: 'inherit',
+              backgroundColor: '#ff9800',
+              color: '#000',
               border: 'none',
+              borderRadius: 0, // square edge against the price axis
               cursor: 'pointer',
             }}
           >
