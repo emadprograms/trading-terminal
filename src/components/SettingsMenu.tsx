@@ -23,6 +23,8 @@ const THEMES: { value: 'oled' | 'dark' | 'light'; label: string }[] = [
 
 /** Price used for the worked example under the stop and target sizes. */
 const EXAMPLE_PRICE = 200;
+/** Spread used in the settings example, to show it being added to the stop. */
+const EXAMPLE_SPREAD = 0.1;
 
 interface SettingsMenuProps {
   login: (params?: { environment: 'DEMO' | 'LIVE' }) => Promise<void>;
@@ -48,7 +50,8 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
   const showPnl = useWorkspaceStore((s) => s.showPnl);
   const setShowPnl = useWorkspaceStore((s) => s.setShowPnl);
   const exampleStop = (EXAMPLE_PRICE * bracketDefaults.stopPercent) / 100;
-  const exampleTarget = exampleStop * bracketDefaults.rewardRisk;
+  const exampleFullStop = exampleStop + EXAMPLE_SPREAD;
+  const exampleTarget = exampleFullStop * bracketDefaults.rewardRisk;
   const money = (n: number) => '$' + Number(n.toFixed(2));
 
   // Rendered on <body> and opened to the right of the left bar, level with the button.
@@ -184,7 +187,8 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                 </label>
               </div>
               <p className="settings-note" data-testid="settings-example">
-                Example: on a {money(EXAMPLE_PRICE)} stock the stop sits {money(exampleStop)} away and the target {money(exampleTarget)} away.
+                Example: on a {money(EXAMPLE_PRICE)} stock the stop sits {money(exampleStop)} beyond the closing price (the bid for a buy, the ask for a sell).
+                The spread is added, so with a {money(EXAMPLE_SPREAD)} spread the stop is {money(exampleFullStop)} from the entry and the target {money(exampleTarget)}.
                 Points typed for a symbol in the order panel are used instead.
               </p>
             </div>

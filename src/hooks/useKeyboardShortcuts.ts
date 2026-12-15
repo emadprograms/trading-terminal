@@ -4,7 +4,7 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { toast } from 'sonner';
-import { buildOrderRequest, midPrice, resolveBrackets, ticketProblem, ORDER_SENT_TEXT } from '../lib/orderTicket';
+import { buildOrderRequest, midPrice, resolveBrackets, spreadOf, ticketProblem, ORDER_SENT_TEXT } from '../lib/orderTicket';
 import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore';
 
 interface UseKeyboardShortcutsParams {
@@ -386,6 +386,7 @@ export function useKeyboardShortcuts({
             useSettingsStore.getState().bracketDefaults,
             midPrice(priceData?.bid, priceData?.ask),
             selectPrecision(useInstrumentStore.getState(), ticker, priceData?.bid, priceData?.ask),
+            spreadOf(priceData?.bid, priceData?.ask),
           );
           const stopMultiplier = e.shiftKey ? 2 : 1;
           const stopDistance = brackets.stopDistance * stopMultiplier;

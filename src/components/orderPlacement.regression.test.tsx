@@ -124,7 +124,7 @@ describe('order confirmation speed', () => {
 describe('market orders send the stop and target as distances', () => {
   it('lets the broker measure them from the real fill', async () => {
     useSettingsStore.getState().updateOrderSettings('AAPL', { tradeSize: 3, stopDistance: 1, takeProfitDistance: 2, stopOn: true, targetOn: true });
-    quote({ AAPL: [100, 101] });
+    quote({ AAPL: [100, 100.2] });
     render(<TradeControls ticker="AAPL" />);
     fireEvent.click(screen.getByRole('button', { name: /^Buy 3 at/ }));
     await act(async () => { await flush(); });
@@ -239,10 +239,10 @@ describe('SL and TP toggles beside the one-click buttons', () => {
     quote({ AAPL: [199.9, 200.1] });
     render(<TradeControls ticker="AAPL" />);
     fireEvent.click(screen.getByRole('button', { name: 'No SL' }));
-    expect(screen.getByRole('button', { name: 'SL 1.00' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SL 1.20' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Buy 1 at/ }));
     await act(async () => { await flush(); });
-    expect(marketCalls()[0]).toMatchObject({ epic: 'AAPL', direction: 'BUY', stopDistance: 1 });
+    expect(marketCalls()[0]).toMatchObject({ epic: 'AAPL', direction: 'BUY', stopDistance: 1.2 });
     expect(marketCalls()[0]).not.toHaveProperty('profitDistance');
   });
 
@@ -251,10 +251,10 @@ describe('SL and TP toggles beside the one-click buttons', () => {
     render(<TradeControls ticker="AAPL" />);
     fireEvent.click(screen.getByRole('button', { name: 'No SL' }));
     fireEvent.click(screen.getByRole('button', { name: 'No TP' }));
-    expect(screen.getByRole('button', { name: 'TP 2.00' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'TP 2.40' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Sell 1 at/ }));
     await act(async () => { await flush(); });
-    expect(marketCalls()[0]).toMatchObject({ direction: 'SELL', stopDistance: 1, profitDistance: 2 });
+    expect(marketCalls()[0]).toMatchObject({ direction: 'SELL', stopDistance: 1.2, profitDistance: 2.4 });
   });
 
   it('clicking SL again turns the stop off, and the guaranteed stop with it', async () => {
@@ -283,20 +283,20 @@ describe('SL and TP toggles beside the one-click buttons', () => {
     quote({ AAPL: [99.9, 100.1] });
     useSettingsStore.getState().updateOrderSettings('AAPL', { stopOn: true });
     render(<TradeControls ticker="AAPL" />);
-    expect(screen.getByRole('button', { name: 'SL 0.50' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SL 0.70' })).toBeInTheDocument();
     act(() => { useSettingsStore.getState().updateBracketDefaults({ stopPercent: 1 }); });
-    expect(screen.getByRole('button', { name: 'SL 1.00' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SL 1.20' })).toBeInTheDocument();
   });
 
   it('the order panel shows the same automatic stop and sends it', async () => {
     quote({ AAPL: [199.9, 200.1] });
     useSettingsStore.getState().updateOrderSettings('AAPL', { stopOn: true, targetOn: true });
     render(<OrderPanel />);
-    expect(screen.getByText(/Stop at .*\(auto 0.5%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Stop at .*\(auto 0.5% \+ spread 0.20\)/)).toBeInTheDocument();
     expect(screen.getByText(/Target at .*\(auto 2x stop\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Buy 1 AAPL MKT$/ }));
     await act(async () => { await flush(); });
-    expect(marketCalls()[0]).toMatchObject({ stopDistance: 1, profitDistance: 2 });
+    expect(marketCalls()[0]).toMatchObject({ stopDistance: 1.2, profitDistance: 2.4 });
   });
 });
 
@@ -305,25 +305,25 @@ describe('default SL and TP from the settings menu', () => {
     useSettingsStore.setState({ bracketDefaults: { startWith: 'both', stopPercent: 0.5, rewardRisk: 2 } } as any);
     quote({ AAPL: [199.9, 200.1], NVDA: [139.9, 140.1] });
     render(<><TradeControls ticker="AAPL" /><TradeControls ticker="NVDA" /></>);
-    expect(screen.getByRole('button', { name: 'SL 1.00' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'TP 2.00' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'SL 0.70' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SL 1.20' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'TP 2.40' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SL 0.90' })).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole('button', { name: /^Buy 1 at/ })[1]);
     await act(async () => { await flush(); });
-    expect(marketCalls()[0]).toMatchObject({ epic: 'NVDA', stopDistance: 0.7, profitDistance: 1.4 });
+    expect(marketCalls()[0]).toMatchObject({ epic: 'NVDA', stopDistance: 0.9, profitDistance: 1.8 });
   });
 
   it('an empty store (first run) starts with SL and TP on', () => {
     useSettingsStore.setState({ bracketDefaults: undefined } as any);
     quote({ AAPL: [99.9, 100.1] });
     render(<TradeControls ticker="AAPL" />);
-    expect(screen.getByRole('button', { name: 'SL 0.50' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'TP 1.00' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SL 0.70' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'TP 1.40' })).toBeInTheDocument();
   });
 
   it.each([
-    ['sl', 'SL 0.50', 'No TP'],
-    ['tp', 'No SL', 'TP 1.00'],
+    ['sl', 'SL 0.70', 'No TP'],
+    ['tp', 'No SL', 'TP 1.40'],
     ['none', 'No SL', 'No TP'],
   ])('start with %s', (startWith, sl, tp) => {
     useSettingsStore.setState({ bracketDefaults: { startWith, stopPercent: 0.5, rewardRisk: 2 } } as any);

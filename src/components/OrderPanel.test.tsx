@@ -243,7 +243,7 @@ describe('OrderPanel', () => {
       fireEvent.change(field(/Stop loss/), { target: { value: '3' } });
       fireEvent.change(field(/Stop loss/), { target: { value: '' } });
       expect(useSettingsStore.getState().orderSettings.US500.stopDistance).toBe(0);
-      expect(screen.getByText(/^Stop at .*\(auto 0.5%\)/)).toBeInTheDocument();
+      expect(screen.getByText(/^Stop at .*\(auto 0.5% \+ spread [0-9.]+\)/)).toBeInTheDocument();
       fireEvent.click(screen.getByRole('checkbox', { name: 'Use a stop' }));
       expect(screen.queryByText(/^Stop at/)).toBeNull();
     });

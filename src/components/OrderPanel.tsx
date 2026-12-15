@@ -6,7 +6,7 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
 import { useSelectedChartEpic } from '../hooks/useSelectedChartEpic';
-import { bracketPrices, buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, midPrice, resolveBrackets, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
+import { bracketPrices, buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, midPrice, resolveBrackets, spreadOf, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 import type { OrderType, Position } from '../types/trade';
 
 const NO_POSITIONS: Position[] = [];
@@ -77,7 +77,7 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
 
   const level = orderType === 'MARKET' ? undefined : Number(levelText) || undefined;
   // Same rule as the chart's buttons: a market order is sized from the mid, a working order from its level.
-  const brackets = resolveBrackets(settings, bracketDefaults, orderType === 'MARKET' ? midPrice(bid, ask) : level, precision);
+  const brackets = resolveBrackets(settings, bracketDefaults, orderType === 'MARKET' ? midPrice(bid, ask) : level, precision, spreadOf(bid, ask));
   const ticket = {
     epic, direction: side, type: orderType, size, level,
     stopDistance: brackets.stopDistance,
@@ -207,7 +207,7 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
             // Cleared: the stop stays as its toggle says, sized by the automatic rule (settings menu).
             save({ stopDistance: 0 });
           }} />
-          {stopPrice !== undefined && <small className="order-hint loss">Stop at {stopPrice.toFixed(precision)}{brackets.stopAuto ? ` (auto ${bracketDefaults.stopPercent}%)` : ''}</small>}
+          {stopPrice !== undefined && <small className="order-hint loss">Stop at {stopPrice.toFixed(precision)}{brackets.stopAuto ? ` (auto ${bracketDefaults.stopPercent}%${brackets.spreadAllowance > 0 ? ` + spread ${brackets.spreadAllowance.toFixed(precision)}` : ''})` : ''}</small>}
         </div>
 
         <div className="order-field">

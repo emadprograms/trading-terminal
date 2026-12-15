@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bracketPrices, buildOrderRequest, entryPrice, midPrice, resolveBrackets, submitLabel, ticketProblem, type OrderTicketInput } from './orderTicket';
+import { bracketPrices, buildOrderRequest, entryPrice, midPrice, resolveBrackets, spreadOf, stopInsideSpread, submitLabel, ticketProblem, type OrderTicketInput } from './orderTicket';
 
 const base: OrderTicketInput = { epic: 'US500', direction: 'BUY', type: 'MARKET', size: 1, bid: 100, ask: 101 };
 
@@ -180,6 +180,95 @@ describe('ticketProblem: SL and TP switched on', () => {
   it('refuses an order whose stop is on but could not be sized, instead of sending it without one', () => {
     expect(ticketProblem({ ...base, stopOn: true, stopDistance: 0 })).toMatch(/stop loss/);
     expect(ticketProblem({ ...base, targetOn: true, takeProfitDistance: 0 })).toMatch(/take profit/);
-    expect(ticketProblem({ ...base, stopOn: true, stopDistance: 1, targetOn: true, takeProfitDistance: 2 })).toBeNull();
+    expect(ticketProblem({ ...base, stopOn: true, stopDistance: 2, targetOn: true, takeProfitDistance: 4 })).toBeNull();
+  });
+});
+
+describe('spread-aware automatic stop and target', () => {
+  const pct = { startWith: 'both' as const, stopPercent: 0.5, rewardRisk: 2 };
+
+  it('spreadOf is ask minus bid, and 0 when a side is missing', () => {
+    expect(spreadOf(301.11, 302.64)).toBe(1.53);
+    expect(spreadOf(undefined, 302.64)).toBe(0);
+    expect(spreadOf(301.11, undefined)).toBe(0);
+  });
+
+  it('long, his example: the stop sits 0.5% below the bid, not at it', () => {
+    const bid = 301.11, ask = 302.64;
+    const b = resolveBrackets(undefined, pct, midPrice(bid, ask), 2, spreadOf(bid, ask));
+    // 0.5% of the mid 301.875 is 1.51, plus the 1.53 spread.
+    expect(b).toMatchObject({ stopDistance: 3.04, takeProfitDistance: 6.08, stopAuto: true, spreadAllowance: 1.53 });
+    const ticket: OrderTicketInput = { ...base, epic: 'X', bid, ask, stopDistance: b.stopDistance, takeProfitDistance: b.takeProfitDistance, stopOn: true, targetOn: true };
+    const { stopPrice, targetPrice } = bracketPrices(ticket);
+    expect(stopPrice).toBe(299.6);
+    expect(stopPrice!).toBeLessThan(bid);
+    expect(+(bid - stopPrice!).toFixed(2)).toBe(1.51);
+    expect(targetPrice).toBe(308.72);
+    expect(ticketProblem(ticket)).toBeNull();
+  });
+
+  it('the old rule, without the spread, put the stop above his bid', () => {
+    const b = resolveBrackets(undefined, pct, midPrice(301.11, 302.64), 2);
+    expect(302.64 - b.stopDistance).toBeGreaterThan(301.11);
+  });
+
+  it('short: the stop sits 0.5% above the ask, the target below the entry', () => {
+    const bid = 99.9, ask = 100.1;
+    const b = resolveBrackets(undefined, pct, midPrice(bid, ask), 2, spreadOf(bid, ask));
+    expect(b).toMatchObject({ stopDistance: 0.7, takeProfitDistance: 1.4 });
+    const ticket: OrderTicketInput = { ...base, direction: 'SELL', bid, ask, stopDistance: b.stopDistance, takeProfitDistance: b.takeProfitDistance };
+    const { stopPrice, targetPrice } = bracketPrices(ticket);
+    expect(stopPrice).toBe(100.6);
+    expect(+(stopPrice! - ask).toFixed(2)).toBe(0.5);
+    expect(targetPrice).toBe(98.5);
+    expect(ticketProblem(ticket)).toBeNull();
+  });
+
+  it('wide spread: the stop still clears the closing side by the full percent, long and short', () => {
+    const bid = 95, ask = 105; // a 10-point spread on a 100 stock
+    const b = resolveBrackets(undefined, pct, midPrice(bid, ask), 2, spreadOf(bid, ask));
+    expect(b.stopDistance).toBe(10.5);
+    expect(b.takeProfitDistance).toBe(21);
+    const long = bracketPrices({ ...base, bid, ask, stopDistance: b.stopDistance });
+    expect(long.stopPrice).toBe(94.5);
+    const short = bracketPrices({ ...base, direction: 'SELL', bid, ask, stopDistance: b.stopDistance });
+    expect(short.stopPrice).toBe(105.5);
+    expect(ticketProblem({ ...base, bid, ask, stopDistance: b.stopDistance, stopOn: true })).toBeNull();
+  });
+
+  it('the target keeps reward at 2x the real risk, spread included', () => {
+    const b = resolveBrackets(undefined, pct, 200, 2, 0.4);
+    expect(b.stopDistance).toBe(1.4);
+    expect(b.takeProfitDistance).toBe(2.8);
+  });
+
+  it('rounds the stop up after adding the spread, never back into it', () => {
+    // 0.5% of 187.37 is 0.93685 -> 0.94, plus a 0.123 spread -> 1.063 -> 1.07 at 2 decimals.
+    expect(resolveBrackets(undefined, pct, 187.37, 2, 0.123).stopDistance).toBe(1.07);
+    // Float noise must not push a whole extra step.
+    expect(resolveBrackets(undefined, pct, 200, 2, 0.3).stopDistance).toBe(1.3);
+  });
+
+  it('a working order uses today\'s spread as its guide', () => {
+    const b = resolveBrackets(undefined, pct, 300, 2, spreadOf(299.9, 300.1));
+    expect(b.stopDistance).toBe(1.7);
+  });
+
+  it('leaves typed points as typed, with no spread added', () => {
+    const b = resolveBrackets({ stopDistance: 2, stopOn: true }, pct, 300, 2, 0.5);
+    expect(b).toMatchObject({ stopDistance: 2, stopAuto: false, spreadAllowance: 0 });
+  });
+
+  it('refuses typed points at or inside the spread instead of widening them', () => {
+    const his = { ...base, bid: 301.11, ask: 302.64, stopOn: true };
+    expect(ticketProblem({ ...his, stopDistance: 1.53 })).toMatch(/inside the spread of 1.53.*No order was sent/);
+    expect(ticketProblem({ ...his, stopDistance: 1.0 })).toMatch(/inside the spread/);
+    expect(ticketProblem({ ...his, direction: 'SELL', stopDistance: 1.53 })).toMatch(/inside the spread/);
+    expect(ticketProblem({ ...his, stopDistance: 1.54 })).toBeNull();
+  });
+
+  it('does not refuse when the spread is unknown or there is no stop', () => {
+    expect(stopInsideSpread({ stopDistance: 0.1, bid: undefined, ask: 100 })).toBeNull();
+    expect(stopInsideSpread({ stopDistance: 0, bid: 99, ask: 100 })).toBeNull();
   });
 });

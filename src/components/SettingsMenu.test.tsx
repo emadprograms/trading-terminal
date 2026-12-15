@@ -69,7 +69,7 @@ describe('SettingsMenu', () => {
     fireEvent.change(screen.getByLabelText('Stop loss distance (% of price)'), { target: { value: '0.8' } })
     fireEvent.change(screen.getByLabelText('Take profit distance (x the stop)'), { target: { value: '3' } })
     expect(useSettingsStore.getState().bracketDefaults).toMatchObject({ stopPercent: 0.8, rewardRisk: 3, startWith: 'both' })
-    expect(screen.getByTestId('settings-example')).toHaveTextContent('on a $200 stock the stop sits $1.6 away and the target $4.8 away')
+    expect(screen.getByTestId('settings-example')).toHaveTextContent('on a $200 stock the stop sits $1.6 beyond the closing price (the bid for a buy, the ask for a sell). The spread is added, so with a $0.1 spread the stop is $1.7 from the entry and the target $5.1.')
   })
 
   it('turns the profit and loss in the bottom bar on and off under Appearance', () => {

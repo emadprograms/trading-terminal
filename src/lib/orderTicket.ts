@@ -75,7 +75,38 @@ export function ticketProblem(input: OrderTicketInput): string | null {
   if (input.stopOn && !(input.stopDistance && input.stopDistance > 0)) return 'Waiting for a price to size the stop loss. No order was sent.';
   if (input.targetOn && !(input.takeProfitDistance && input.takeProfitDistance > 0)) return 'Waiting for a price to size the take profit. No order was sent.';
   if (input.guaranteedStop && !(input.stopDistance && input.stopDistance > 0)) return 'A guaranteed stop needs a stop loss.';
+  const stopInSpread = stopInsideSpread(input);
+  if (stopInSpread) return stopInSpread;
   return null;
+}
+
+/**
+ * A stop is measured from the entry, but it triggers on the price that closes the trade: the bid
+ * for a buy, the ask for a sell. A stop no wider than the spread already sits at or past that
+ * price, so the trade would close the moment it opens. Such an order is refused, never widened
+ * behind the trader's back. Points typed for a symbol can do this; the automatic stop can't,
+ * because it adds the spread (see resolveBrackets). For a working order the spread at the fill
+ * isn't known, so today's spread is the guide.
+ */
+export function stopInsideSpread(input: Pick<OrderTicketInput, 'stopDistance' | 'bid' | 'ask'>): string | null {
+  const distance = input.stopDistance ?? 0;
+  const spread = spreadOf(input.bid, input.ask);
+  if (!(distance > 0) || !(spread > 0)) return null;
+  if (round5(distance) > round5(spread)) return null;
+  const decimals = Math.min(5, Math.max(2, decimalsOf(spread), decimalsOf(distance)));
+  return `Stop loss of ${distance.toFixed(decimals)} is inside the spread of ${spread.toFixed(decimals)}: it would close the trade at once. No order was sent. Widen the stop or clear the typed points to use the automatic stop.`;
+}
+
+const decimalsOf = (n: number) => {
+  const text = String(round5(n));
+  const dot = text.indexOf('.');
+  return dot < 0 ? 0 : text.length - dot - 1;
+};
+
+/** The gap between ask and bid, or 0 when either side is unknown. */
+export function spreadOf(bid?: number, ask?: number): number {
+  if (bid === undefined || ask === undefined || !(bid > 0) || !(ask > 0)) return 0;
+  return Math.max(0, round5(ask - bid));
 }
 
 /**
@@ -138,6 +169,8 @@ export interface ResolvedBrackets {
   takeProfitDistance: number;
   /** True when the distance comes from the percent rule, not points typed for the symbol. */
   stopAuto: boolean;
+  /** The spread added to an automatic stop (0 for typed points or an unknown spread). */
+  spreadAllowance: number;
   targetAuto: boolean;
   guaranteedStop: boolean;
 }
@@ -157,27 +190,51 @@ const roundTo = (value: number, decimals: number) => {
   return value > 0 && rounded <= 0 ? step : rounded;
 };
 
+/** Rounds up to the price step: a distance a hair under a step becomes that step, never less. */
+const roundUpTo = (value: number, decimals: number) => {
+  const factor = 10 ** decimals;
+  // The small nudge keeps float noise (3.0400000001) from rounding up a whole step.
+  return parseFloat((Math.ceil(value * factor - 1e-6) / factor).toFixed(decimals));
+};
+
 /**
  * The stop loss and take profit an order should carry. Each is on or off by the symbol's own
- * toggle, or by `startWith` until that toggle is clicked. Points saved for the symbol win. When
- * the stop is on with no points saved, it is `stopPercent` of `refPrice`. When the target is on
- * with no points saved, it is the stop distance (saved or automatic) times `rewardRisk`.
+ * toggle, or by `startWith` until that toggle is clicked. Points saved for the symbol win.
+ *
+ * Automatic stop: `stopPercent` of `refPrice`, plus the `spread`. The broker measures the stop
+ * from the entry (the ask for a buy, the bid for a sell), but it triggers on the closing side
+ * (the bid for a buy, the ask for a sell). Adding the spread puts the stop `stopPercent` beyond
+ * the closing side, so it never starts at or past the price that would trigger it.
+ * Example: a buy at the ask 302.64 with the bid at 301.11 (spread 1.53), and 0.5% of the mid is
+ * 1.51. Without the spread the stop sat at 302.64 - 1.51 = 301.13, above the bid, so it closed
+ * the trade at once. With it the distance is 1.51 + 1.53 = 3.04 and the stop sits at 299.60,
+ * 1.51 below the bid. The target is 2 x 3.04 = 6.08 above the entry, at 308.72.
+ *
+ * Automatic target: the full stop distance (saved or automatic, spread included) times
+ * `rewardRisk`, measured from the entry. The money at risk is the whole stop distance, so the
+ * target keeps the reward at `rewardRisk` times the real risk. A target sits beyond the entry,
+ * on the far side of the spread, so it can't trigger at once.
+ *
  * `refPrice` is the price the order is sized from: the mid for a market order, the level for a
- * working order. `decimals` rounds the automatic distances to the symbol's price steps.
+ * working order. `spread` is ask minus bid now (for a working order, the best guess of the
+ * spread at the fill). `decimals` rounds the automatic distances to the symbol's price steps.
  */
 export function resolveBrackets(
   settings: BracketSettings | undefined,
   defaultsIn: Partial<BracketDefaultsInput> | undefined,
   refPrice: number | undefined,
   decimals = 5,
+  spread = 0,
 ): ResolvedBrackets {
   const defaults = { ...DEFAULT_BRACKET_DEFAULTS, ...defaultsIn };
   const stopOn = isStopOn(settings, defaults.startWith);
   const targetOn = isTargetOn(settings, defaults.startWith);
   const savedStop = settings?.stopDistance && settings.stopDistance > 0 ? settings.stopDistance : 0;
   const savedTarget = settings?.takeProfitDistance && settings.takeProfitDistance > 0 ? settings.takeProfitDistance : 0;
+  const spreadAllowance = spread > 0 && Number.isFinite(spread) ? spread : 0;
+  // Rounded up to a price step after adding the spread, so rounding never pulls the stop back into it.
   const autoStop = refPrice && refPrice > 0 && defaults.stopPercent > 0
-    ? roundTo((refPrice * defaults.stopPercent) / 100, decimals)
+    ? roundUpTo(roundTo((refPrice * defaults.stopPercent) / 100, decimals) + spreadAllowance, decimals)
     : 0;
   const stopBasis = savedStop || autoStop;
   const autoTarget = stopBasis > 0 && defaults.rewardRisk > 0 ? roundTo(stopBasis * defaults.rewardRisk, decimals) : 0;
@@ -189,6 +246,7 @@ export function resolveBrackets(
     stopDistance,
     takeProfitDistance,
     stopAuto: stopOn && !savedStop,
+    spreadAllowance: stopOn && !savedStop && stopDistance > 0 ? spreadAllowance : 0,
     targetAuto: targetOn && !savedTarget,
     guaranteedStop: !!settings?.guaranteedStop && stopOn && stopDistance > 0,
   };

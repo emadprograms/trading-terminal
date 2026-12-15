@@ -4,7 +4,7 @@ import { usePriceStore } from '../store/usePriceStore';
 import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
-import { buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, midPrice, resolveBrackets, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
+import { buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, midPrice, resolveBrackets, spreadOf, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 
 /** The executingOperations keys (useTradeStore) that belong to one symbol. */
 const SYMBOL_OPERATIONS = ['placeOrder', 'flattenSymbol', 'flattenHalf'];
@@ -34,7 +34,7 @@ interface TradeControlsProps {
  * Each sends a market order with the size saved for this symbol in the order panel.
  * To their left, a TP toggle sits above an SL toggle: when on, the order carries a take
  * profit or stop loss, sized from the points saved for the symbol or, with none saved,
- * from the automatic rule (stop = a percent of price, target = stop x reward to risk).
+ * from the automatic rule (stop = a percent of price plus the spread, target = stop x reward to risk).
  */
 export function TradeControls({ ticker }: TradeControlsProps) {
   const settings = useSettingsStore(state => state.orderSettings[ticker]);
@@ -52,7 +52,7 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   const askTick = useTickDirection(ask);
 
   const lastClickAt = useRef(0);
-  const brackets = resolveBrackets(settings, bracketDefaults, midPrice(bid, ask), precision);
+  const brackets = resolveBrackets(settings, bracketDefaults, midPrice(bid, ask), precision, spreadOf(bid, ask));
 
   const handleOrder = (direction: Side) => {
     // A double-click must never send two orders. The broker can answer before the second click
@@ -103,7 +103,9 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   // Turning the stop off also turns the guaranteed stop off, so it can't come back on unseen.
   const toggleStop = () => updateOrderSettings(ticker, brackets.stopOn ? { stopOn: false, guaranteedStop: false } : { stopOn: true });
   const toggleTarget = () => updateOrderSettings(ticker, { targetOn: !brackets.targetOn });
-  const stopHow = brackets.stopAuto ? `${bracketDefaults.stopPercent}% of price` : 'points set in the order panel';
+  const stopHow = brackets.stopAuto
+    ? `${bracketDefaults.stopPercent}% of price${brackets.spreadAllowance > 0 ? ` + spread ${brackets.spreadAllowance.toFixed(precision)}` : ''}, so ${bracketDefaults.stopPercent}% beyond the closing price`
+    : 'points set in the order panel';
   const targetHow = brackets.targetAuto ? `${bracketDefaults.rewardRisk} x the stop` : 'points set in the order panel';
 
   return (
