@@ -38,6 +38,13 @@ export const AccountHeader: React.FC = () => {
   const money = (value: number | undefined) =>
     value === undefined ? undefined : formatMoney(value, data?.currency);
 
+  /** PnL has no sign: a loss shows as |x| (its size between bars) instead of with a minus. */
+  const pnlText = (value: number | undefined) => {
+    if (value === undefined) return undefined;
+    const size = money(Math.abs(value));
+    return value < 0 ? `|${size}|` : size;
+  };
+
   /** A figure that cannot be computed is not shown at all. */
   const renderMetric = (label: string, value: string | undefined, valueClass = '') => {
     if (!isLoading && value === undefined) return null;
@@ -76,7 +83,7 @@ export const AccountHeader: React.FC = () => {
             {renderMetric('AVAILABLE', money(data?.available))}
             {renderMetric('MARGIN LVL', data?.marginLevel === undefined ? undefined : `${data.marginLevel.toFixed(2)}%`)}
 
-            {showPnl && renderMetric('PnL', money(data?.profitLoss), `pnl-value ${(data?.profitLoss ?? 0) >= 0 ? 'pos' : 'neg'}`)}
+            {showPnl && renderMetric('PnL', pnlText(data?.profitLoss), 'pnl-value')}
           </>
         )}
       </div>
@@ -129,11 +136,11 @@ export const AccountHeader: React.FC = () => {
           border-radius: 3px;
           padding: 1px 4px;
         }
-        .account-header .pnl-value.pos {
-          color: #00e676;
-        }
-        .account-header .pnl-value.neg {
-          color: #ff5252;
+        /* PnL is plain grey in demo and live alike. */
+        .account-header .pnl-value,
+        .account-header.env-demo .pnl-value,
+        .account-header.env-live .pnl-value {
+          color: #9aa0a6;
         }
       `}</style>
     </div>
