@@ -4,7 +4,7 @@ import { usePriceStore } from '../store/usePriceStore';
 import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
-import { buildOrderRequest, ticketProblem, type Side } from '../lib/orderTicket';
+import { buildOrderRequest, effectiveGuaranteedStop, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 
 /** The executingOperations keys (useTradeStore) that belong to one symbol. */
 const SYMBOL_OPERATIONS = ['placeOrder', 'flattenSymbol', 'flattenHalf'];
@@ -47,7 +47,18 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   const bidTick = useTickDirection(bid);
   const askTick = useTickDirection(ask);
 
+  const lastClickAt = useRef(0);
+
   const handleOrder = (direction: Side) => {
+    // A double-click must never send two orders. The broker can answer before the second click
+    // lands, re-enabling the button, so a second click this soon after the last order is ignored
+    // (on either button, so a slip from SELL onto BUY is caught too), and the trader is told.
+    const now = Date.now();
+    if (now - lastClickAt.current < ONE_CLICK_GUARD_MS) {
+      toast.info('Second click ignored: only one order was sent.', { id: `double-click-${ticker}` });
+      return;
+    }
+
     const ticket = {
       epic: ticker,
       direction,
@@ -55,20 +66,22 @@ export function TradeControls({ ticker }: TradeControlsProps) {
       size: settings?.tradeSize ?? 1,
       stopDistance: settings?.stopDistance ?? 0,
       takeProfitDistance: settings?.takeProfitDistance ?? 0,
-      guaranteedStop: settings?.guaranteedStop ?? false,
+      guaranteedStop: effectiveGuaranteedStop(settings),
       bid,
       ask,
+      quoteReceivedAt: priceData?.receivedAt,
     };
     const problem = ticketProblem(ticket);
     if (problem) {
       toast.error(problem);
       return;
     }
+    lastClickAt.current = now;
     try {
       const promise = placeOrder(buildOrderRequest(ticket));
       toast.promise(promise, {
-        loading: `Placing MARKET ${direction}...`,
-        success: 'Order Submitted',
+        loading: `Sending MARKET ${direction}...`,
+        success: ORDER_SENT_TEXT,
         error: (err) => err?.message || 'Placement Failed',
       });
     } catch (error: any) {
@@ -79,9 +92,13 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   const formatPrice = (p?: number) => (p === undefined || p === null ? '---' : p.toFixed(precision));
   const spread = bid !== undefined && ask !== undefined ? Math.max(0, ask - bid).toFixed(precision) : null;
   const size = settings?.tradeSize ?? 1;
+  const hasStop = (settings?.stopDistance ?? 0) > 0;
 
   return (
     <div className={`trade-controls ${isExecuting ? 'is-executing' : ''}`}>
+      {!hasStop && (
+        <span className="trade-no-stop" title="These buttons send orders with no stop loss. Set one in the order panel.">No SL</span>
+      )}
       <div className="trade-ticket">
         <button
           type="button"

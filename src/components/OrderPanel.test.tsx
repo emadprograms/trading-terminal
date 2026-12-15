@@ -203,7 +203,7 @@ describe('OrderPanel', () => {
       expect(useSettingsStore.getState().orderSettings.US500.guaranteedStop).toBe(true);
     });
 
-    it('sends the stop as a distance and the target as a price', () => {
+    it('sends a market order\'s stop and target as distances from the fill', () => {
       render(<OrderPanel />);
       fireEvent.change(field(/Stop loss/), { target: { value: '4' } });
       fireEvent.change(field(/Take profit/), { target: { value: '8' } });
@@ -211,7 +211,7 @@ describe('OrderPanel', () => {
       fireEvent.click(submit());
       expect(mockPlaceOrder).toHaveBeenCalledWith({
         epic: 'US500', size: 1, direction: 'BUY', type: 'MARKET', level: undefined,
-        stopDistance: 4, profitLevel: 109, guaranteedStop: true, bid: 100, ofr: 101,
+        stopDistance: 4, profitLevel: undefined, profitDistance: 8, guaranteedStop: true, bid: 100, ofr: 101,
       });
     });
   });

@@ -31,7 +31,8 @@ vi.mock('../store/useSettingsStore', () => ({
 }));
 
 vi.mock('../store/usePriceStore', () => ({
-  usePriceStore: { getState: () => ({ prices: {} }) },
+  // A fresh quote for every symbol: shortcuts refuse to trade without a live price.
+  usePriceStore: { getState: () => ({ prices: new Proxy({}, { get: () => ({ bid: 100, ask: 100.1, timestamp: 0, receivedAt: Date.now() }) }) }) },
 }));
 
 vi.mock('sonner', () => ({

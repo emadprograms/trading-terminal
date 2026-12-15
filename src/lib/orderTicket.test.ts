@@ -76,11 +76,17 @@ describe('ticketProblem', () => {
 });
 
 describe('buildOrderRequest', () => {
-  it('builds a market order with no level and the target as a price', () => {
+  it('builds a market order with no level and the stop and target as distances', () => {
     expect(buildOrderRequest({ ...base, size: 2, stopDistance: 3, takeProfitDistance: 6 })).toEqual({
       epic: 'US500', size: 2, direction: 'BUY', type: 'MARKET', level: undefined,
-      stopDistance: 3, profitLevel: 107, guaranteedStop: false, bid: 100, ofr: 101,
+      stopDistance: 3, profitLevel: undefined, profitDistance: 6, guaranteedStop: false, bid: 100, ofr: 101,
     });
+  });
+
+  it('gives a working order its target as a price measured from its own level', () => {
+    const request = buildOrderRequest({ ...base, type: 'LIMIT', level: 99, takeProfitDistance: 5 });
+    expect(request.profitLevel).toBe(104);
+    expect(request.profitDistance).toBeUndefined();
   });
 
   it('keeps the level for a working order', () => {

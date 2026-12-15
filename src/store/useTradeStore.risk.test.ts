@@ -36,7 +36,7 @@ describe('useTradeStore Risk & Position Management', () => {
 
     expect(tradeApi.placeMarketOrder).toHaveBeenCalledWith(expect.objectContaining({
       guaranteedStop: true,
-      stopLevel: 145.5,
+      stopDistance: 5,
     }));
   });
 

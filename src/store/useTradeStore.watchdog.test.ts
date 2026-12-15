@@ -49,8 +49,8 @@ describe('useTradeStore - Watchdog & Persistence', () => {
     };
     (tradeApi.getConfirmation as any).mockResolvedValue(mockConfirmation);
 
-    // 3. Fast-forward 2 seconds
-    vi.advanceTimersByTime(2100);
+    // 3. The first check goes out almost at once, not after 2 seconds
+    vi.advanceTimersByTime(200);
 
     // 4. Verify polling was called
     expect(tradeApi.getConfirmation).toHaveBeenCalledWith(dealReference);
@@ -63,7 +63,7 @@ describe('useTradeStore - Watchdog & Persistence', () => {
     expect(useTradeStore.getState().positions).toHaveLength(1);
   });
 
-  it('should not poll if confirmation arrives via WS before 2 seconds', async () => {
+  it('should not poll if confirmation arrives via WS before the first check', async () => {
     const dealReference = 'ref-fast-ws';
     const order: Order = {
       dealReference,
@@ -77,8 +77,8 @@ describe('useTradeStore - Watchdog & Persistence', () => {
 
     useTradeStore.getState().addPendingOrder(dealReference, order);
 
-    // WS confirmation arrives at 1s
-    vi.advanceTimersByTime(1000);
+    // A verdict handled before the first check (150ms)
+    vi.advanceTimersByTime(100);
     useTradeStore.getState().handleConfirmation({
       dealReference,
       status: 'ACCEPTED',
@@ -89,8 +89,8 @@ describe('useTradeStore - Watchdog & Persistence', () => {
       timestamp: Date.now(),
     });
 
-    // Fast-forward past 2s
-    vi.advanceTimersByTime(1500);
+    // Past every scheduled check
+    vi.advanceTimersByTime(10000);
 
     // Should NOT have polled
     expect(tradeApi.getConfirmation).not.toHaveBeenCalled();

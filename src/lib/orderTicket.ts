@@ -16,7 +16,23 @@ export interface OrderTicketInput {
   guaranteedStop?: boolean;
   bid?: number;
   ask?: number;
+  /** Local time the quote arrived (usePriceStore receivedAt); market orders refuse an old one. */
+  quoteReceivedAt?: number;
+  /** For tests: the current time. */
+  now?: number;
 }
+
+/**
+ * Toast once the broker has the order. It is not yet accepted: the verdict (filled, working or
+ * rejected) follows in its own notice a moment later.
+ */
+export const ORDER_SENT_TEXT = 'Order sent: waiting for the broker';
+
+/** A second click on an order button within this long is taken as a double-click and ignored. */
+export const ONE_CLICK_GUARD_MS = 500;
+
+/** A market order is refused on a quote older than this: the price stream has likely stopped. */
+export const STALE_QUOTE_MS = 30_000;
 
 /** Round like the stop level in useTradeStore.placeOrder, so prices never carry float noise. */
 const round5 = (value: number) => parseFloat(value.toFixed(5));
@@ -46,26 +62,43 @@ export function ticketProblem(input: OrderTicketInput): string | null {
   if (!(input.size > 0)) return 'Set a size above 0.';
   if (input.type !== 'MARKET' && !(input.level && input.level > 0)) return 'Set a price for the order.';
   if (input.type === 'MARKET' && entryPrice(input) === undefined) return 'Waiting for a live price.';
+  if (input.type === 'MARKET' && input.quoteReceivedAt !== undefined) {
+    const age = (input.now ?? Date.now()) - input.quoteReceivedAt;
+    if (age > STALE_QUOTE_MS) {
+      return `No price update for ${Math.round(age / 1000)}s: the price feed may have stopped. No order was sent.`;
+    }
+  }
   if (input.guaranteedStop && !(input.stopDistance && input.stopDistance > 0)) return 'A guaranteed stop needs a stop loss.';
   return null;
 }
 
-/** The arguments for useTradeStore.placeOrder. Stop loss stays a distance: placeOrder turns it into a level. */
+/**
+ * The arguments for useTradeStore.placeOrder. Stop loss stays a distance. Take profit is a
+ * distance for a market order, so the broker measures it from the real fill (a level worked out
+ * from the last quote can land on the wrong side of a fast fill), and a level for a working order.
+ */
 export function buildOrderRequest(input: OrderTicketInput) {
+  const isMarket = input.type === 'MARKET';
+  const takeProfit = input.takeProfitDistance && input.takeProfitDistance > 0 ? input.takeProfitDistance : undefined;
   const { targetPrice } = bracketPrices(input);
   return {
     epic: input.epic,
     size: input.size,
     direction: input.direction,
     type: input.type,
-    level: input.type === 'MARKET' ? undefined : input.level,
+    level: isMarket ? undefined : input.level,
     stopDistance: input.stopDistance && input.stopDistance > 0 ? input.stopDistance : undefined,
-    profitLevel: targetPrice,
+    profitLevel: isMarket ? undefined : targetPrice,
+    profitDistance: isMarket ? takeProfit : undefined,
     guaranteedStop: !!input.guaranteedStop,
     bid: input.bid,
     ofr: input.ask,
   };
 }
+
+/** A guaranteed stop only means something with a stop: off whenever there is no stop distance. */
+export const effectiveGuaranteedStop = (settings?: { stopDistance?: number; guaranteedStop?: boolean }): boolean =>
+  !!settings?.guaranteedStop && (settings.stopDistance ?? 0) > 0;
 
 const TYPE_WORD: Record<string, string> = { MARKET: 'MKT', LIMIT: 'LMT', STOP: 'STP' };
 
