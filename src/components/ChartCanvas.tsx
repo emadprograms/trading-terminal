@@ -4,6 +4,7 @@ import { TradeBadge } from './TradeBadge';
 import { CrosshairAlertButton } from './CrosshairAlertButton';
 import { ChartAlertCloseButtons } from './ChartAlertCloseButtons';
 import type { ChartMarker } from '../lib/TradePlugin';
+import { getBadgeScale, FULL_SIZE_BADGE, type BadgeScale } from '../lib/badgeScale';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 
 interface ChartCanvasProps {
@@ -42,6 +43,7 @@ export function ChartCanvas({
   isHydrated,
   theme = 'oled'
 }: ChartCanvasProps) {
+  const badgeScale = useBadgeScale(chartContainerRef);
   return (
     <div data-testid="chart-container" ref={chartContainerRef} style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', cursor: isDrawingMode ? 'crosshair' : 'default' }}>
       
@@ -81,6 +83,7 @@ export function ChartCanvas({
             onDragMarker={onDragMarker}
             onDropMarker={onDropMarker}
             onHoverMarker={onHoverMarker}
+            badgeScale={badgeScale}
           />
         ))}
       </div>
@@ -91,6 +94,25 @@ export function ChartCanvas({
   );
 }
 
+/** Badge size for this chart: smaller charts get smaller badges (see lib/badgeScale). */
+function useBadgeScale(containerRef: React.RefObject<HTMLDivElement | null>): BadgeScale {
+  const [badgeScale, setBadgeScale] = React.useState<BadgeScale>(FULL_SIZE_BADGE);
+  React.useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const update = () => {
+      const next = getBadgeScale(el.clientWidth, el.clientHeight);
+      setBadgeScale(prev => (prev.scale === next.scale && prev.compact === next.compact ? prev : next));
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [containerRef]);
+  return badgeScale;
+}
+
 // Internal wrapper to manage individual badge refs
 function BadgeWrapper({ 
   marker, 
@@ -98,14 +120,16 @@ function BadgeWrapper({
   onClose,
   onDragMarker,
   onDropMarker,
-  onHoverMarker
+  onHoverMarker,
+  badgeScale = FULL_SIZE_BADGE
 }: { 
   marker: ChartMarker, 
   onRegister: (id: string, ref: React.RefObject<HTMLDivElement | null>) => void,
   onClose?: () => void,
   onDragMarker?: (id: string, y: number) => void,
   onDropMarker?: (id: string) => void,
-  onHoverMarker?: (id: string | null) => void
+  onHoverMarker?: (id: string | null) => void,
+  badgeScale?: BadgeScale
 }) {
   const ref = React.useRef<HTMLDivElement>(null);
   const isDragging = React.useRef(false);
@@ -157,6 +181,8 @@ function BadgeWrapper({
       onPointerEnter={() => onHoverMarker?.(marker.id)}
       onPointerLeave={() => onHoverMarker?.(null)}
       cursor={(marker.id.endsWith('_SL') || marker.id.endsWith('_TP')) ? 'ns-resize' : 'default'}
+      scale={badgeScale.scale}
+      compact={badgeScale.compact}
     />
   );
 }

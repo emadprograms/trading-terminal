@@ -15,6 +15,10 @@ interface TradeBadgeProps {
   onPointerEnter?: React.PointerEventHandler<HTMLDivElement>;
   onPointerLeave?: React.PointerEventHandler<HTMLDivElement>;
   cursor?: string;
+  /** Size multiplier from the chart's size (1 = full size). */
+  scale?: number;
+  /** Chart too small for text: draw only small coloured markers on the lines. */
+  compact?: boolean;
 }
 
 export function TradeBadge({ 
@@ -27,8 +31,11 @@ export function TradeBadge({
   onPointerCancel,
   onPointerEnter,
   onPointerLeave,
-  cursor
+  cursor,
+  scale = 1,
+  compact = false
 }: TradeBadgeProps) {
+  const px = (n: number) => `${Math.round(n * scale * 10) / 10}px`;
   const currentPriceData = usePriceStore((state) => state.prices[marker.epic]);
   const currentPrice = marker.direction === 'BUY' ? currentPriceData?.bid : currentPriceData?.ask;
   // The P&L below is price difference x size: in the instrument's currency. The
@@ -91,6 +98,51 @@ export function TradeBadge({
      valueText = formatPnl(hitPnl, currency, 'code');
   }
 
+  if (compact) {
+    // No room for text: a small marker in the line's colour. It keeps the same pointer handlers,
+    // so SL/TP can still be dragged and a position's SL/TP can still be pulled out of it.
+    const dot = (color: string, dashed: boolean): React.CSSProperties => ({
+      width: '12px',
+      height: '7px',
+      borderRadius: '2px',
+      boxSizing: 'border-box',
+      background: dashed ? '#ffffff' : color,
+      border: dashed ? `1px dashed ${color}` : `1px solid ${color}`,
+      boxShadow: '0 1px 2px rgba(0,0,0,0.15)',
+    });
+    return (
+      <div
+        ref={badgeRef}
+        data-compact="true"
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
+        style={{
+          position: 'absolute',
+          transform: 'translateY(-50%)',
+          right: '90px',
+          zIndex: 20,
+          display: 'none', // shown and positioned by TradePlugin (see below)
+          alignItems: 'center',
+          gap: '3px'
+        }}>
+        {isPosition && !marker.hasTP && (
+          <div data-testid="badge-add-tp" onPointerDown={(e) => onPointerDown?.(e, '_TP')} style={{ ...dot(tvGreen, true), cursor: 'ns-resize' }} />
+        )}
+        {isPosition && !marker.hasSL && (
+          <div data-testid="badge-add-sl" onPointerDown={(e) => onPointerDown?.(e, '_SL')} style={{ ...dot(tvOrange, true), cursor: 'ns-resize' }} />
+        )}
+        <div
+          className="trade-badge-tv"
+          onPointerDown={(e) => onPointerDown?.(e)}
+          style={{ ...dot(borderColor, false), cursor: cursor || 'default' }}
+        />
+      </div>
+    );
+  }
+
   return (
     <div 
       ref={badgeRef}
@@ -109,7 +161,7 @@ export function TradeBadge({
       // display value alone because this prop value never changes between renders.
       display: 'none',
       alignItems: 'center',
-      gap: '4px'
+      gap: px(4)
     }}>
       {isPosition && !marker.hasTP && (
         <div 
@@ -120,10 +172,10 @@ export function TradeBadge({
             border: `1px dashed ${tvGreen}`,
             color: tvGreen,
             borderRadius: '4px',
-            fontSize: '11px',
+            fontSize: px(11),
             fontWeight: '600',
-            padding: '0 4px',
-            height: '18px',
+            padding: `0 ${px(4)}`,
+            height: px(18),
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -144,10 +196,10 @@ export function TradeBadge({
             border: `1px dashed ${tvOrange}`,
             color: tvOrange,
             borderRadius: '4px',
-            fontSize: '11px',
+            fontSize: px(11),
             fontWeight: '600',
-            padding: '0 4px',
-            height: '18px',
+            padding: `0 ${px(4)}`,
+            height: px(18),
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -171,7 +223,7 @@ export function TradeBadge({
           alignItems: 'stretch',
           boxShadow: '0 1px 2px rgba(0,0,0,0.15)',
           overflow: 'hidden',
-          height: '18px',
+          height: px(18),
           fontFamily: '-apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif'
         }}>
         
@@ -179,11 +231,11 @@ export function TradeBadge({
       <div style={{ 
         background: sizeBg,
         color: sizeText, 
-        padding: '0 6px',
+        padding: `0 ${px(6)}`,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        fontSize: '11px',
+        fontSize: px(11),
         fontWeight: '600'
       }}>
         {marker.size}
@@ -191,11 +243,11 @@ export function TradeBadge({
       
       {/* Value segment */}
       <div style={{
-         padding: '0 8px',
+         padding: `0 ${px(8)}`,
          display: 'flex',
          alignItems: 'center',
          justifyContent: 'center',
-         fontSize: '11px',
+         fontSize: px(11),
          fontWeight: '600',
          color: textColor,
          whiteSpace: 'nowrap',
@@ -222,8 +274,8 @@ export function TradeBadge({
               display: 'flex', 
               alignItems: 'center', 
               justifyContent: 'center',
-              padding: '0 6px',
-              fontSize: '15px',
+              padding: `0 ${px(6)}`,
+              fontSize: px(15),
               lineHeight: 1,
               fontWeight: 'normal'
             }}
