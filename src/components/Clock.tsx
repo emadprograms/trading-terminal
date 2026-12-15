@@ -48,8 +48,12 @@ export const Clock: React.FC = () => {
 
   return (
     <div className="clock" data-testid="clock" style={{ 
-      fontSize: '0.95rem', 
-      fontFamily: 'var(--font-mono)', 
+      // The app's own sans-serif, like the tabs and account figures, with even-width digits
+      // so the time doesn't jitter as the seconds change.
+      fontSize: '0.85rem',
+      fontFamily: 'inherit',
+      fontVariantNumeric: 'tabular-nums',
+      letterSpacing: '0.02em',
       color,
       padding: '1px 8px',
       whiteSpace: 'nowrap',
@@ -59,7 +63,7 @@ export const Clock: React.FC = () => {
       boxShadow,
       borderRadius: '6px',
       transition: 'all 0.5s ease',
-      fontWeight: (nyHour === 9 && nyMinute >= 25 && nyMinute < 30) ? 600 : 400
+      fontWeight: (nyHour === 9 && nyMinute >= 25 && nyMinute < 30) ? 700 : 600
     }}>
       {timeString} BH
     </div>

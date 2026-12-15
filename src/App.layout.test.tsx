@@ -1,6 +1,6 @@
 /**
  * App layout: no top bar. Settings and the chart layout sit at the bottom of a thin left bar;
- * the bottom bar holds the panel tabs (left), the account figures (middle) and the clock (right).
+ * the bottom bar holds the panel tabs (left), the clock (middle) and the account figures (right).
  */
 import React from 'react'
 import { render, within, fireEvent, screen } from '@testing-library/react'
