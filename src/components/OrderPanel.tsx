@@ -48,7 +48,6 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
   const settings = useSettingsStore((s) => (epic ? s.orderSettings[epic] : undefined));
   const updateSettings = useSettingsStore((s) => s.updateOrderSettings);
   const bracketDefaults = { ...DEFAULT_BRACKET_DEFAULTS, ...useSettingsStore((s) => s.bracketDefaults) };
-  const updateBracketDefaults = useSettingsStore((s) => s.updateBracketDefaults);
   const size = settings?.tradeSize ?? 1;
   // Points typed for this symbol; 0 means the automatic rule sizes it while its toggle is on.
   const savedStop = settings?.stopDistance ?? 0;
@@ -192,10 +191,9 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
           <input id="order-stop" type="number" min={0} placeholder={brackets.stopOn ? `Auto ${bracketDefaults.stopPercent}%` : 'Off'} value={numberField(savedStop)} onChange={(e) => {
             const next = Number(e.target.value) || 0;
             // Typing points switches a stop that was turned off back on.
-            if (next > 0) { save(settings?.stopOn === false ? { stopDistance: next, stopOn: true } : { stopDistance: next }); return; }
-            // Cleared: an explicitly switched-on stop falls back to the automatic size; otherwise it
-            // goes off, and the guaranteed stop with it so it can't stay stuck on.
-            save(settings?.stopOn ? { stopDistance: 0 } : { stopDistance: 0, guaranteedStop: false });
+            if (next > 0) { save(brackets.stopOn ? { stopDistance: next } : { stopDistance: next, stopOn: true }); return; }
+            // Cleared: the stop stays as its toggle says, sized by the automatic rule (settings menu).
+            save({ stopDistance: 0 });
           }} />
           {stopPrice !== undefined && <small className="order-hint loss">Stop at {stopPrice.toFixed(precision)}{brackets.stopAuto ? ` (auto ${bracketDefaults.stopPercent}%)` : ''}</small>}
         </div>
@@ -210,7 +208,7 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
           </div>
           <input id="order-target" type="number" min={0} placeholder={brackets.targetOn ? `Auto ${bracketDefaults.rewardRisk}x stop` : 'Off'} value={numberField(savedTarget)} onChange={(e) => {
             const next = Number(e.target.value) || 0;
-            save(next > 0 ? (settings?.targetOn === false ? { takeProfitDistance: next, targetOn: true } : { takeProfitDistance: next }) : { takeProfitDistance: 0 });
+            save(next > 0 ? (brackets.targetOn ? { takeProfitDistance: next } : { takeProfitDistance: next, targetOn: true }) : { takeProfitDistance: 0 });
           }} />
           {targetPrice !== undefined && <small className="order-hint gain">Target at {targetPrice.toFixed(precision)}{brackets.targetAuto ? ` (auto ${bracketDefaults.rewardRisk}x stop)` : ''}</small>}
         </div>
@@ -220,18 +218,6 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
           <span className="order-toggle-track" aria-hidden="true"><span className="order-toggle-thumb" /></span>
           Guaranteed stop
         </label>
-
-        <div className="order-auto" role="group" aria-label="Automatic stop and target">
-          <span className="order-auto-title">When no points are typed (all symbols)</span>
-          <label className="order-field">
-            <span>Auto stop (% of price)</span>
-            <input type="number" min={0} step={0.05} value={bracketDefaults.stopPercent} onChange={(e) => updateBracketDefaults({ stopPercent: Math.max(0, Number(e.target.value) || 0) })} />
-          </label>
-          <label className="order-field">
-            <span>Auto target (x stop)</span>
-            <input type="number" min={0} step={0.5} value={bracketDefaults.rewardRisk} onChange={(e) => updateBracketDefaults({ rewardRisk: Math.max(0, Number(e.target.value) || 0) })} />
-          </label>
-        </div>
 
         {problem && <p className="order-problem" role="status">{problem}</p>}
 

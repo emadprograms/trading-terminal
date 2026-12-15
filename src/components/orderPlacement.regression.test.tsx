@@ -46,7 +46,7 @@ const marketCalls = () => vi.mocked(tradeApi.placeMarketOrder).mock.calls.map(([
 beforeEach(() => {
   vi.clearAllMocks();
   useTradeStore.getState().resetTradeState();
-  useSettingsStore.setState({ orderSettings: {}, orderPanelOpen: true });
+  useSettingsStore.setState({ orderSettings: {}, orderPanelOpen: true, bracketDefaults: { startWith: 'none', stopPercent: 0.5, rewardRisk: 2 } } as any);
   useAlertStore.setState({ chartEpics: { '0': 'AAPL', '1': 'NVDA' } } as any);
   useWorkspaceStore.setState({ selectedId: '0' } as any);
   vi.mocked(tradeApi.placeMarketOrder).mockResolvedValue('ref_m');
@@ -77,9 +77,9 @@ describe('order panel: switching charts', () => {
 describe('guaranteed stop', () => {
   it('turns off with the stop loss, so the one-click buttons keep working', async () => {
     quote({ AAPL: [199.9, 200] });
-    useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 1, guaranteedStop: true });
+    useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 1, guaranteedStop: true, stopOn: true });
     render(<><OrderPanel /><TradeControls ticker="AAPL" /></>);
-    fireEvent.change(screen.getByLabelText(/Stop loss/), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'SL 1.00' }));
 
     expect(useSettingsStore.getState().orderSettings.AAPL.guaranteedStop).toBe(false);
     expect(screen.getByRole('checkbox', { name: /Guaranteed stop/ })).not.toBeChecked();
@@ -123,7 +123,7 @@ describe('order confirmation speed', () => {
 
 describe('market orders send the stop and target as distances', () => {
   it('lets the broker measure them from the real fill', async () => {
-    useSettingsStore.getState().updateOrderSettings('AAPL', { tradeSize: 3, stopDistance: 1, takeProfitDistance: 2 });
+    useSettingsStore.getState().updateOrderSettings('AAPL', { tradeSize: 3, stopDistance: 1, takeProfitDistance: 2, stopOn: true, targetOn: true });
     quote({ AAPL: [100, 101] });
     render(<TradeControls ticker="AAPL" />);
     fireEvent.click(screen.getByRole('button', { name: /^Buy 3 at/ }));
@@ -215,14 +215,14 @@ describe('frozen quote after the price stream stops', () => {
 });
 
 describe('SL and TP toggles beside the one-click buttons', () => {
-  const defaults = { stopPercent: 0.5, rewardRisk: 2 };
+  const defaults = { startWith: 'none', stopPercent: 0.5, rewardRisk: 2 };
   beforeEach(() => { useSettingsStore.setState({ bracketDefaults: defaults } as any); });
 
   it('shows No SL on a symbol with no stop and the stop once one is set', () => {
     quote({ AAPL: [100, 101] });
     render(<TradeControls ticker="AAPL" />);
     expect(screen.getByRole('button', { name: 'No SL' })).toBeInTheDocument();
-    act(() => { useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 1 }); });
+    act(() => { useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 1, stopOn: true }); });
     expect(screen.queryByText('No SL')).toBeNull();
     expect(screen.getByRole('button', { name: 'SL 1.00' })).toHaveAttribute('aria-pressed', 'true');
   });
@@ -259,7 +259,7 @@ describe('SL and TP toggles beside the one-click buttons', () => {
 
   it('clicking SL again turns the stop off, and the guaranteed stop with it', async () => {
     quote({ AAPL: [199.9, 200.1] });
-    useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 3, guaranteedStop: true });
+    useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 3, guaranteedStop: true, stopOn: true });
     render(<TradeControls ticker="AAPL" />);
     fireEvent.click(screen.getByRole('button', { name: 'SL 3.00' }));
     expect(useSettingsStore.getState().orderSettings.AAPL).toMatchObject({ stopOn: false, guaranteedStop: false });
@@ -297,6 +297,49 @@ describe('SL and TP toggles beside the one-click buttons', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Buy 1 AAPL MKT$/ }));
     await act(async () => { await flush(); });
     expect(marketCalls()[0]).toMatchObject({ stopDistance: 1, profitDistance: 2 });
+  });
+});
+
+describe('default SL and TP from the settings menu', () => {
+  it('with the default (SL and TP) every chart starts with both on, no clicks needed', async () => {
+    useSettingsStore.setState({ bracketDefaults: { startWith: 'both', stopPercent: 0.5, rewardRisk: 2 } } as any);
+    quote({ AAPL: [199.9, 200.1], NVDA: [139.9, 140.1] });
+    render(<><TradeControls ticker="AAPL" /><TradeControls ticker="NVDA" /></>);
+    expect(screen.getByRole('button', { name: 'SL 1.00' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'TP 2.00' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SL 0.70' })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /^Buy 1 at/ })[1]);
+    await act(async () => { await flush(); });
+    expect(marketCalls()[0]).toMatchObject({ epic: 'NVDA', stopDistance: 0.7, profitDistance: 1.4 });
+  });
+
+  it('an empty store (first run) starts with SL and TP on', () => {
+    useSettingsStore.setState({ bracketDefaults: undefined } as any);
+    quote({ AAPL: [99.9, 100.1] });
+    render(<TradeControls ticker="AAPL" />);
+    expect(screen.getByRole('button', { name: 'SL 0.50' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'TP 1.00' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['sl', 'SL 0.50', 'No TP'],
+    ['tp', 'No SL', 'TP 1.00'],
+    ['none', 'No SL', 'No TP'],
+  ])('start with %s', (startWith, sl, tp) => {
+    useSettingsStore.setState({ bracketDefaults: { startWith, stopPercent: 0.5, rewardRisk: 2 } } as any);
+    quote({ AAPL: [99.9, 100.1] });
+    render(<TradeControls ticker="AAPL" />);
+    expect(screen.getByRole('button', { name: sl })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: tp })).toBeInTheDocument();
+  });
+
+  it('changing the default resets the on/off clicked on each symbol', () => {
+    useSettingsStore.setState({ bracketDefaults: { startWith: 'both', stopPercent: 0.5, rewardRisk: 2 } } as any);
+    useSettingsStore.getState().updateOrderSettings('AAPL', { stopOn: false, tradeSize: 3, stopDistance: 2 });
+    useSettingsStore.getState().updateBracketDefaults({ startWith: 'sl' });
+    const aapl = useSettingsStore.getState().orderSettings.AAPL;
+    expect(aapl).not.toHaveProperty('stopOn');
+    expect(aapl).toMatchObject({ tradeSize: 3, stopDistance: 2 });
   });
 });
 
