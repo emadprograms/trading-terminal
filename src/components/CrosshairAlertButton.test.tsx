@@ -288,7 +288,7 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     const ref: SeriesRef = { current: makeSeries(() => 1.1) };
     const { container } = renderCanvas('EURUSD', ref);
     const btn = button(container.current!);
-    expect(btn.style.width).toBe('16px');
+    expect(btn.style.width).toBe('22px');
     expect(btn.style.height).toBe('14px');
     expect(btn.style.borderRadius).toBe('7px 0 0 7px');
     const icon = btn.querySelector('svg')!;

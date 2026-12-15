@@ -30,7 +30,7 @@ export const REVEAL_ZONE = 64;
  * price axis. Its height is the half circle's diameter.
  */
 const TAB_HEIGHT = 14;
-const TAB_WIDTH = 16;
+const TAB_WIDTH = 22;
 /** Gap between the '+' and the price axis: none, it sits on the axis. */
 const AXIS_GAP = 0;
 
