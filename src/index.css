@@ -1567,7 +1567,8 @@ select:focus, input:focus {
 }
 .order-stepper button:hover,
 .order-presets button:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
-.order-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.order-presets { display: grid; grid-template-columns: repeat(4, 1fr) 1.3fr; gap: 4px; }
+.order-presets button.order-presets-clear { color: #94a3b8; }
 .order-presets button { height: 24px; }
 .order-presets button.active { border-color: rgba(66, 165, 245, 0.7); color: #fff; }
 
