@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useAlertStore } from '../store/useAlertStore';
 import { useInstrumentStore, selectKnownPrecision } from '../store/useInstrumentStore';
 import type { IChartApi, ISeriesApi, MouseEventParams, Time } from 'lightweight-charts';
+import { alertTabStyle, crosshairLabelColor } from '../lib/alertStyle';
 
 interface CrosshairAlertButtonProps {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
@@ -12,6 +13,8 @@ interface CrosshairAlertButtonProps {
   chartRef?: React.RefObject<IChartApi | null>;
   /** Ticker actually displayed by this chart; the alert is created for it. */
   ticker: string;
+  /** Chart theme, for the colour of the crosshair's price label the tab joins. */
+  theme?: string;
 }
 
 /**
@@ -25,13 +28,7 @@ const DEFAULT_AXIS_WIDTH = 50;
  * BID/ASK titles sit, with the button itself. Anywhere further left it stays hidden.
  */
 export const REVEAL_ZONE = 64;
-/**
- * The '+' is a small tab: a half circle on the left, flat where it meets the
- * price axis. Its height is the half circle's diameter.
- */
-const TAB_HEIGHT = 14;
-const TAB_WIDTH = 16;
-/** Gap between the '+' and the price axis: none, it sits on the axis. */
+/** Gap between the '+' and the price axis: none, it runs into the axis label. */
 const AXIS_GAP = 0;
 
 const axisWidth = (chart: IChartApi | null | undefined): number => {
@@ -46,7 +43,7 @@ const axisWidth = (chart: IChartApi | null | undefined): number => {
 export const roundAlertPrice = (price: number, precision?: number): number =>
   Number(precision === undefined ? price.toPrecision(6) : price.toFixed(precision));
 
-export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, priceSeriesRef, chartRef, ticker }) => {
+export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, priceSeriesRef, chartRef, ticker, theme }) => {
   const addAlert = useAlertStore(state => state.addAlert);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const priceRef = useRef<number | null>(null);
@@ -202,23 +199,16 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
       data-testid="crosshair-alert-btn"
       onClick={handleClick}
       style={{
+        // Same size and shape as the alert's bell tab. Its outline is the grey
+        // of the crosshair's price label, which it runs straight into.
+        ...alertTabStyle(crosshairLabelColor(theme)),
         display: 'none',
         position: 'absolute',
-        right: `${DEFAULT_AXIS_WIDTH + AXIS_GAP}px`, // just left of the price axis
+        right: `${DEFAULT_AXIS_WIDTH + AXIS_GAP}px`, // set to the real axis width on move
         top: 0,
         transform: 'translateY(-50%)',
-        width: `${TAB_WIDTH}px`,
-        height: `${TAB_HEIGHT}px`,
-        padding: 0,
-        backgroundColor: '#ff9800', // same orange as the alert line and its marker
-        color: '#000',
-        // Half circle on the left, square corners against the axis.
-        borderRadius: `${TAB_HEIGHT / 2}px 0 0 ${TAB_HEIGHT / 2}px`,
         zIndex: 50,
-        alignItems: 'center',
-        justifyContent: 'center',
         cursor: 'pointer',
-        border: 'none'
       }}
       title={`Set alert on ${ticker} at this price`}
     >

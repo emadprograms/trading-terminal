@@ -36,14 +36,14 @@ const markers = (root: HTMLElement) =>
 const closeButtons = (root: HTMLElement) =>
   Array.from(root.querySelectorAll('[data-testid="alert-line-close"]')) as HTMLButtonElement[];
 
-describe('ChartAlertCloseButtons (bell + X on the alert line)', () => {
+describe('ChartAlertCloseButtons (bell tab on the alert line, X on hover)', () => {
   beforeEach(() => {
     cleanup();
     document.body.innerHTML = '';
     useAlertStore.setState({ alerts: [] });
   });
 
-  it('puts one bell + X marker on each active alert line of this chart, at the line price', () => {
+  it('puts one bell tab on each active alert line of this chart, at the line price', () => {
     act(() => {
       useAlertStore.getState().addAlert('EURUSD', 5, 4);
       useAlertStore.getState().addAlert('EURUSD', 6, 4);
@@ -56,10 +56,11 @@ describe('ChartAlertCloseButtons (bell + X on the alert line)', () => {
     expect(closeButtons(root)).toHaveLength(2);
     expect(chips.map((c) => c.style.top)).toEqual(['500px', '400px']);
     expect(chips.every((c) => c.style.display === 'flex')).toBe(true);
-    // Bell first, then the X, no text label, flush against the 64px price axis.
+    // One button showing a bell, no text label, flush against the 64px price axis.
     const parts = Array.from(chips[0].children);
-    expect(parts.map((el) => el.getAttribute('data-testid'))).toEqual(['alert-line-bell', 'alert-line-close']);
+    expect(parts.map((el) => el.getAttribute('data-testid'))).toEqual(['alert-line-close']);
     expect(parts[0].querySelector('svg.lucide-bell')).not.toBeNull();
+    expect(parts[0].querySelector('svg.lucide-x')).toBeNull();
     expect(chips[0].textContent).toBe('');
     expect(chips.every((c) => c.style.right === '64px')).toBe(true);
   });
@@ -136,5 +137,38 @@ describe('ChartAlertCloseButtons (bell + X on the alert line)', () => {
     expect(chips).toHaveLength(1);
     expect(chips[0].style.top).toBe('550px');
     expect(chips[0].style.display).toBe('flex');
+  });
+
+  it('the bell turns into an X on hover and back to a bell off it', () => {
+    act(() => {
+      useAlertStore.getState().addAlert('EURUSD', 5, 4);
+    });
+    const { root } = renderButtons('EURUSD');
+    const btn = closeButtons(root)[0];
+
+    fireEvent.mouseEnter(btn);
+    expect(btn.querySelector('svg.lucide-x')).not.toBeNull();
+    expect(btn.querySelector('svg.lucide-bell')).toBeNull();
+
+    fireEvent.mouseLeave(btn);
+    expect(btn.querySelector('svg.lucide-bell')).not.toBeNull();
+    expect(useAlertStore.getState().alerts).toHaveLength(1);
+
+    fireEvent.mouseEnter(btn);
+    fireEvent.click(btn);
+    expect(useAlertStore.getState().alerts).toHaveLength(0);
+  });
+
+  it('has the same size and shape as the + tab, in the dull alert orange', () => {
+    act(() => {
+      useAlertStore.getState().addAlert('EURUSD', 5, 4);
+    });
+    const { root } = renderButtons('EURUSD');
+    const btn = closeButtons(root)[0];
+    expect(btn.style.width).toBe('22px');
+    expect(btn.style.height).toBe('16px');
+    expect(btn.style.borderRadius).toBe('8px 0 0 8px');
+    expect(btn.style.borderWidth).toBe('1px 0px 1px 1px');
+    expect(btn.style.backgroundColor).toBe('rgb(176, 109, 42)');
   });
 });

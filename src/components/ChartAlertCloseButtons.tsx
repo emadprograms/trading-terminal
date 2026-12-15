@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, X } from 'lucide-react';
-import { useAlertStore } from '../store/useAlertStore';
+import { useAlertStore, type Alert } from '../store/useAlertStore';
+import { alertTabStyle, TAB_HEIGHT } from '../lib/alertStyle';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 
 interface ChartAlertCloseButtonsProps {
@@ -12,9 +13,6 @@ interface ChartAlertCloseButtonsProps {
   ticker: string;
 }
 
-const CHIP_HEIGHT = 20;
-/** The X is a bit wider than the bell so it is easy to hit. */
-const CLOSE_WIDTH = 24;
 /** Fallback price axis width until the chart reports it. */
 const DEFAULT_AXIS_WIDTH = 50;
 
@@ -28,9 +26,10 @@ const axisWidth = (chart: IChartApi | null | undefined): number => {
 };
 
 /**
- * One small marker per active alert line of this chart, sitting on the line
- * flush against the price axis: a bell (in place of a text label), then an X.
- * Clicking the X deletes the alert (and so its line).
+ * One small tab per active alert line of this chart, sitting on the line flush
+ * against the price axis, the same size and shape as the '+' tab. It shows a
+ * bell (in place of a text label) that turns into an X on hover; clicking the
+ * X deletes the alert (and so its line).
  *
  * The chart pans and rescales without telling React, so the buttons are
  * positioned imperatively: on every alert change and on each animation frame
@@ -92,70 +91,64 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
   return (
     <>
       {active.map((a) => (
-        <div
+        <AlertTab
           key={a.id}
-          ref={(el) => {
+          alert={a}
+          onRemove={removeAlert}
+          tabRef={(el) => {
             if (el) chipsRef.current.set(a.id, el);
             else chipsRef.current.delete(a.id);
           }}
-          data-testid="alert-line-marker"
-          data-alert-marker=""
-          title={`Alert ${a.epic} ${a.targetPrice}`}
-          style={{
-            display: 'none',
-            position: 'absolute',
-            right: `${DEFAULT_AXIS_WIDTH}px`, // set to the real axis width when placed
-            top: 0,
-            transform: 'translateY(-50%)',
-            height: `${CHIP_HEIGHT}px`,
-            gap: '1px',
-            zIndex: 51, // above the '+' button when both sit on the same price
-            alignItems: 'stretch',
-          }}
-        >
-          <span
-            data-testid="alert-line-bell"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: `${CHIP_HEIGHT}px`,
-              backgroundColor: '#ff9800', // same orange as the alert line
-              color: '#000',
-              borderRadius: '3px 0 0 3px',
-            }}
-          >
-            <Bell size={12} strokeWidth={2.5} aria-hidden="true" />
-          </span>
-          <button
-            type="button"
-            data-testid="alert-line-close"
-            aria-label={`Delete alert ${a.epic} ${a.targetPrice}`}
-            title="Delete alert"
-            onClick={(e) => {
-              e.stopPropagation();
-              removeAlert(a.id);
-            }}
-            onMouseDown={(e) => e.stopPropagation()}
-            onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#e68900'; }}
-            onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ff9800'; }}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: `${CLOSE_WIDTH}px`,
-              padding: 0,
-              backgroundColor: '#ff9800',
-              color: '#000',
-              border: 'none',
-              borderRadius: 0, // square edge against the price axis
-              cursor: 'pointer',
-            }}
-          >
-            <X size={14} strokeWidth={3} />
-          </button>
-        </div>
+        />
       ))}
     </>
+  );
+};
+
+/** One alert's tab: a bell, or an X while hovered or focused. */
+const AlertTab: React.FC<{
+  alert: Alert;
+  onRemove: (id: string) => void;
+  tabRef: (el: HTMLDivElement | null) => void;
+}> = ({ alert: a, onRemove, tabRef }) => {
+  const [armed, setArmed] = useState(false);
+  return (
+    <div
+      ref={tabRef}
+      data-testid="alert-line-marker"
+      data-alert-marker=""
+      style={{
+        display: 'none',
+        position: 'absolute',
+        right: `${DEFAULT_AXIS_WIDTH}px`, // set to the real axis width when placed
+        top: 0,
+        transform: 'translateY(-50%)',
+        height: `${TAB_HEIGHT}px`,
+        zIndex: 51, // above the '+' button when both sit on the same price
+      }}
+    >
+      <button
+        type="button"
+        data-testid="alert-line-close"
+        aria-label={`Delete alert ${a.epic} ${a.targetPrice}`}
+        title={armed ? 'Delete alert' : `Alert ${a.epic} ${a.targetPrice}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          onRemove(a.id);
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        onMouseEnter={() => setArmed(true)}
+        onMouseLeave={() => setArmed(false)}
+        onFocus={() => setArmed(true)}
+        onBlur={() => setArmed(false)}
+        style={{ ...alertTabStyle(), cursor: 'pointer' }}
+      >
+        {armed ? (
+          <X size={13} strokeWidth={3} aria-hidden="true" />
+        ) : (
+          <Bell size={11} strokeWidth={2.5} aria-hidden="true" />
+        )}
+      </button>
+    </div>
   );
 };
