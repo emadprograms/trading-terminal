@@ -137,7 +137,7 @@ export default function App() {
 
         <ErrorBoundary fallback={null}>
           <BottomBar
-            center={
+            account={
               <ErrorBoundary fallback={<div style={{ color: 'var(--accent-red)', fontSize: '10px' }}>Account Error</div>}>
                 <AccountHeader />
               </ErrorBoundary>

@@ -74,28 +74,39 @@ describe('the bottom bar stays on one line', () => {
     expect(merged('.left-rail')['justify-content']).toBe('flex-end');
   });
 
-  it('the account figures stay centered: both sides of the bottom bar grow equally', () => {
+  it('the clock stays centered: both sides of the bottom bar grow equally', () => {
     expect(merged('.bottom-bar-tabs').flex).toBe('1 1 0');
-    expect(merged('.bottom-bar-clock').flex).toBe('1 1 0');
-    expect(merged('.bottom-bar-clock')['justify-content']).toBe('flex-end');
+    expect(merged('.bottom-bar-right').flex).toBe('1 1 0');
+    expect(merged('.bottom-bar-right')['justify-content']).toBe('flex-end');
+    expect(merged('.bottom-bar-center').flex).toBe('0 0 auto');
+    expect(declarations('.bottom-bar-clock')).toHaveLength(0);
   });
 
-  it('the Online dot shows its word on hover, inside the bar (a pop-up above it would be clipped)', () => {
+  it('the account figures use the same type as the bottom tabs, on one line', () => {
+    const header = merged('.account-header', accountHeaderCss);
+    expect(header['font-size']).toBe(merged('.bottom-tab')['font-size']);
+    expect(header['font-family']).toBe('inherit');
+    expect(accountHeaderCss).not.toMatch(/JetBrains Mono/);
+    expect(merged('.metric', accountHeaderCss)['flex-direction']).toBeUndefined();
+  });
+
+  it('the market session name shows on hover beside the dot, inside the bar (a pop-up above it would be clipped)', () => {
     expect(merged('.bottom-bar').overflow).toBe('hidden');
-    const hidden = merged('.connection-label');
-    expect(hidden['max-width']).toBe('0');
+    const hidden = merged('.market-session-label');
     expect(hidden.opacity).toBe('0');
-    const shown = merged('.connection-status:hover .connection-label');
+    expect(hidden.right).toBe('100%');
+    expect(hidden.top).toBe('50%');
+    const shown = merged('.market-session:hover .market-session-label');
     expect(shown.opacity).toBe('1');
-    expect(shown['max-width']).not.toBe('0');
-    expect(shown.position).toBeUndefined();
   });
 
-  it('the Online dot breathes, and the Disconnected dot stays still', () => {
-    const online = merged('.connection-dot.status-online');
-    expect(online.animation).toMatch(/^connection-breathe .*infinite/);
-    expect(css).toMatch(/@keyframes connection-breathe\s*\{/);
-    expect(merged('.connection-dot').animation).toBeUndefined();
+  it('the market session dot has a colour for each session and stays still', () => {
+    expect(merged('.market-session.session-pre')['--session-color']).toBe('#f5c542');
+    expect(merged('.market-session.session-regular')['--session-color']).toBe('var(--accent-green)');
+    expect(merged('.market-session.session-post')['--session-color']).toBe('#42a5f5');
+    expect(merged('.market-session.session-closed')['--session-color']).toBe('#5f6670');
+    expect(merged('.market-session-dot').animation).toBeUndefined();
+    expect(declarations('.connection-dot')).toHaveLength(0);
   });
 
   it('has no left sidebar styles left', () => {

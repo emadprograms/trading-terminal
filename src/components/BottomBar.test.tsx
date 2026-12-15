@@ -1,5 +1,5 @@
 import React from 'react';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 
 vi.mock('../lib/ws-manager', () => ({
@@ -25,18 +25,22 @@ describe('BottomBar', () => {
     useAlertStore.setState({ alerts: [], prefilledPrice: null, prefilledEpic: null, chartEpics: {} });
   });
 
-  it('shows Order History, Alerts and Trade Log tabs on the left and the clock on the right', () => {
-    render(<BottomBar />);
+  it('shows Order History, Alerts and Trade Log tabs on the left, the clock in the middle and the account figures on the right', () => {
+    render(<BottomBar account={<div data-testid="account-figures">Equity</div>} />);
     const children = Array.from(bar().children);
-    expect(children).toHaveLength(2);
-    const [left, right] = children as HTMLElement[];
+    expect(children).toHaveLength(3);
+    const [left, middle, right] = children as HTMLElement[];
 
     expect(left).toHaveClass('bottom-bar-tabs');
     const titles = within(left).getAllByRole('button').map((b) => b.getAttribute('title'));
     expect(titles).toEqual(['Order History', 'Alerts', 'Trade Log']);
 
-    expect(right).toHaveClass('bottom-bar-clock');
-    expect(within(right).getByTestId('clock')).toHaveTextContent(/BH$/);
+    expect(middle).toHaveClass('bottom-bar-center');
+    expect(within(middle).getByTestId('clock')).toHaveTextContent(/BH$/);
+    expect(within(middle).getByTestId('market-session-dot')).toBeInTheDocument();
+
+    expect(right).toHaveClass('bottom-bar-right');
+    expect(within(right).getByTestId('account-figures')).toBeInTheDocument();
   });
 
   it('opens no panel until a tab is clicked: closed, it is only the bar', () => {
@@ -129,30 +133,29 @@ describe('BottomBar', () => {
   });
 });
 
-describe('Online dot on the right of the bottom bar', () => {
+describe('market session dot beside the clock', () => {
   beforeEach(() => cleanup());
+  afterEach(() => vi.useRealTimers());
 
-  it('is dark and says Disconnected without a live session', () => {
+  it.each([
+    ['2026-12-15T13:00:00Z', 'pre', 'Pre-market'], // 8:00 New York
+    ['2026-12-15T15:00:00Z', 'regular', 'Regular hours'], // 10:00
+    ['2026-12-15T22:00:00Z', 'post', 'Post-market'], // 17:00
+    ['2026-12-16T03:00:00Z', 'closed', 'Market closed'], // 22:00
+  ])('at %s shows %s with its name for hover', (iso, session, label) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(iso));
+    render(<BottomBar />);
+    const status = within(bar()).getByRole('status', { name: label });
+    expect(status).toHaveAttribute('data-session', session);
+    expect(status).toHaveAttribute('title', label);
+    expect(within(status).getByTestId('market-session-label')).toHaveTextContent(label);
+  });
+
+  it('no longer shows whether the app is connected', () => {
     useSessionStore.setState({ isAuthenticated: false, isWsConnected: false });
     render(<BottomBar />);
-    const right = bar().lastElementChild as HTMLElement;
-    expect(within(right).getByTestId('online-indicator')).not.toHaveClass('status-online');
-    expect(within(right).getByRole('status', { name: 'Disconnected' })).toBeInTheDocument();
-  });
-
-  it('lights up and says Online when the session and price stream are up', () => {
-    useSessionStore.setState({ isAuthenticated: true, isWsConnected: true });
-    render(<BottomBar />);
-    const right = bar().lastElementChild as HTMLElement;
-    expect(within(right).getByTestId('online-indicator')).toHaveClass('status-online');
-    expect(within(right).getByRole('status', { name: 'Online' })).toHaveAttribute('title', 'Online');
-    expect(within(right).getByTestId('connection-label')).toHaveTextContent('Online');
-  });
-
-  it('carries the word Disconnected for the hover label when offline', () => {
-    useSessionStore.setState({ isAuthenticated: true, isWsConnected: false });
-    render(<BottomBar />);
-    const right = bar().lastElementChild as HTMLElement;
-    expect(within(right).getByTestId('connection-label')).toHaveTextContent('Disconnected');
+    expect(screen.queryByTestId('online-indicator')).toBeNull();
+    expect(screen.queryByRole('status', { name: 'Disconnected' })).toBeNull();
   });
 });

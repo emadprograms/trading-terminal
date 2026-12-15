@@ -69,7 +69,7 @@ describe('AccountHeader', () => {
     const metric = (label: string) =>
       screen.queryByText(label, { selector: '.label' })?.parentElement?.querySelector('.value')?.textContent ?? null
 
-    const loaded = () => waitFor(() => expect(metric('EQUITY') ?? metric('STATUS')).not.toBe('...'))
+    const loaded = () => waitFor(() => expect(metric('Equity') ?? metric('Status')).not.toBe('...'))
 
     it('shows equity and used margin, and never a margin level, for the documented payload shape (balance already includes P&L)', async () => {
       // Sample from open-api.capital.com: balance = deposit + profitLoss.
@@ -78,10 +78,10 @@ describe('AccountHeader', () => {
       render(<AccountHeader />, { wrapper: Wrapper })
       await loaded()
 
-      expect(metric('EQUITY')).toBe('$92.89') // P&L is not added twice
-      expect(metric('MARGIN')).toBe('$28.23') // equity - available, not the deposit
-      expect(metric('AVAILABLE')).toBe('$64.66')
-      expect(metric('MARGIN LVL')).toBeNull() // never shown, even with margin in use
+      expect(metric('Equity')).toBe('$92.89') // P&L is not added twice
+      expect(metric('Margin')).toBe('$28.23') // equity - available, not the deposit
+      expect(metric('Available')).toBe('$64.66')
+      expect(metric('Margin lvl')).toBeNull() // never shown, even with margin in use
       expect(metric('PnL')).toBe('$2.51')
     })
 
@@ -107,7 +107,7 @@ describe('AccountHeader', () => {
       expect(header).toHaveClass('env-live')
       expect(header).toHaveAttribute('title', 'Live account')
       expect(screen.getByText('LIVE')).toHaveClass('live-badge')
-      expect(metric('EQUITY')).toBe('$92.89')
+      expect(metric('Equity')).toBe('$92.89')
     })
 
     it('shows a loss as |x| with no minus sign, in plain grey', async () => {
@@ -139,10 +139,10 @@ describe('AccountHeader', () => {
       render(<AccountHeader />, { wrapper: Wrapper })
       await loaded()
 
-      expect(metric('EQUITY')).toBe('$92.89')
-      expect(metric('AVAILABLE')).toBe('$64.66')
-      expect(metric('MARGIN')).toBeNull()
-      expect(metric('MARGIN LVL')).toBeNull()
+      expect(metric('Equity')).toBe('$92.89')
+      expect(metric('Available')).toBe('$64.66')
+      expect(metric('Margin')).toBeNull()
+      expect(metric('Margin lvl')).toBeNull()
       expect(metric('PnL')).toBeNull()
     })
 
@@ -153,7 +153,7 @@ describe('AccountHeader', () => {
       render(<AccountHeader />, { wrapper: Wrapper })
       await loaded()
 
-      expect(metric('EQUITY')).toBe('$92.89')
+      expect(metric('Equity')).toBe('$92.89')
       expect(metric('PnL')).toBeNull()
     })
 
@@ -163,8 +163,8 @@ describe('AccountHeader', () => {
       render(<AccountHeader />, { wrapper: Wrapper })
       await loaded()
 
-      expect(metric('EQUITY')).toBe('$850.00')
-      expect(metric('MARGIN')).toBe('$200.00')
+      expect(metric('Equity')).toBe('$850.00')
+      expect(metric('Margin')).toBe('$200.00')
     })
 
     it('formats in the account currency', async () => {
@@ -173,9 +173,9 @@ describe('AccountHeader', () => {
       render(<AccountHeader />, { wrapper: Wrapper })
       await loaded()
 
-      expect(metric('EQUITY')).toBe('€1,234.50')
-      expect(metric('MARGIN')).toBe('€234.50')
-      expect(metric('AVAILABLE')).toBe('€1,000.00')
+      expect(metric('Equity')).toBe('€1,234.50')
+      expect(metric('Margin')).toBe('€234.50')
+      expect(metric('Available')).toBe('€1,000.00')
       expect(metric('PnL')).toBe('€34.50')
     })
 
@@ -185,7 +185,7 @@ describe('AccountHeader', () => {
       render(<AccountHeader />, { wrapper: Wrapper })
       await loaded()
 
-      expect(metric('EQUITY')).toBe('1,500.00')
+      expect(metric('Equity')).toBe('1,500.00')
     })
 
     it('hides the margin level when no margin is in use', async () => {
@@ -194,8 +194,8 @@ describe('AccountHeader', () => {
       render(<AccountHeader />, { wrapper: Wrapper })
       await loaded()
 
-      expect(metric('MARGIN')).toBe('$0.00')
-      expect(metric('MARGIN LVL')).toBeNull()
+      expect(metric('Margin')).toBe('$0.00')
+      expect(metric('Margin lvl')).toBeNull()
     })
 
     it('hides what cannot be computed instead of showing zeros', async () => {
@@ -204,10 +204,10 @@ describe('AccountHeader', () => {
       render(<AccountHeader />, { wrapper: Wrapper })
       await loaded()
 
-      expect(metric('EQUITY')).toBe('$500.00')
-      expect(metric('MARGIN')).toBeNull()
-      expect(metric('AVAILABLE')).toBeNull()
-      expect(metric('MARGIN LVL')).toBeNull()
+      expect(metric('Equity')).toBe('$500.00')
+      expect(metric('Margin')).toBeNull()
+      expect(metric('Available')).toBeNull()
+      expect(metric('Margin lvl')).toBeNull()
       expect(metric('PnL')).toBeNull()
     })
 

@@ -67,66 +67,75 @@ export const AccountHeader: React.FC = () => {
       <div className="metrics">
         {!isAuthenticated ? (
           <div className="metric">
-            <span className="label">STATUS</span>
-            <span className="value" style={{ color: '#ef5350' }}>No Active Session</span>
+            <span className="label">Status</span>
+            <span className="value status-value">No Active Session</span>
           </div>
         ) : unavailable ? (
           <div className="metric">
-            <span className="label">STATUS</span>
-            <span className="value" style={{ color: '#ef5350' }}>Account data unavailable</span>
+            <span className="label">Status</span>
+            <span className="value status-value">Account data unavailable</span>
           </div>
         ) : (
           <>
             {isLive && <span className="live-badge">LIVE</span>}
-            {shown.equity && renderMetric('EQUITY', money(data?.equity))}
-            {shown.margin && renderMetric('MARGIN', money(data?.margin))}
-            {shown.available && renderMetric('AVAILABLE', money(data?.available))}
+            {shown.equity && renderMetric('Equity', money(data?.equity))}
+            {shown.margin && renderMetric('Margin', money(data?.margin))}
+            {shown.available && renderMetric('Available', money(data?.available))}
             {shown.pnl && renderMetric('PnL', pnlText(data?.profitLoss), 'pnl-value')}
           </>
         )}
       </div>
 
       <style>{`
+        /* Same type as the Orders, Alerts and Log tabs: the app's sans-serif at 0.72rem, a dim label
+           then its figure on one line. Figures use even-width digits so they don't jitter as they change. */
         .account-header {
           display: flex;
           align-items: center;
           flex-wrap: nowrap;
           white-space: nowrap;
           gap: 14px;
-          padding: 0 8px;
-          color: #ccc;
-          font-family: 'JetBrains Mono', monospace;
+          padding: 0 4px;
+          font-family: inherit;
+          font-size: 0.72rem;
+          letter-spacing: 0.02em;
+          color: var(--text-secondary);
         }
         .metrics {
           display: flex;
           align-items: center;
           flex-wrap: nowrap;
-          gap: 16px;
+          gap: 14px;
         }
         .metric {
-          display: flex;
-          flex-direction: column;
-          gap: 2px;
+          display: inline-flex;
+          align-items: baseline;
+          gap: 6px;
         }
         .label {
-          font-size: 9px;
-          color: #666;
-          letter-spacing: 0.05em;
+          font-weight: 400;
+          color: var(--text-secondary);
+          opacity: 0.75;
         }
         .value {
-          font-size: 12px;
           font-weight: 500;
-          color: #eee;
+          font-variant-numeric: tabular-nums;
+          color: var(--text-primary);
         }
         /* Demo figures in a dull blue, live ones in red, so real money is never mistaken for practice. */
         .account-header.env-demo .value {
           color: #7f9cc4;
         }
         .account-header.env-live .value {
-          color: #ef5350;
+          color: var(--accent-red);
+        }
+        .account-header .status-value,
+        .account-header.env-demo .status-value,
+        .account-header.env-live .status-value {
+          color: var(--accent-red);
         }
         .live-badge {
-          font-size: 9px;
+          font-size: 0.6rem;
           font-weight: 700;
           letter-spacing: 0.06em;
           color: #fff;

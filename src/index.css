@@ -784,74 +784,61 @@ body {
   color: var(--text-primary);
 }
 
-.connection-status {
+/* Market session dot beside the clock: yellow pre-market, green regular hours, blue post-market,
+   grey when closed. Still, so it never reads as a live price blip. */
+.market-session {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 0;
   height: 20px;
   padding: 0 4px;
-  margin-right: 4px;
+  margin-right: 2px;
   border-radius: 4px;
   cursor: default;
   outline: none;
 }
 
-/* The word is hidden until hover or focus, then shows at once to the left of the dot. */
-.connection-label {
-  max-width: 0;
-  overflow: hidden;
-  opacity: 0;
-  white-space: nowrap;
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.connection-status.online .connection-label {
-  color: var(--accent-green);
-}
-
-.connection-status.offline .connection-label {
-  color: var(--accent-red);
-}
-
-.connection-status:hover,
-.connection-status:focus-visible {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.connection-status:hover .connection-label,
-.connection-status:focus-visible .connection-label {
-  max-width: 120px;
-  opacity: 1;
-  margin-right: 6px;
-}
-
-.connection-dot {
+.market-session-dot {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--accent-red);
+  background: var(--session-color);
 }
 
-/* Online breathes (grows, glows and fades on a slow loop) so it can't be mistaken for a still
-   dot on the charts. Disconnected stays a still red dot. */
-.connection-dot.status-online {
-  background: var(--accent-green);
-  animation: connection-breathe 2.4s ease-in-out infinite;
+.market-session.session-pre { --session-color: #f5c542; }
+.market-session.session-regular { --session-color: var(--accent-green); }
+.market-session.session-post { --session-color: #42a5f5; }
+.market-session.session-closed { --session-color: #5f6670; }
+
+/* The session's name is hidden until hover or focus, then shows at once to the left of the dot.
+   It floats beside the dot inside the bar, so the clock never moves. */
+.market-session-label {
+  position: absolute;
+  right: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(20, 20, 20, 0.95);
+  border: 1px solid var(--border-color);
+  white-space: nowrap;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--session-color);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
-@keyframes connection-breathe {
-  0%, 100% {
-    transform: scale(0.8);
-    opacity: 0.55;
-    box-shadow: 0 0 0 0 rgba(38, 166, 154, 0.55);
-  }
-  50% {
-    transform: scale(1.15);
-    opacity: 1;
-    box-shadow: 0 0 0 4px rgba(38, 166, 154, 0);
-  }
+.market-session:hover,
+.market-session:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.market-session:hover .market-session-label,
+.market-session:focus-visible .market-session-label {
+  opacity: 1;
+  visibility: visible;
 }
 
 select:focus, input:focus {
@@ -1719,7 +1706,7 @@ select:focus, input:focus {
   order: 2;
 }
 
-/* --- Bottom bar: panel tabs on the left, clock on the right --- */
+/* --- Bottom bar: panel tabs on the left, clock in the middle, account figures on the right --- */
 .bottom-bar {
   height: 32px;
   flex-shrink: 0;
@@ -1746,13 +1733,13 @@ select:focus, input:focus {
   min-width: max-content;
 }
 
-/* Account figures in the middle of the bottom bar. The sides grow equally, so it stays centered. */
+/* The market session dot and the clock in the middle of the bottom bar. The sides grow equally,
+   so it stays centered. */
 .bottom-bar-center {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
+  gap: 2px;
 }
 
 .bottom-tab {
@@ -1783,10 +1770,12 @@ select:focus, input:focus {
   border-color: rgba(38, 166, 154, 0.3);
 }
 
-.bottom-bar-clock {
+/* Account figures on the right of the bottom bar, then the close arrow when a panel is open. */
+.bottom-bar-right {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  gap: 4px;
   flex: 1 1 0;
   min-width: max-content;
 }
@@ -1842,7 +1831,6 @@ select:focus, input:focus {
 .bottom-panel-close {
   width: 24px;
   height: 24px;
-  margin-right: 8px;
 }
 
 /* WatchlistPanel still uses these header styles. */

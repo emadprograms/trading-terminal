@@ -107,13 +107,13 @@ describe('App layout: left bar and bottom bar, no top bar', () => {
     expect(within(bottom).getByText('DEMO')).toBeInTheDocument()
   })
 
-  it('puts the account figures in the middle of the bottom bar, between the tabs and the clock', () => {
+  it('puts the clock in the middle of the bottom bar and the account figures on the right', () => {
     renderApp()
     const bar = document.querySelector('.bottom-bar') as HTMLElement
     const parts = Array.from(bar.children) as HTMLElement[]
-    expect(parts.map((p) => p.className)).toEqual(['bottom-bar-tabs', 'bottom-bar-center', 'bottom-bar-clock'])
-    expect(within(parts[1]).getByTestId('account-figures')).toHaveTextContent('EQUITY MARGIN AVAILABLE')
-    expect(within(parts[2]).getByTestId('clock')).toBeInTheDocument()
+    expect(parts.map((p) => p.className)).toEqual(['bottom-bar-tabs', 'bottom-bar-center', 'bottom-bar-right'])
+    expect(within(parts[1]).getByTestId('clock')).toBeInTheDocument()
+    expect(within(parts[2]).getByTestId('account-figures')).toHaveTextContent('EQUITY MARGIN AVAILABLE')
     expect(document.querySelectorAll('[data-testid="clock"]')).toHaveLength(1)
   })
 
@@ -127,10 +127,12 @@ describe('App layout: left bar and bottom bar, no top bar', () => {
     expect(rail.contains(menu)).toBe(false)
   })
 
-  it('keeps the Online dot on the right of the bottom bar', () => {
+  it('keeps the market session dot beside the clock in the middle of the bottom bar', () => {
     renderApp()
-    const bottom = document.querySelector('.bottom-bar') as HTMLElement
-    expect(bottom.lastElementChild!.querySelector('[data-testid="online-indicator"]')).not.toBeNull()
+    const center = document.querySelector('.bottom-bar .bottom-bar-center') as HTMLElement
+    const dot = center.querySelector('.market-session') as HTMLElement
+    expect(dot).not.toBeNull()
+    expect(dot.nextElementSibling).toBe(within(center).getByTestId('clock'))
   })
 
   it('opens the panel full width under the charts, inside the chart column', () => {
