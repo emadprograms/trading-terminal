@@ -11,6 +11,7 @@ import { expect, type Page } from '@playwright/test';
 export type ChartTimeframe = '5m' | '1H' | '1D';
 
 export async function showSingleChart(page: Page, timeframe: ChartTimeframe = '5m'): Promise<void> {
+  await page.getByRole('button', { name: 'Chart layout' }).click();
   await page.locator('.layout-selector [title="Layout 1"]').click();
   await expect(page.locator('.chart-card')).toHaveCount(1);
   if (timeframe === '5m') return;

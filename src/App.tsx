@@ -9,7 +9,7 @@ import { useWorkspace } from './hooks/useWorkspace';
 import { useDrawings } from './hooks/useDrawings';
 
 // Components
-import { Sidebar } from './components/Sidebar';
+import { ChartLayoutPicker } from './components/ChartLayoutPicker';
 import { ChartWorkspace } from './components/ChartWorkspace';
 import { AccountHeader } from './components/AccountHeader';
 import { EnvToggle } from './components/EnvToggle';
@@ -23,14 +23,7 @@ import { AlertToast } from './components/AlertToast';
 import { RightDock } from './components/RightDock';
 
 export default function App() {
-  const { 
-    tickers, 
-
-    isLoading, 
-    dbStatus, 
-    isDbLoaded, 
-    handleFileUpload 
-  } = useDatabase();
+  const { tickers } = useDatabase();
 
   const theme = useWorkspaceStore((state) => state.theme);
 
@@ -101,20 +94,13 @@ export default function App() {
 
   return (
     <div className="app-container">
-      <Sidebar 
-        dbStatus={dbStatus}
-        isDbLoaded={isDbLoaded}
-        handleFileUpload={handleFileUpload}
-        layoutMode={layoutMode}
-        setLayoutMode={setLayoutMode}
-      />
-
       <div className="main-content" style={{ position: 'relative' }}>
         <header className="terminal-header top-bar">
           <ErrorBoundary fallback={<div style={{ color: 'var(--accent-red)', fontSize: '10px' }}>Header Error</div>}>
             <AccountHeader />
           </ErrorBoundary>
           <div className="top-bar-controls">
+            <ChartLayoutPicker layoutMode={layoutMode} setLayoutMode={setLayoutMode} />
             <button 
               className="btn-icon" 
               onClick={() => useWorkspaceStore.getState().cycleTheme()}
