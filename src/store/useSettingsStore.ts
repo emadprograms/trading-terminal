@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { DEFAULT_BRACKET_DEFAULTS } from '../lib/orderTicket';
+import { DEFAULT_BRACKET_DEFAULTS, type DefaultBrackets } from '../lib/orderTicket';
 
 export interface OrderSettings {
   tradeSize: number;
@@ -9,17 +9,18 @@ export interface OrderSettings {
   /** Take profit distance in points; 0 means none. */
   takeProfitDistance?: number;
   /**
-   * Whether orders carry a stop loss. Unset means on only when stopDistance is set, so a symbol
-   * saved before the toggle existed keeps its stop. With no stopDistance, an on stop uses the
-   * automatic distance (a percent of price, see BracketDefaults).
+   * Whether orders carry a stop loss. Unset follows BracketDefaults.startWith. With no
+   * stopDistance, an on stop uses the automatic distance (a percent of price).
    */
   stopOn?: boolean;
-  /** Whether orders carry a take profit. Unset means on only when takeProfitDistance is set. */
+  /** Whether orders carry a take profit. Unset follows BracketDefaults.startWith. */
   targetOn?: boolean;
 }
 
-/** How the automatic stop loss and take profit are sized when no points are typed for a symbol. */
+/** Which of SL and TP a symbol starts with, and how they are sized when no points are typed for it. */
 export interface BracketDefaults {
+  /** What every symbol starts with until its own toggle is clicked. */
+  startWith: DefaultBrackets;
   /** Stop loss distance as a percent of price, e.g. 0.5 for 0.5%. */
   stopPercent: number;
   /** Take profit distance as a multiple of the stop distance (reward to risk), e.g. 2. */
@@ -69,7 +70,16 @@ export const useSettingsStore = create<SettingsState>()(
       orderSettings: {},
       chartSettings: {},
       bracketDefaults: DEFAULT_BRACKET_DEFAULTS,
-      updateBracketDefaults: (patch) => set((state) => ({ bracketDefaults: { ...DEFAULT_BRACKET_DEFAULTS, ...state.bracketDefaults, ...patch } })),
+      updateBracketDefaults: (patch) => set((state) => {
+        const bracketDefaults = { ...DEFAULT_BRACKET_DEFAULTS, ...state.bracketDefaults, ...patch };
+        if (patch.startWith === undefined) return { bracketDefaults };
+        // A new default applies to every symbol: forget the on/off clicked on each one.
+        const orderSettings = Object.fromEntries(Object.entries(state.orderSettings).map(([epic, s]) => {
+          const { stopOn: _stopOn, targetOn: _targetOn, ...rest } = s;
+          return [epic, rest];
+        }));
+        return { bracketDefaults, orderSettings };
+      }),
       orderPanelOpen: true,
       setOrderPanelOpen: (open) => set(open ? { orderPanelOpen: true, watchlistPanelOpen: false } : { orderPanelOpen: false }),
       watchlistPanelOpen: false,
