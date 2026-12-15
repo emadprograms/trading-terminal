@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { X, Minus, Plus } from 'lucide-react';
 import {
   useAlertStore,
   Alert,
@@ -132,6 +132,13 @@ const SideTag: React.FC<{ alert: Alert }> = ({ alert }) => {
 };
 
 /**
+ * How far one click of the alert price's + or − moves it: 1 (a dollar, or a
+ * point) for prices of 10 and above, so two clicks set a stock alert $2 away;
+ * 0.001 below 10, i.e. 10 pips on a forex pair like EURUSD.
+ */
+export const alertPriceStep = (price: number): number => (Math.abs(price) >= 10 ? 1 : 0.001);
+
+/**
  * Alert target symbol, in priority order:
  *  1. the ticker of the chart whose '+' button opened the form (draft),
  *  2. the ticker actually displayed by the selected chart (chart '0' when
@@ -158,7 +165,10 @@ export const AlertsPanel: React.FC = () => {
   const workspaceEpic = useWorkspaceStore((s) => selectEffectiveTicker(s, chartId));
   const selectedChartEpic = reportedEpic || workspaceEpic || '';
 
+  // Until the user types or clicks + / −, the price box follows the live price on
+  // the side being watched (the bid by default). `touched` stops that.
   const [price, setPrice] = useState('');
+  const [touched, setTouched] = useState(false);
   const [draftEpic, setDraftEpic] = useState<string | null>(null);
 
   // One-shot consumption of a '+' request: copy it into the form, then clear it.
@@ -166,6 +176,7 @@ export const AlertsPanel: React.FC = () => {
     const { prefilledPrice, prefilledEpic, closePanel } = useAlertStore.getState();
     if (prefilledPrice === null) return;
     setPrice(String(prefilledPrice));
+    setTouched(true);
     setDraftEpic(prefilledEpic);
     closePanel();
   }, [openRequestId]);
@@ -174,11 +185,26 @@ export const AlertsPanel: React.FC = () => {
   const liveBid = targetEpic ? prices[targetEpic]?.bid : undefined;
   const liveAsk = targetEpic ? prices[targetEpic]?.ask : undefined;
   const precisionFor = usePrecisionLookup([targetEpic, ...alerts.map((a) => a.epic)]);
-  const level = parseFloat(price);
+  const liveWatched = defaultSide === 'ask' ? liveAsk : liveBid;
+  const livePrecision = precisionFor(targetEpic, liveWatched);
+  const followsLive = !touched && typeof liveWatched === 'number' && Number.isFinite(liveWatched);
+  const shownPrice = followsLive ? liveWatched!.toFixed(livePrecision) : price;
+  const level = parseFloat(shownPrice);
   const canCreate = !!targetEpic && Number.isFinite(level);
+
+  const nudge = (dir: 1 | -1) => {
+    const base = Number.isFinite(level) ? level : liveWatched;
+    if (typeof base !== 'number' || !Number.isFinite(base)) return;
+    const step = alertPriceStep(base);
+    // Keep the typed decimals if there are more than the symbol's precision.
+    const decimals = Math.max(livePrecision, (shownPrice.split('.')[1] ?? '').length, step < 1 ? 3 : 0);
+    setPrice((base + dir * step).toFixed(decimals));
+    setTouched(true);
+  };
 
   const resetForm = () => {
     setPrice('');
+    setTouched(false);
     setDraftEpic(null);
     useAlertStore.getState().closePanel();
   };
@@ -281,7 +307,7 @@ export const AlertsPanel: React.FC = () => {
       <form className="alerts-col alerts-new" onSubmit={handleCreate}>
         <div className="alerts-heading">
           <span className="alerts-title">New alert</span>
-          {(price !== '' || draftEpic) && (
+          {(touched || draftEpic) && (
             <button type="button" onClick={resetForm} className="alerts-clear" title="Clear the form" aria-label="Cancel">
               Clear
             </button>
@@ -311,17 +337,41 @@ export const AlertsPanel: React.FC = () => {
           <label className="alerts-field-label" htmlFor="alerts-price-input">
             Alert price
           </label>
-          <input
-            id="alerts-price-input"
-            name="alertPrice"
-            type="number"
-            step="any"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            className="alerts-price-input"
-            placeholder="Type a price"
-            aria-label="Alert price"
-          />
+          <div className="alerts-price-stepper">
+            <button
+              type="button"
+              className="alerts-step"
+              aria-label="Lower the alert price"
+              title={Number.isFinite(level) ? `Lower by ${alertPriceStep(level)}` : 'Lower the price'}
+              onClick={() => nudge(-1)}
+            >
+              <Minus size={14} />
+            </button>
+            <input
+              id="alerts-price-input"
+              name="alertPrice"
+              type="number"
+              step="any"
+              value={shownPrice}
+              onChange={(e) => {
+                setPrice(e.target.value);
+                setTouched(true);
+              }}
+              className={`alerts-price-input${followsLive ? ' is-live' : ''}`}
+              placeholder="Type a price"
+              aria-label="Alert price"
+              title={followsLive ? `Following the live ${defaultSide}. Type or use + and − to set your own.` : undefined}
+            />
+            <button
+              type="button"
+              className="alerts-step"
+              aria-label="Raise the alert price"
+              title={Number.isFinite(level) ? `Raise by ${alertPriceStep(level)}` : 'Raise the price'}
+              onClick={() => nudge(1)}
+            >
+              <Plus size={14} />
+            </button>
+          </div>
 
           <Segmented label="Price to watch" options={SIDE_OPTIONS} value={defaultSide} onChange={setDefaultSide} />
           <Segmented label="How often" options={REPEATS} value={defaultRepeat} onChange={setDefaultRepeat} />
