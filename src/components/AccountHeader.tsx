@@ -8,7 +8,6 @@ type AccountData = AccountMetrics & { currency?: string };
 
 export const AccountHeader: React.FC = () => {
   const isAuthenticated = useSessionStore(state => state.isAuthenticated);
-  const isWsConnected = useSessionStore(state => state.isWsConnected);
   const selectedAccountId = useSessionStore(state => state.selectedAccountId);
   const environment = useSessionStore(state => state.environment);
 
@@ -52,11 +51,6 @@ export const AccountHeader: React.FC = () => {
 
   return (
     <div className="account-header">
-      <div className="status-indicator">
-        <span className={`dot ${(isAuthenticated && isWsConnected) ? 'status-online' : ''}`} data-testid="online-indicator" />
-        <span className="status-text">{(isAuthenticated && isWsConnected) ? 'ONLINE' : 'DISCONNECTED'}</span>
-      </div>
-      
       <div className="metrics">
         {!isAuthenticated ? (
           <div className="metric">
@@ -97,35 +91,6 @@ export const AccountHeader: React.FC = () => {
           padding: 0 16px;
           color: #ccc;
           font-family: 'JetBrains Mono', monospace;
-        }
-        .status-indicator {
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          font-size: 10px;
-          font-weight: 700;
-          color: #00f2ff;
-        }
-        .status-text {
-          font-size: 10px;
-          font-weight: 700;
-          color: #00f2ff;
-          white-space: nowrap;
-        }
-        .dot {
-          width: 6px;
-          height: 6px;
-          background: #666;
-          border-radius: 50%;
-        }
-        .dot.status-online {
-          background: #00f2ff;
-          box-shadow: 0 0 8px #00f2ff;
-          animation: blink 2s infinite;
-        }
-        @keyframes blink {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.4; }
         }
         .metrics {
           display: flex;

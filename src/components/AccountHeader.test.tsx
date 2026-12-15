@@ -25,23 +25,27 @@ describe('AccountHeader', () => {
     useSessionStore.getState().clearTokens()
   })
 
-  it('should show offline state when not authenticated', () => {
+  it('shows no session when not authenticated', () => {
     render(<AccountHeader />, { wrapper: Wrapper })
 
-    expect(screen.getByText('DISCONNECTED')).toBeInTheDocument()
-    expect(screen.getByTestId('online-indicator')).not.toHaveClass('status-online')
+    expect(screen.getByText('No Active Session')).toBeInTheDocument()
     })
 
-    it('should show online state and account data when authenticated', async () => {
+  it('no longer holds the Online indicator: it moved to the bottom bar', () => {
+    render(<AccountHeader />, { wrapper: Wrapper })
+
+    expect(screen.queryByTestId('online-indicator')).toBeNull()
+    expect(screen.queryByText('ONLINE')).toBeNull()
+    expect(screen.queryByText('DISCONNECTED')).toBeNull()
+    })
+
+    it('shows account data when authenticated', async () => {
     useSessionStore.getState().setTokens('test-cst', 'test-token')
     useSessionStore.setState({ isWsConnected: true })
 
     render(<AccountHeader />, { wrapper: Wrapper })
 
-    expect(screen.getByText('ONLINE')).toBeInTheDocument()
-    expect(screen.getByTestId('online-indicator')).toHaveClass('status-online')
 
-    
     // Wait for query to resolve (MSW handles the response)
     const balanceValues = await screen.findAllByText(/\$10,000\.00/i)
     expect(balanceValues.length).toBeGreaterThan(0)

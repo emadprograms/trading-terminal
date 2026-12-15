@@ -22,28 +22,28 @@ describe('Bottom bar alerts panel (A5: one-shot open)', () => {
 
   it("opens Alerts on '+' and lets the user switch to another panel afterwards", () => {
     renderBar();
-    expect(screen.queryByText('Price Alerts')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Price Alerts' })).toBeNull();
 
     act(() => useAlertStore.getState().openPanelWithPrice(1.1, 'EURUSD'));
-    expect(screen.getByText('Price Alerts')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Price Alerts' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByTitle('Order History'));
-    expect(screen.queryByText('Price Alerts')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Price Alerts' })).toBeNull();
     expect(screen.getByText('order-history-body')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTitle('Trade Log'));
     expect(screen.getByText('trade-log-body')).toBeInTheDocument();
-    expect(screen.queryByText('Price Alerts')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Price Alerts' })).toBeNull();
   });
 
   it("a second '+' re-opens Alerts even after the user navigated away", () => {
     renderBar();
     act(() => useAlertStore.getState().openPanelWithPrice(1.1, 'EURUSD'));
     fireEvent.click(screen.getByTitle('Order History'));
-    expect(screen.queryByText('Price Alerts')).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Price Alerts' })).toBeNull();
 
     act(() => useAlertStore.getState().openPanelWithPrice(1.2, 'EURUSD'));
-    expect(screen.getByText('Price Alerts')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Price Alerts' })).toBeInTheDocument();
     expect((document.querySelector('input[name="alertPrice"]') as HTMLInputElement).value).toBe('1.2');
   });
 
