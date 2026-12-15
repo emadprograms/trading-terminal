@@ -83,7 +83,23 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     expect(s.prefilledPrice).toBeNull();
     expect(s.prefilledEpic).toBeNull();
     expect(s.openRequestId).toBe(0);
-    expect(toast.success).toHaveBeenCalledWith('Alert set on EURUSD at 1.08123');
+    expect(toast.success).toHaveBeenCalledWith('Alert set on EURUSD at 1.08123 (bid)');
+  });
+
+  it('+ makes an alert on the side picked last (ask)', () => {
+    useAlertStore.setState({ defaultSide: 'ask' });
+    try {
+      const priceSeriesRef: SeriesRef = { current: null };
+      const { container } = renderCanvas('EURUSD', priceSeriesRef);
+      priceSeriesRef.current = makeSeries(() => 1.0812345678);
+      fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 120 });
+      expect(button(container.current!).title).toMatch(/\(ask\)$/);
+      fireEvent.click(button(container.current!));
+      expect(useAlertStore.getState().alerts[0].side).toBe('ask');
+      expect(toast.success).toHaveBeenCalledWith('Alert set on EURUSD at 1.08123 (ask)');
+    } finally {
+      useAlertStore.setState({ defaultSide: 'bid' });
+    }
   });
 
   it('each click adds one alert at the price under the pointer', () => {

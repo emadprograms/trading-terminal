@@ -303,7 +303,7 @@ describe('alert price picked from the crosshair, and the alert toast', () => {
     expect(pick('USDZAR', 18.1234567891)).toBe(18.12346);
   });
 
-  it('shows level and bid with the instrument precision', () => {
+  it('shows the side, level and price with the instrument precision', () => {
     quote('EURNOK', 11.54321, 11.54488);
     expect(
       formatAlertMessage({
@@ -311,6 +311,6 @@ describe('alert price picked from the crosshair, and the alert toast', () => {
         currentPrice: 11.5002,
         direction: 'up',
       }),
-    ).toBe('EURNOK crossed above 11.50000 (bid 11.50020)');
+    ).toBe('EURNOK bid crossed above 11.50000 (now 11.50020)');
   });
 });

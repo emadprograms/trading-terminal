@@ -1904,3 +1904,52 @@ select:focus, input:focus {
   flex-direction: column;
   overflow: hidden;
 }
+
+/* Alerts panel: which price an alert watches (bid or ask). */
+.alert-side-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+button.alert-side-tag {
+  cursor: pointer;
+}
+button.alert-side-tag:hover {
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+}
+.alert-side-tag.alert-side-ask {
+  color: #d08a45;
+  border-color: #b06d2a;
+}
+.alert-side-switch {
+  display: inline-flex;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.alert-side-option {
+  padding: 0 8px;
+  font-size: 12px;
+  background: transparent;
+  color: var(--text-secondary);
+  border: none;
+  cursor: pointer;
+}
+.alert-side-option + .alert-side-option {
+  border-left: 1px solid var(--border-color);
+}
+.alert-side-option.is-active {
+  background: #b06d2a;
+  color: #0b0f17;
+  font-weight: 600;
+}
