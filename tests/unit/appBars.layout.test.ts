@@ -5,7 +5,9 @@ import { resolve } from 'node:path';
 // jsdom has no layout, so the bar rules are checked in the stylesheets themselves.
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '');
 const css = strip(readFileSync(resolve(__dirname, '../../src/index.css'), 'utf8'));
-const accountHeaderCss = strip(readFileSync(resolve(__dirname, '../../src/components/AccountHeader.tsx'), 'utf8'));
+// AccountHeader keeps its styles in a <style>{`...`}</style> block; take just that CSS.
+const accountHeaderSrc = readFileSync(resolve(__dirname, '../../src/components/AccountHeader.tsx'), 'utf8');
+const accountHeaderCss = strip(accountHeaderSrc.match(/<style>\{`([\s\S]*?)`\}<\/style>/)?.[1] ?? '');
 const alertToastSrc = readFileSync(resolve(__dirname, '../../src/components/AlertToast.tsx'), 'utf8');
 
 /** Declarations of every top-level rule whose selector list includes `selector` exactly. */
