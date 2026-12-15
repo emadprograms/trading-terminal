@@ -15,7 +15,6 @@ import { usePriceStore } from '../store/usePriceStore';
 import { usePrecisionLookup } from '../hooks/usePricePrecision';
 import { formatLevel } from '../lib/pricePrecision';
 
-const SIDES: PriceSide[] = ['bid', 'ask'];
 
 const REPEATS: { value: AlertRepeat; label: string; tip: string }[] = [
   { value: 'once', label: 'Once', tip: 'Fire on the first cross, then move to Fired' },
@@ -23,9 +22,9 @@ const REPEATS: { value: AlertRepeat; label: string; tip: string }[] = [
 ];
 
 const CROSSINGS: { value: AlertCrossing; label: string; tip: string }[] = [
-  { value: 'both', label: 'Both', tip: 'Fire when the price crosses the level either way' },
-  { value: 'up', label: '↑ Up', tip: 'Fire only when the price crosses the level going up' },
-  { value: 'down', label: '↓ Down', tip: 'Fire only when the price crosses the level going down' },
+  { value: 'both', label: 'Either way', tip: 'Fire when the price crosses the level going up or down' },
+  { value: 'up', label: '↑ Up only', tip: 'Fire only when the price crosses the level going up' },
+  { value: 'down', label: '↓ Down only', tip: 'Fire only when the price crosses the level going down' },
 ];
 
 const nextOf = <T,>(list: T[], v: T): T => list[(list.indexOf(v) + 1) % list.length];
@@ -52,7 +51,7 @@ const RuleTags: React.FC<{ alert: Alert }> = ({ alert }) => {
         aria-label={`Alert ${alert.epic} fires ${r.label.toLowerCase()}; change`}
         onClick={() => setAlertRepeat(alert.id, nextOf(REPEATS.map((x) => x.value), repeat))}
       >
-        {repeat === 'every' ? `Every${count > 0 ? ` · ${count}×` : ''}` : 'Once'}
+        {repeat === 'every' ? `Every time${count > 0 ? ` · ${count}×` : ''}` : 'Once'}
       </button>
       <button
         type="button"
@@ -62,13 +61,13 @@ const RuleTags: React.FC<{ alert: Alert }> = ({ alert }) => {
         aria-label={`Alert ${alert.epic} direction ${crossing}; change`}
         onClick={() => setAlertCrossing(alert.id, nextOf(CROSSINGS.map((x) => x.value), crossing))}
       >
-        {crossing === 'both' ? '↕ Both' : c.label}
+        {c.label}
       </button>
     </span>
   );
 };
 
-/** A row of buttons where one is picked (Bid | Ask, Once | Every time, ...). */
+/** A labelled row of buttons where one is picked (Bid | Ask, Once | Every time, ...). */
 function Segmented<T extends string>(props: {
   label: string;
   options: { value: T; label: string; tip: string }[];
@@ -76,14 +75,14 @@ function Segmented<T extends string>(props: {
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="alerts-new-field">
+    <>
       <span className="alerts-field-label">{props.label}</span>
-      <div className="alert-side-switch" role="group" aria-label={props.label}>
+      <div className="alerts-segmented" role="group" aria-label={props.label}>
         {props.options.map((o) => (
           <button
             key={o.value}
             type="button"
-            className={`alert-side-option${props.value === o.value ? ' is-active' : ''}`}
+            className={`alerts-segment${props.value === o.value ? ' is-active' : ''}`}
             aria-pressed={props.value === o.value}
             title={o.tip}
             onClick={() => props.onChange(o.value)}
@@ -92,9 +91,14 @@ function Segmented<T extends string>(props: {
           </button>
         ))}
       </div>
-    </div>
+    </>
   );
 }
+
+const SIDE_OPTIONS: { value: PriceSide; label: string; tip: string }[] = [
+  { value: 'bid', label: 'Bid', tip: 'Fire when the bid reaches the price' },
+  { value: 'ask', label: 'Ask', tip: 'Fire when the ask reaches the price' },
+];
 
 /**
  * BID or ASK tag on an alert row: which price the alert watches. On an active
@@ -271,119 +275,124 @@ export const AlertsPanel: React.FC = () => {
   };
 
   return (
-    // Three columns side by side, since the bottom panel is wide but short:
-    // new alert on the left, active alerts in the middle, fired alerts on the right.
+    // Three boxed sections side by side, since the bottom panel is wide but short:
+    // new alert on the left (widest), active alerts in the middle, fired alerts on the right.
     <div className="alerts-panel">
       <form className="alerts-col alerts-new" onSubmit={handleCreate}>
-        <div className="alerts-heading">New alert</div>
-        <span className="alerts-target">
-          <span data-testid="alert-target-epic" className="alerts-sym">
-            {targetEpic || 'select a chart'}
-          </span>
-          {liveBid !== undefined && (
-            <span className="alerts-quote">
-              <span className="alerts-quote-label">bid</span>{' '}
-              <span className="alerts-quote-value">{liveBid.toFixed(precisionFor(targetEpic, liveBid))}</span>
-            </span>
-          )}
-          {liveAsk !== undefined && (
-            <span className="alerts-quote">
-              {' '}
-              <span className="alerts-quote-label">ask</span>{' '}
-              <span className="alerts-quote-value">{liveAsk.toFixed(precisionFor(targetEpic, liveAsk))}</span>
-            </span>
-          )}
-        </span>
-        <div className="alerts-new-row">
-        <input
-          name="alertPrice"
-          type="number"
-          step="any"
-          value={price}
-          onChange={(e) => setPrice(e.target.value)}
-          className="alerts-price-input"
-          placeholder="Price"
-          aria-label="Alert price"
-        />
-        <div className="alert-side-switch" role="group" aria-label="Price the alert watches">
-          {SIDES.map((side) => (
-            <button
-              key={side}
-              type="button"
-              className={`alert-side-option${defaultSide === side ? ' is-active' : ''}`}
-              aria-pressed={defaultSide === side}
-              title={`Fire when the ${side} reaches the price`}
-              onClick={() => setDefaultSide(side)}
-            >
-              {side === 'bid' ? 'Bid' : 'Ask'}
-            </button>
-          ))}
-        </div>
-        </div>
-        <Segmented label="Fires" options={REPEATS} value={defaultRepeat} onChange={setDefaultRepeat} />
-        <Segmented label="Direction" options={CROSSINGS} value={defaultCrossing} onChange={setDefaultCrossing} />
-        <div className="alerts-new-row">
-          <button type="submit" disabled={!canCreate} className="alerts-create">
-            Create Alert
-          </button>
-          {(price !== '' || draftEpic) && (
-            <button type="button" onClick={resetForm} className="btn-icon" title="Clear" aria-label="Cancel">
-              <X size={13} />
-            </button>
-          )}
-        </div>
-      </form>
-
-      <section className="alerts-col alerts-section" aria-label="Active alerts">
-        <div className="alerts-heading">Active ({active.length})</div>
-        {active.length === 0 ? (
-          <div className="alerts-empty">
-            No active alerts. Click + next to a chart&apos;s price axis, or type a price on the left.
-          </div>
-        ) : (
-          <table className="alerts-table">
-            <thead>
-              <tr>
-                <th>Symbol</th>
-                <th>Level</th>
-                <th title="Which price fires the alert. Click a tag to switch.">Watches</th>
-                <th title="How often and which way. Click a tag to change it.">Fires</th>
-                <th>Now</th>
-                <th>To trigger</th>
-                <th aria-label="Delete" />
-              </tr>
-            </thead>
-            <tbody>{active.map(renderActive)}</tbody>
-          </table>
-        )}
-      </section>
-
-      <section className="alerts-col alerts-section" aria-label="Fired alerts">
         <div className="alerts-heading">
-          <span>Fired ({triggered.length})</span>
-          {triggered.length > 0 && (
-            <button type="button" className="alerts-clear" onClick={clearTriggered}>
+          <span className="alerts-title">New alert</span>
+          {(price !== '' || draftEpic) && (
+            <button type="button" onClick={resetForm} className="alerts-clear" title="Clear the form" aria-label="Cancel">
               Clear
             </button>
           )}
         </div>
-        {triggered.length === 0 ? (
-          <div className="alerts-empty">Alerts that have fired show here.</div>
-        ) : (
-          <table className="alerts-table">
-            <thead>
-              <tr>
-                <th>Symbol</th>
-                <th>Level</th>
-                <th>Watched</th>
-                <th>Fired at</th>
-                <th>Time</th>
-                <th aria-label="Delete" />
-              </tr>
-            </thead>
-            <tbody>{triggered.map(renderTriggered)}</tbody>
-          </table>
-        )}
+        <div className="alerts-body alerts-form">
+          <span className="alerts-field-label">Symbol</span>
+          <span className="alerts-target">
+            <span data-testid="alert-target-epic" className="alerts-sym">
+              {targetEpic || 'Select a chart'}
+            </span>
+            {liveBid !== undefined && (
+              <span className="alerts-quote">
+                <span className="alerts-quote-label">bid</span>{' '}
+                <span className="alerts-quote-value">{liveBid.toFixed(precisionFor(targetEpic, liveBid))}</span>
+              </span>
+            )}
+            {liveAsk !== undefined && (
+              <span className="alerts-quote">
+                {' '}
+                <span className="alerts-quote-label">ask</span>{' '}
+                <span className="alerts-quote-value">{liveAsk.toFixed(precisionFor(targetEpic, liveAsk))}</span>
+              </span>
+            )}
+          </span>
+
+          <label className="alerts-field-label" htmlFor="alerts-price-input">
+            Alert price
+          </label>
+          <input
+            id="alerts-price-input"
+            name="alertPrice"
+            type="number"
+            step="any"
+            value={price}
+            onChange={(e) => setPrice(e.target.value)}
+            className="alerts-price-input"
+            placeholder="Type a price"
+            aria-label="Alert price"
+          />
+
+          <Segmented label="Price to watch" options={SIDE_OPTIONS} value={defaultSide} onChange={setDefaultSide} />
+          <Segmented label="How often" options={REPEATS} value={defaultRepeat} onChange={setDefaultRepeat} />
+          <Segmented label="Direction" options={CROSSINGS} value={defaultCrossing} onChange={setDefaultCrossing} />
+
+          <button type="submit" disabled={!canCreate} className="alerts-create">
+            Create alert
+          </button>
+        </div>
+      </form>
+
+      <section className="alerts-col alerts-section" aria-label="Active alerts">
+        <div className="alerts-heading">
+          <span className="alerts-title">
+            Active alerts <span className="alerts-count">{active.length}</span>
+          </span>
+        </div>
+        <div className="alerts-body">
+          {active.length === 0 ? (
+            <div className="alerts-empty">
+              No active alerts. Click + next to a chart&apos;s price axis, or type a price on the left.
+            </div>
+          ) : (
+            <table className="alerts-table">
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Alert at</th>
+                  <th title="Which price fires the alert. Click a tag to switch.">Watches</th>
+                  <th title="How often and which way. Click a tag to change it.">Fires</th>
+                  <th>Now</th>
+                  <th>Distance</th>
+                  <th aria-label="Delete" />
+                </tr>
+              </thead>
+              <tbody>{active.map(renderActive)}</tbody>
+            </table>
+          )}
+        </div>
+      </section>
+
+      <section className="alerts-col alerts-section" aria-label="Fired alerts">
+        <div className="alerts-heading">
+          <span className="alerts-title">
+            Fired <span className="alerts-count">{triggered.length}</span>
+          </span>
+          {triggered.length > 0 && (
+            <button type="button" className="alerts-clear" onClick={clearTriggered}>
+              Clear all
+            </button>
+          )}
+        </div>
+        <div className="alerts-body">
+          {triggered.length === 0 ? (
+            <div className="alerts-empty">Alerts that have fired show here.</div>
+          ) : (
+            <table className="alerts-table">
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Alert at</th>
+                  <th>Watched</th>
+                  <th>Fired at</th>
+                  <th>Time</th>
+                  <th aria-label="Delete" />
+                </tr>
+              </thead>
+              <tbody>{triggered.map(renderTriggered)}</tbody>
+            </table>
+          )}
+        </div>
       </section>
     </div>
   );

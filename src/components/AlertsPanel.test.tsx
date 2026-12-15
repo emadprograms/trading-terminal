@@ -16,7 +16,7 @@ const createAt = (price: string) => {
     fireEvent.click(screen.getByRole('button', { name: 'Set Alert' }));
   }
   fireEvent.change(document.querySelector('input[name="alertPrice"]')!, { target: { value: price } });
-  fireEvent.click(screen.getByRole('button', { name: 'Create Alert' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
 };
 
 describe('AlertsPanel (A3 epic resolution, list, delete)', () => {
@@ -58,7 +58,7 @@ describe('AlertsPanel (A3 epic resolution, list, delete)', () => {
     expect((document.querySelector('input[name="alertPrice"]') as HTMLInputElement).value).toBe('1.27');
     expect(screen.getByTestId('alert-target-epic')).toHaveTextContent('GBPUSD');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Alert' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
     expect(useAlertStore.getState().alerts[0].epic).toBe('GBPUSD');
     expect(useAlertStore.getState().prefilledPrice).toBeNull();
     expect(useAlertStore.getState().prefilledEpic).toBeNull();
@@ -69,7 +69,7 @@ describe('AlertsPanel (A3 epic resolution, list, delete)', () => {
   it('does not create an alert when no chart ticker is known', () => {
     render(<AlertsPanel />);
     fireEvent.change(document.querySelector('input[name="alertPrice"]')!, { target: { value: '100' } });
-    const create = screen.getByRole('button', { name: 'Create Alert' });
+    const create = screen.getByRole('button', { name: 'Create alert' });
     expect(create).toBeDisabled();
     fireEvent.click(create);
     expect(useAlertStore.getState().alerts).toHaveLength(0);
@@ -170,7 +170,7 @@ describe('AlertsPanel - layout', () => {
     render(<AlertsPanel />);
     expect(screen.queryByRole('button', { name: 'Set Alert' })).toBeNull();
     expect(document.querySelector('input[name="alertPrice"]')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Create Alert' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Create alert' })).toBeDisabled();
   });
 
   it('explains what to do when there are no alerts', () => {
@@ -183,11 +183,11 @@ describe('AlertsPanel - layout', () => {
     useAlertStore.getState().addAlert('EURUSD', 1.1, undefined, 'ask');
     render(<AlertsPanel />);
     const headers = Array.from(document.querySelectorAll('.alerts-table th')).map((th) => th.textContent);
-    expect(headers.slice(0, 6)).toEqual(['Symbol', 'Level', 'Watches', 'Fires', 'Now', 'To trigger']);
+    expect(headers.slice(0, 6)).toEqual(['Symbol', 'Alert at', 'Watches', 'Fires', 'Now', 'Distance']);
     const cells = Array.from(screen.getByTestId('alert-row').querySelectorAll('td')).map((td) => td.textContent);
     expect(cells[0]).toBe('EURUSD');
     expect(cells[2]).toBe('ASK');
-    expect(cells[3]).toBe('Once↕ Both');
+    expect(cells[3]).toBe('OnceEither way');
     expect(cells[4]).toMatch(/^1\.0952/); // the ask, since this alert watches the ask
     expect(cells[5]).toMatch(/^↑ rise 0\.0048/);
   });
@@ -203,13 +203,13 @@ describe('AlertsPanel - layout', () => {
     useAlertStore.getState().addAlert('EURUSD', 1.1, 1.09, 'bid');
     act(() => useAlertStore.getState().evaluatePrice('EURUSD', 1.1003, 1.1005));
     render(<AlertsPanel />);
-    expect(screen.getByText('Active (0)')).toBeInTheDocument();
-    expect(screen.getByText('Fired (1)')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Active alerts' })).toHaveTextContent('Active alerts 0');
+    expect(screen.getByRole('region', { name: 'Fired alerts' })).toHaveTextContent('Fired 1');
     const row = screen.getByTestId('alert-row');
     expect(row).toHaveClass('is-fired');
     expect(row.querySelectorAll('td')[3].textContent).toMatch(/^↑ 1\.1003/);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
-    expect(screen.queryByText('Fired (1)')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(screen.getByRole('region', { name: 'Fired alerts' })).toHaveTextContent('Fired 0');
   });
 
   it('a chart + prefill shows a clear button that empties the form', () => {
@@ -230,7 +230,7 @@ describe('AlertsPanel - layout', () => {
     expect(cols[0]).toHaveTextContent('New alert');
     expect(cols[1]).toHaveAttribute('aria-label', 'Active alerts');
     expect(cols[2]).toHaveAttribute('aria-label', 'Fired alerts');
-    expect(cols[2]).toHaveTextContent('Fired (0)');
+    expect(cols[2]).toHaveTextContent('Fired 0');
     expect(cols[2]).toHaveTextContent('Alerts that have fired show here.');
   });
 });
@@ -254,18 +254,18 @@ describe('AlertsPanel - Fires and Direction', () => {
 
   it('new alerts default to Once and Both', () => {
     render(<AlertsPanel />);
-    const fires = screen.getByRole('group', { name: 'Fires' });
+    const fires = screen.getByRole('group', { name: 'How often' });
     const direction = screen.getByRole('group', { name: 'Direction' });
     expect(within(fires).getByRole('button', { name: 'Once' })).toHaveAttribute('aria-pressed', 'true');
-    expect(within(direction).getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(direction).getByRole('button', { name: 'Either way' })).toHaveAttribute('aria-pressed', 'true');
     createAt('1.1');
     expect(useAlertStore.getState().alerts[0]).toMatchObject({ repeat: 'once', crossing: 'both' });
   });
 
   it('the form switches set Fires and Direction on the new alert and are remembered', () => {
     render(<AlertsPanel />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Fires' })).getByRole('button', { name: 'Every time' }));
-    fireEvent.click(within(screen.getByRole('group', { name: 'Direction' })).getByRole('button', { name: '↓ Down' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'How often' })).getByRole('button', { name: 'Every time' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Direction' })).getByRole('button', { name: '↓ Down only' }));
     createAt('1.09');
     expect(useAlertStore.getState().alerts[0]).toMatchObject({ repeat: 'every', crossing: 'down' });
     expect(useAlertStore.getState()).toMatchObject({ defaultRepeat: 'every', defaultCrossing: 'down' });
@@ -278,7 +278,7 @@ describe('AlertsPanel - Fires and Direction', () => {
     const crossing = screen.getByTestId('alert-crossing');
     fireEvent.click(repeat);
     expect(useAlertStore.getState().alerts[0].repeat).toBe('every');
-    expect(screen.getByTestId('alert-repeat').textContent).toBe('Every');
+    expect(screen.getByTestId('alert-repeat').textContent).toBe('Every time');
     fireEvent.click(crossing);
     expect(useAlertStore.getState().alerts[0].crossing).toBe('up');
     fireEvent.click(screen.getByTestId('alert-crossing'));
@@ -300,7 +300,7 @@ describe('AlertsPanel - Fires and Direction', () => {
     const active = screen.getByRole('region', { name: 'Active alerts' });
     const fired = screen.getByRole('region', { name: 'Fired alerts' });
     expect(within(active).getAllByTestId('alert-row')).toHaveLength(1);
-    expect(within(active).getByTestId('alert-repeat').textContent).toBe('Every · 1×');
+    expect(within(active).getByTestId('alert-repeat').textContent).toBe('Every time · 1×');
     expect(within(fired).getAllByTestId('alert-row')).toHaveLength(1);
     expect(within(fired).getByText('↻')).toBeInTheDocument();
   });

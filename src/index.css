@@ -1949,46 +1949,83 @@ button.alert-side-tag:hover {
    columns line up (the mono font looked out of place next to the labels). */
 .alerts-panel {
   display: grid;
-  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr) minmax(0, 1fr);
+  /* New alert gets the most room; the two lists share the rest, fired the least. */
+  grid-template-columns: minmax(340px, 1.1fr) minmax(0, 1.25fr) minmax(0, 0.9fr);
+  gap: 8px;
+  padding: 8px;
   flex: 1;
   min-height: 0;
   color: var(--text-primary);
   font-size: 14px;
 }
 
-/* Each column scrolls on its own, with a divider between them. */
+/* Each section is a box with its own visible border and title bar; its body scrolls. */
 .alerts-col {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  padding: 10px 14px 14px;
-}
-
-.alerts-col + .alerts-col {
-  border-left: 1px solid var(--border-color);
-}
-
-.alerts-new {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.025);
+  overflow: hidden;
 }
 
-.alerts-new-row {
+.alerts-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 12px 12px;
+}
+
+/* New alert: labels on the left, controls on the right, one per row. */
+.alerts-form {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 10px;
+  align-content: start;
+}
+
+
+.alerts-heading {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.04);
 }
 
-.alerts-new-label,
-.alerts-heading {
+.alerts-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.alerts-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
   color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.alerts-field-label {
+  color: var(--text-secondary);
+  font-size: 13px;
 }
 
 .alerts-target {
@@ -2033,8 +2070,9 @@ button.alert-side-tag:hover {
 }
 
 .alerts-price-input {
-  width: 130px;
-  height: 30px;
+  width: 100%;
+  box-sizing: border-box;
+  height: 32px;
   padding: 0 10px;
   border-radius: 4px;
   border: 1px solid var(--border-color);
@@ -2049,23 +2087,55 @@ button.alert-side-tag:hover {
   border-color: #b06d2a;
 }
 
-.alerts-new .alert-side-switch {
-  height: 30px;
+/* Bid | Ask, Once | Every time, ...: equal-width buttons filling the row. */
+.alerts-segmented {
+  display: flex;
+  height: 32px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  overflow: hidden;
 }
 
-.alerts-new .alert-side-option {
-  padding: 0 12px;
+.alerts-segment {
+  flex: 1;
+  min-width: 0;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  border: none;
+  font-family: inherit;
   font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
 }
 
+.alerts-segment + .alerts-segment {
+  border-left: 1px solid var(--border-color);
+}
+
+.alerts-segment:hover:not(.is-active) {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.alerts-segment.is-active {
+  background: rgba(176, 109, 42, 0.22);
+  color: #e0a066;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px #b06d2a;
+}
+
+/* Full width under the controls, lined up with them. */
 .alerts-create {
-  height: 30px;
-  padding: 0 14px;
+  grid-column: 2;
+  height: 34px;
+  margin-top: 4px;
   border-radius: 4px;
   border: 1px solid #b06d2a;
   background: #b06d2a;
   color: #0b0f17;
-  font-size: 13px;
+  font-family: inherit;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -2081,17 +2151,6 @@ button.alert-side-tag:hover {
   cursor: default;
 }
 
-.alerts-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.alerts-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
 
 .alerts-clear {
   background: transparent;
@@ -2291,27 +2350,9 @@ button.alert-side-tag:hover {
 .settings-menu .account-dropdown { width: 100%; }
 .settings-menu .selector-wrapper { width: 100%; }
 
-/* --- Alert Fires / Direction ---
-   New alert column: a small label beside each switch. Active rows: two tags that
-   change on click (Once/Every, Both/Up/Down); orange outline when not the default. */
-.alerts-new-field {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.alerts-field-label {
-  width: 64px;
-  flex: none;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.alerts-new .alerts-new-field .alert-side-switch {
-  height: 28px;
-}
-.alerts-new .alerts-new-field .alert-side-option {
-  padding: 0 10px;
-  white-space: nowrap;
-}
+/* --- Alert Fires tags ---
+   Active rows: two tags that change on click (Once/Every time, Either way/Up only/
+   Down only); orange outline when not the default. */
 .alert-rule-tags {
   display: inline-flex;
   gap: 4px;

@@ -50,7 +50,7 @@ describe('Bottom bar alerts panel (A5: one-shot open)', () => {
   it("creating from the '+' prefill clears it, so reopening Alerts later shows no stale draft", () => {
     renderBar();
     act(() => useAlertStore.getState().openPanelWithPrice(1.1, 'EURUSD'));
-    fireEvent.click(screen.getByRole('button', { name: 'Create Alert' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
     expect(useAlertStore.getState().alerts).toHaveLength(1);
     expect(useAlertStore.getState().prefilledPrice).toBeNull();
 
