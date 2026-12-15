@@ -2379,6 +2379,9 @@ button.alert-side-tag:hover {
 }
 .settings-switch .switch-track { display: block; flex-shrink: 0; }
 .settings-switch .switch-thumb { display: block; }
+/* The switch's label reads like the other choices in the menu, not like a small caption. */
+.settings-switch { font-family: inherit; }
+.settings-switch .settings-label { font-size: 0.72rem; font-weight: 600; color: #cbd5e1; }
 .settings-note { margin: 0; font-size: 0.62rem; color: #64748b; line-height: 1.4; }
 .settings-group { display: flex; flex-direction: column; gap: 6px; }
 .settings-group-title { font-size: 0.68rem; font-weight: 600; color: #cbd5e1; }
