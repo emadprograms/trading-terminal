@@ -32,7 +32,7 @@ interface SettingsMenuProps {
 /**
  * Settings button at the right of the top bar. The button shows DEMO or LIVE so the mode is always
  * in sight. The menu has three sections: Account (demo or live, which account), Appearance
- * (theme) and Orders (which of SL and TP new charts start with, and how far away they sit).
+ * (theme) and Orders (for now one group: stop loss and take profit).
  */
 export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }) => {
   const [open, setOpen] = useState(false);
@@ -132,42 +132,45 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
           </section>
 
           <section className="settings-section" aria-labelledby="settings-orders">
-            <h3 id="settings-orders">Orders: stop loss and take profit</h3>
-            <p className="settings-note">
-              The Buy and Sell buttons on each chart can add a stop loss (SL) and a take profit (TP) to every order.
-            </p>
-            <span className="settings-label" id="settings-start-with">Turned on for every chart</span>
-            <div className="settings-seg" role="radiogroup" aria-labelledby="settings-start-with">
-              {START_WITH.map((o) => (
-                <button
-                  key={o.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={bracketDefaults.startWith === o.value}
-                  className={bracketDefaults.startWith === o.value ? 'active' : ''}
-                  onClick={() => updateBracketDefaults({ startWith: o.value })}
-                >
-                  {o.label}
-                </button>
-              ))}
+            <h3 id="settings-orders">Orders</h3>
+            <div className="settings-group" role="group" aria-labelledby="settings-sltp">
+              <span className="settings-group-title" id="settings-sltp">Stop loss and take profit</span>
+              <p className="settings-note">
+                The Buy and Sell buttons on each chart can add a stop loss (SL) and a take profit (TP) to every order.
+              </p>
+              <span className="settings-label" id="settings-start-with">Turned on for every chart</span>
+              <div className="settings-seg" role="radiogroup" aria-labelledby="settings-start-with">
+                {START_WITH.map((o) => (
+                  <button
+                    key={o.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={bracketDefaults.startWith === o.value}
+                    className={bracketDefaults.startWith === o.value ? 'active' : ''}
+                    onClick={() => updateBracketDefaults({ startWith: o.value })}
+                  >
+                    {o.label}
+                  </button>
+                ))}
+              </div>
+              <p className="settings-note">You can still switch SL or TP on one chart with the buttons beside Buy and Sell.</p>
+              <div className="settings-row">
+                <label className="settings-field">
+                  <span>Stop loss distance (% of price)</span>
+                  <input type="number" min={0} step={0.05} value={bracketDefaults.stopPercent}
+                    onChange={(e) => updateBracketDefaults({ stopPercent: Math.max(0, Number(e.target.value) || 0) })} />
+                </label>
+                <label className="settings-field">
+                  <span>Take profit distance (x the stop)</span>
+                  <input type="number" min={0} step={0.5} value={bracketDefaults.rewardRisk}
+                    onChange={(e) => updateBracketDefaults({ rewardRisk: Math.max(0, Number(e.target.value) || 0) })} />
+                </label>
+              </div>
+              <p className="settings-note" data-testid="settings-example">
+                Example: on a {money(EXAMPLE_PRICE)} stock the stop sits {money(exampleStop)} away and the target {money(exampleTarget)} away.
+                Points typed for a symbol in the order panel are used instead.
+              </p>
             </div>
-            <p className="settings-note">You can still switch SL or TP on one chart with the buttons beside Buy and Sell.</p>
-            <div className="settings-row">
-              <label className="settings-field">
-                <span>Stop loss distance (% of price)</span>
-                <input type="number" min={0} step={0.05} value={bracketDefaults.stopPercent}
-                  onChange={(e) => updateBracketDefaults({ stopPercent: Math.max(0, Number(e.target.value) || 0) })} />
-              </label>
-              <label className="settings-field">
-                <span>Take profit distance (x the stop)</span>
-                <input type="number" min={0} step={0.5} value={bracketDefaults.rewardRisk}
-                  onChange={(e) => updateBracketDefaults({ rewardRisk: Math.max(0, Number(e.target.value) || 0) })} />
-              </label>
-            </div>
-            <p className="settings-note" data-testid="settings-example">
-              Example: on a {money(EXAMPLE_PRICE)} stock the stop sits {money(exampleStop)} away and the target {money(exampleTarget)} away.
-              Points typed for a symbol in the order panel are used instead.
-            </p>
           </section>
         </div>,
         document.body,

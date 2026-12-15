@@ -76,7 +76,9 @@ describe('SettingsMenu', () => {
     renderMenu()
     open()
     const headings = within(screen.getByRole('dialog')).getAllByRole('heading').map((h) => h.textContent)
-    expect(headings).toEqual(['Account', 'Appearance', 'Orders: stop loss and take profit'])
+    expect(headings).toEqual(['Account', 'Appearance', 'Orders'])
+    const orders = screen.getByRole('region', { name: 'Orders' })
+    expect(within(orders).getByRole('group', { name: 'Stop loss and take profit' })).toBeInTheDocument()
   })
 
   it('offers all three themes, Light included', () => {
