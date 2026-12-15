@@ -1210,18 +1210,19 @@ select:focus, input:focus {
 .trade-ticket {
   position: relative;
   display: flex;
-  align-items: stretch;
-  gap: 2px;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
 }
+.trade-ticket .trade-btn { align-self: stretch; }
 
 .trade-btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 64px;
+  min-width: 76px;
   height: 24px;
-  padding: 0 8px;
+  padding: 0 10px;
   border: 1px solid transparent;
   color: #fff;
   cursor: pointer;
@@ -1243,8 +1244,7 @@ select:focus, input:focus {
 }
 
 .trade-btn.sell {
-  padding-right: 12px;
-  border-radius: 4px 2px 2px 4px;
+  border-radius: 4px;
   background: var(--sell-dull);
   border-color: var(--sell-dull-border);
   color: #f1f5f9;
@@ -1258,8 +1258,7 @@ select:focus, input:focus {
 }
 
 .trade-btn.buy {
-  padding-left: 12px;
-  border-radius: 2px 4px 4px 2px;
+  border-radius: 4px;
   background: var(--buy-dull);
   border-color: var(--buy-dull-border);
   color: #f1f5f9;
@@ -1314,23 +1313,58 @@ select:focus, input:focus {
 .trade-bracket.stop.is-on { color: #f87171; background: rgba(248, 113, 113, 0.12); }
 .trade-bracket.target.is-on { color: #34d399; background: rgba(52, 211, 153, 0.12); }
 
-/* Spread badge centred on the seam between SELL and BUY */
+/* Spread, in the gap between SELL and BUY */
 .trade-spread {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 1;
-  padding: 1px 4px;
+  min-width: 28px;
+  padding: 2px 6px;
   border-radius: 5px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 0.56rem;
-  color: #cbd5e1;
-  background: #0b1020;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  pointer-events: none;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-align: center;
+  color: #e2e8f0;
+  background: rgba(148, 163, 184, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.18);
   white-space: nowrap;
+}
+
+/* Order size, right of BUY; opens the size controls */
+.trade-size-wrap { position: relative; flex-shrink: 0; }
+.trade-size {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f1f5f9;
+  font: inherit;
+  line-height: 22px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.trade-size:hover, .trade-size.is-open { background: rgba(255, 255, 255, 0.14); border-color: rgba(147, 197, 253, 0.7); }
+.trade-size:focus-visible { outline: 1px solid #93c5fd; outline-offset: 1px; }
+.trade-size-label { font-size: 0.6rem; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.04em; }
+.trade-size-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 0.8rem; font-weight: 700; }
+/* A size of 0 sends nothing: shown amber so it is noticed */
+.trade-size.is-empty { border-color: rgba(251, 191, 36, 0.7); }
+.trade-size.is-empty .trade-size-value { color: #fbbf24; }
+.trade-size-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 1100;
+  width: 200px;
+  padding: 10px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.95);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  cursor: default;
 }
 
 .order-field input {
@@ -1597,6 +1631,8 @@ select:focus, input:focus {
 @container chart-card (max-width: 460px) {
   .chart-trade { border-right: none; padding-right: 0; margin-right: 0; }
   .trade-spread { display: none; }
+  .trade-ticket { gap: 3px; }
+  .trade-size-label { display: none; }
   .trade-btn { min-width: 0; padding: 0 6px; }
   .trade-btn.sell, .trade-btn.buy { padding: 0 6px; }
   .trade-btn-price { font-size: 0.72rem; }
