@@ -9,7 +9,7 @@ const SYMBOL_OPERATIONS = ['placeOrder', 'flattenSymbol', 'flattenHalf'];
 
 /**
  * The order size for one symbol: a - / + stepper around a typed value, then the 1, 2, 5, 10
- * presets and Clear. Used by the order panel and the chart's size button, which share the size
+ * presets and Clear (back to 1). Used by the order panel and the chart's size button, which share the size
  * saved for the symbol, so a change in one shows in the other at once.
  *
  * Preset clicks in a row add up: 10, 10, 10 gives 30, and 10 then 5 gives 15.
@@ -44,7 +44,7 @@ export function SizeEditor({ epic, inputId, autoFocus }: { epic: string; inputId
         {SIZE_PRESETS.map((n) => (
           <button key={n} type="button" className={size === n ? 'active' : ''} onClick={() => addPreset(n)}>{n}</button>
         ))}
-        <button type="button" className="order-presets-clear" aria-label="Clear size" onClick={() => { presetRun.current = null; save(0); }}>Clear</button>
+        <button type="button" className="order-presets-clear" aria-label="Clear size" onClick={() => { presetRun.current = null; save(1); }}>Clear</button>
       </div>
     </>
   );

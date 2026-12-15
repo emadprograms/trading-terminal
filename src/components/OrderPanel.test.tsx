@@ -185,12 +185,12 @@ describe('OrderPanel', () => {
       expect(field(/^Size$/).value).toBe('1');
     });
 
-    it('clears the size so the next preset starts fresh', () => {
+    it('clears the size back to 1 so the next preset starts fresh', () => {
       render(<OrderPanel />);
       preset('10');
       preset('10');
       fireEvent.click(screen.getByRole('button', { name: 'Clear size' }));
-      expect(field(/^Size$/).value).toBe('0');
+      expect(field(/^Size$/).value).toBe('1');
       preset('5');
       expect(field(/^Size$/).value).toBe('5');
     });
