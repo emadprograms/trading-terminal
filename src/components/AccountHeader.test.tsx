@@ -110,6 +110,28 @@ describe('AccountHeader', () => {
       expect(metric('EQUITY')).toBe('$92.89')
     })
 
+    it('shows a loss as |x| with no minus sign, in plain grey', async () => {
+      serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 87.88, deposit: 90.38, profitLoss: -2.5, available: 60 } }])
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      expect(metric('PnL')).toBe('|$2.50|')
+      const value = screen.queryByText('PnL', { selector: '.label' })!.parentElement!.querySelector('.value')!
+      expect(value).toHaveClass('pnl-value')
+      expect(value).not.toHaveClass('neg')
+      expect(value).not.toHaveClass('pos')
+    })
+
+    it('shows a profit plainly, with no plus sign or pipes', async () => {
+      serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      expect(metric('PnL')).toBe('$2.51')
+    })
+
     it('hides the PnL when it is turned off in Settings', async () => {
       useWorkspaceStore.setState({ showPnl: false })
       serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])
