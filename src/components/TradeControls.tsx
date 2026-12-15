@@ -4,7 +4,7 @@ import { usePriceStore } from '../store/usePriceStore';
 import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
-import { buildOrderRequest, effectiveGuaranteedStop, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
+import { buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, midPrice, resolveBrackets, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 
 /** The executingOperations keys (useTradeStore) that belong to one symbol. */
 const SYMBOL_OPERATIONS = ['placeOrder', 'flattenSymbol', 'flattenHalf'];
@@ -31,11 +31,15 @@ interface TradeControlsProps {
 
 /**
  * The chart's one-click sell and buy buttons, showing only the bid and the ask.
- * Each sends a market order with the size, stop loss, take profit and guaranteed
- * stop saved for this symbol in the order panel.
+ * Each sends a market order with the size saved for this symbol in the order panel.
+ * To their left, a TP toggle sits above an SL toggle: when on, the order carries a take
+ * profit or stop loss, sized from the points saved for the symbol or, with none saved,
+ * from the automatic rule (stop = a percent of price, target = stop x reward to risk).
  */
 export function TradeControls({ ticker }: TradeControlsProps) {
   const settings = useSettingsStore(state => state.orderSettings[ticker]);
+  const bracketDefaults = { ...DEFAULT_BRACKET_DEFAULTS, ...useSettingsStore(state => state.bracketDefaults) };
+  const updateOrderSettings = useSettingsStore(state => state.updateOrderSettings);
   const priceData = usePriceStore((state) => state.prices[ticker]);
   const placeOrder = useTradeStore((state) => state.placeOrder);
   // Exact keys: a substring test would let US5000 disable US500.
@@ -48,6 +52,7 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   const askTick = useTickDirection(ask);
 
   const lastClickAt = useRef(0);
+  const brackets = resolveBrackets(settings, bracketDefaults, midPrice(bid, ask), precision);
 
   const handleOrder = (direction: Side) => {
     // A double-click must never send two orders. The broker can answer before the second click
@@ -64,9 +69,11 @@ export function TradeControls({ ticker }: TradeControlsProps) {
       direction,
       type: 'MARKET' as const,
       size: settings?.tradeSize ?? 1,
-      stopDistance: settings?.stopDistance ?? 0,
-      takeProfitDistance: settings?.takeProfitDistance ?? 0,
-      guaranteedStop: effectiveGuaranteedStop(settings),
+      stopDistance: brackets.stopDistance,
+      takeProfitDistance: brackets.takeProfitDistance,
+      guaranteedStop: brackets.guaranteedStop,
+      stopOn: brackets.stopOn,
+      targetOn: brackets.targetOn,
       bid,
       ask,
       quoteReceivedAt: priceData?.receivedAt,
@@ -92,13 +99,39 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   const formatPrice = (p?: number) => (p === undefined || p === null ? '---' : p.toFixed(precision));
   const spread = bid !== undefined && ask !== undefined ? Math.max(0, ask - bid).toFixed(precision) : null;
   const size = settings?.tradeSize ?? 1;
-  const hasStop = (settings?.stopDistance ?? 0) > 0;
+  const fmtDistance = (d: number) => (d > 0 ? d.toFixed(precision) : '--');
+  // Turning the stop off also turns the guaranteed stop off, so it can't come back on unseen.
+  const toggleStop = () => updateOrderSettings(ticker, brackets.stopOn ? { stopOn: false, guaranteedStop: false } : { stopOn: true });
+  const toggleTarget = () => updateOrderSettings(ticker, { targetOn: !brackets.targetOn });
+  const stopHow = brackets.stopAuto ? `${bracketDefaults.stopPercent}% of price` : 'points set in the order panel';
+  const targetHow = brackets.targetAuto ? `${bracketDefaults.rewardRisk} x the stop` : 'points set in the order panel';
 
   return (
     <div className={`trade-controls ${isExecuting ? 'is-executing' : ''}`}>
-      {!hasStop && (
-        <span className="trade-no-stop" title="These buttons send orders with no stop loss. Set one in the order panel.">No SL</span>
-      )}
+      <div className="trade-brackets" role="group" aria-label="SL and TP toggles">
+        <button
+          type="button"
+          className={`trade-bracket target ${brackets.targetOn ? 'is-on' : ''}`}
+          aria-pressed={brackets.targetOn}
+          title={brackets.targetOn
+            ? `Take profit on: ${fmtDistance(brackets.takeProfitDistance)} from the fill (${targetHow}). Click to turn off.`
+            : 'No take profit. Click to add one to the buy and sell buttons.'}
+          onClick={toggleTarget}
+        >
+          {brackets.targetOn ? `TP ${fmtDistance(brackets.takeProfitDistance)}` : 'No TP'}
+        </button>
+        <button
+          type="button"
+          className={`trade-bracket stop ${brackets.stopOn ? 'is-on' : ''}`}
+          aria-pressed={brackets.stopOn}
+          title={brackets.stopOn
+            ? `Stop loss on: ${fmtDistance(brackets.stopDistance)} from the fill (${stopHow}). Click to turn off.`
+            : 'No stop loss. Click to add one to the buy and sell buttons.'}
+          onClick={toggleStop}
+        >
+          {brackets.stopOn ? `SL ${fmtDistance(brackets.stopDistance)}` : 'No SL'}
+        </button>
+      </div>
       <div className="trade-ticket">
         <button
           type="button"

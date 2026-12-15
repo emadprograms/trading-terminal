@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { DEFAULT_BRACKET_DEFAULTS } from '../lib/orderTicket';
 
 export interface OrderSettings {
   tradeSize: number;
@@ -7,7 +8,25 @@ export interface OrderSettings {
   guaranteedStop: boolean;
   /** Take profit distance in points; 0 means none. */
   takeProfitDistance?: number;
+  /**
+   * Whether orders carry a stop loss. Unset means on only when stopDistance is set, so a symbol
+   * saved before the toggle existed keeps its stop. With no stopDistance, an on stop uses the
+   * automatic distance (a percent of price, see BracketDefaults).
+   */
+  stopOn?: boolean;
+  /** Whether orders carry a take profit. Unset means on only when takeProfitDistance is set. */
+  targetOn?: boolean;
 }
+
+/** How the automatic stop loss and take profit are sized when no points are typed for a symbol. */
+export interface BracketDefaults {
+  /** Stop loss distance as a percent of price, e.g. 0.5 for 0.5%. */
+  stopPercent: number;
+  /** Take profit distance as a multiple of the stop distance (reward to risk), e.g. 2. */
+  rewardRisk: number;
+}
+
+export { DEFAULT_BRACKET_DEFAULTS };
 
 export type PriceLinePreference = 'bid' | 'ask' | 'both' | 'none';
 
@@ -19,6 +38,9 @@ interface SettingsState {
   orderSettings: Record<string, OrderSettings>;
   chartSettings: Record<string, ChartSettings>;
   updateOrderSettings: (ticker: string, settings: Partial<OrderSettings>) => void;
+  /** Automatic stop loss and take profit sizes, shared by every symbol. */
+  bracketDefaults: BracketDefaults;
+  updateBracketDefaults: (patch: Partial<BracketDefaults>) => void;
   getOrderSettings: (ticker: string) => OrderSettings;
   updateChartSettings: (ticker: string, settings: Partial<ChartSettings>) => void;
   getChartSettings: (ticker: string) => ChartSettings;
@@ -46,6 +68,8 @@ export const useSettingsStore = create<SettingsState>()(
     (set, get) => ({
       orderSettings: {},
       chartSettings: {},
+      bracketDefaults: DEFAULT_BRACKET_DEFAULTS,
+      updateBracketDefaults: (patch) => set((state) => ({ bracketDefaults: { ...DEFAULT_BRACKET_DEFAULTS, ...state.bracketDefaults, ...patch } })),
       orderPanelOpen: true,
       setOrderPanelOpen: (open) => set(open ? { orderPanelOpen: true, watchlistPanelOpen: false } : { orderPanelOpen: false }),
       watchlistPanelOpen: false,
