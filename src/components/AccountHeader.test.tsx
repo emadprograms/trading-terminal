@@ -3,7 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { server } from '../../tests/setup'
 import { AccountHeader } from './AccountHeader'
 import { useSessionStore } from '../store/useSessionStore'
-import { useWorkspaceStore } from '../store/useWorkspaceStore'
+import { useWorkspaceStore, DEFAULT_BOTTOM_BAR_FIGURES } from '../store/useWorkspaceStore'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
@@ -24,7 +24,7 @@ const Wrapper = ({ children }: { children: React.ReactNode }) => {
 describe('AccountHeader', () => {
   beforeEach(() => {
     useSessionStore.getState().clearTokens()
-    useWorkspaceStore.setState({ showPnl: true })
+    useWorkspaceStore.setState({ bottomBarFigures: { ...DEFAULT_BOTTOM_BAR_FIGURES } })
   })
 
   it('has no PnL on/off button in the top bar: it lives in Settings', () => {
@@ -132,8 +132,22 @@ describe('AccountHeader', () => {
       expect(metric('PnL')).toBe('$2.51')
     })
 
+    it('shows only the figures picked in Settings', async () => {
+      useWorkspaceStore.setState({ bottomBarFigures: { equity: true, margin: false, available: true, marginLevel: false, pnl: false } })
+      serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      expect(metric('EQUITY')).toBe('$92.89')
+      expect(metric('AVAILABLE')).toBe('$64.66')
+      expect(metric('MARGIN')).toBeNull()
+      expect(metric('MARGIN LVL')).toBeNull()
+      expect(metric('PnL')).toBeNull()
+    })
+
     it('hides the PnL when it is turned off in Settings', async () => {
-      useWorkspaceStore.setState({ showPnl: false })
+      useWorkspaceStore.setState({ bottomBarFigures: { ...DEFAULT_BOTTOM_BAR_FIGURES, pnl: false } })
       serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])
       login()
       render(<AccountHeader />, { wrapper: Wrapper })

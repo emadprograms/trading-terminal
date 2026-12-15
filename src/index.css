@@ -2377,23 +2377,25 @@ button.alert-side-tag:hover {
 .settings-section + .settings-section { padding-top: 12px; border-top: 1px solid var(--border-color); }
 .settings-section h3 { margin: 0; font-size: 0.72rem; font-weight: 700; color: var(--text-primary); }
 .settings-label { font-size: 0.64rem; color: #94a3b8; }
-.settings-switch {
+/* Several independent on/off choices in one row (any number can be on). */
+.settings-multi {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  width: 100%;
-  padding: 2px 0;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
+  flex-wrap: wrap;
+  gap: 4px;
 }
-.settings-switch .switch-track { display: block; flex-shrink: 0; }
-.settings-switch .switch-thumb { display: block; }
-/* A setting row: plain label on the left, switch on the right. */
-.settings-switch { font-family: inherit; }
-.settings-switch-label { font-size: 0.68rem; font-weight: 400; color: #cbd5e1; }
+.settings-multi button {
+  padding: 4px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: transparent;
+  color: #94a3b8;
+  font-family: inherit;
+  font-size: 0.68rem;
+  font-weight: 400;
+  cursor: pointer;
+}
+.settings-multi button:hover { color: #cbd5e1; }
+.settings-multi button.active { background: #334155; border-color: #334155; color: #fff; }
 .settings-note { margin: 0; font-size: 0.62rem; color: #64748b; line-height: 1.4; }
 .settings-group { display: flex; flex-direction: column; gap: 6px; }
 .settings-group + .settings-group { margin-top: 6px; }

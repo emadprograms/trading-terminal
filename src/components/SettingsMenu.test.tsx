@@ -13,7 +13,7 @@ vi.mock('../services/account', () => ({
 import { SettingsMenu } from './SettingsMenu'
 import { useSettingsStore } from '../store/useSettingsStore'
 import { useSessionStore } from '../store/useSessionStore'
-import { useWorkspaceStore } from '../store/useWorkspaceStore'
+import { useWorkspaceStore, DEFAULT_BOTTOM_BAR_FIGURES } from '../store/useWorkspaceStore'
 
 const renderMenu = () =>
   render(
@@ -28,7 +28,7 @@ describe('SettingsMenu', () => {
   beforeEach(() => {
     useSettingsStore.setState({ orderSettings: {}, bracketDefaults: { startWith: 'both', stopPercent: 0.5, rewardRisk: 2 } } as any)
     useSessionStore.getState().setEnvironment('DEMO')
-    useWorkspaceStore.setState({ theme: 'oled', showPnl: true } as any)
+    useWorkspaceStore.setState({ theme: 'oled', bottomBarFigures: { ...DEFAULT_BOTTOM_BAR_FIGURES } } as any)
   })
 
   it('shows the mode on the button', () => {
@@ -72,24 +72,24 @@ describe('SettingsMenu', () => {
     expect(screen.getByTestId('settings-example')).toHaveTextContent('on a $200 stock the stop sits $1.6 beyond the closing price (the bid for a buy, the ask for a sell). The spread is added, so with a $0.1 spread the stop is $1.7 from the entry and the target $5.1.')
   })
 
-  it('turns the profit and loss in the bottom bar on and off, in its own Bottom bar group under Appearance', () => {
+  it('picks which account figures the bottom bar shows, in its own Bottom bar group under Appearance', () => {
     renderMenu()
     open()
     const appearance = screen.getByRole('region', { name: 'Appearance' })
-    const groups = within(appearance).getAllByRole('group').map((g) => document.getElementById(g.getAttribute('aria-labelledby')!)?.textContent)
-    expect(groups).toEqual(['Theme', 'Bottom bar'])
-    const theme = within(appearance).getByRole('group', { name: 'Theme' })
-    expect(within(theme).queryByRole('switch')).toBeNull()
+    expect(within(appearance).getByRole('group', { name: 'Theme' })).toBeInTheDocument()
     const bottomBar = within(appearance).getByRole('group', { name: 'Bottom bar' })
-    // One on/off switch, not a Show / Hide pair.
-    expect(within(appearance).queryByRole('radio', { name: 'Show' })).toBeNull()
-    const toggle = within(bottomBar).getByRole('switch', { name: 'Show profit and loss' })
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(toggle)
-    expect(useWorkspaceStore.getState().showPnl).toBe(false)
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
-    fireEvent.click(toggle)
-    expect(useWorkspaceStore.getState().showPnl).toBe(true)
+    const figures = within(bottomBar).getByRole('group', { name: 'Figures shown (pick any)' })
+    const buttons = within(figures).getAllByRole('button')
+    expect(buttons.map((b) => b.textContent)).toEqual(['Equity', 'Margin', 'Available', 'Margin level', 'PnL'])
+    buttons.forEach((b) => expect(b).toHaveAttribute('aria-pressed', 'true'))
+
+    // Each one turns on and off by itself; several can be off at once.
+    fireEvent.click(within(figures).getByRole('button', { name: 'Margin' }))
+    fireEvent.click(within(figures).getByRole('button', { name: 'PnL' }))
+    expect(useWorkspaceStore.getState().bottomBarFigures).toEqual({ equity: true, margin: false, available: true, marginLevel: true, pnl: false })
+    expect(within(figures).getByRole('button', { name: 'Margin' })).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(within(figures).getByRole('button', { name: 'PnL' }))
+    expect(useWorkspaceStore.getState().bottomBarFigures.pnl).toBe(true)
   })
 
   it('lists the sections in order: Account, Appearance, Orders', () => {
