@@ -101,6 +101,19 @@ describe('App layout: top bar and bottom bar', () => {
     expect(within(top).queryByTestId('clock')).toBeNull()
   })
 
+  it('puts the account figures on the right, just before the settings button', () => {
+    renderApp()
+    const top = document.querySelector('.top-bar') as HTMLElement
+    const right = top.lastElementChild as HTMLElement
+    const figures = within(top).getByTestId('account-figures')
+    const settings = within(top).getByRole('button', { name: 'Settings' })
+    expect(right).toContainElement(figures)
+    expect(right).toContainElement(settings)
+    expect(figures.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // The chart layout choice stays on the left.
+    expect(top.firstElementChild).toContainElement(within(top).getByRole('button', { name: 'Chart layout' }))
+  })
+
   it('shows the clock only in the bottom bar, on its right side', () => {
     renderApp()
     const clocks = document.querySelectorAll('[data-testid="clock"]')

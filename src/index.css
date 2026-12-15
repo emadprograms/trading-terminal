@@ -1629,19 +1629,33 @@ select:focus, input:focus {
   .trade-btn-price { font-size: 0.68rem; }
 }
 
-/* --- Top bar: account figures, theme, account and DEMO/LIVE (one line) --- */
+/* --- Top bar (one line): chart layout on the left; account figures and settings on the right --- */
+.top-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .top-bar .account-header {
-  flex: 1 1 auto;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+  padding: 0 4px 0 0;
 }
 
 .top-bar-controls {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  flex-shrink: 0;
+  flex: 1 1 auto;
+  min-width: 0;
   flex-wrap: nowrap;
+}
+
+.top-bar-controls .settings-button {
+  flex-shrink: 0;
 }
 
 /* --- Bottom bar: panel tabs on the left, clock on the right --- */
