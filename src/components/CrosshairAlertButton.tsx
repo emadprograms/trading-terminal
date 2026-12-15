@@ -25,10 +25,14 @@ const DEFAULT_AXIS_WIDTH = 50;
  * BID/ASK titles sit, with the button itself. Anywhere further left it stays hidden.
  */
 export const REVEAL_ZONE = 64;
-/** Diameter of the round '+'. */
-const BUTTON_SIZE = 18;
-/** Gap between the '+' and the price axis. */
-const AXIS_GAP = 2;
+/**
+ * The '+' is a small tab: a half circle on the left, flat where it meets the
+ * price axis. Its height is the half circle's diameter.
+ */
+const TAB_HEIGHT = 14;
+const TAB_WIDTH = 16;
+/** Gap between the '+' and the price axis: none, it sits on the axis. */
+const AXIS_GAP = 0;
 
 const axisWidth = (chart: IChartApi | null | undefined): number => {
   try {
@@ -203,12 +207,13 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
         right: `${DEFAULT_AXIS_WIDTH + AXIS_GAP}px`, // just left of the price axis
         top: 0,
         transform: 'translateY(-50%)',
-        width: `${BUTTON_SIZE}px`,
-        height: `${BUTTON_SIZE}px`,
+        width: `${TAB_WIDTH}px`,
+        height: `${TAB_HEIGHT}px`,
         padding: 0,
         backgroundColor: '#ff9800', // same orange as the alert line and its marker
         color: '#000',
-        borderRadius: '50%',
+        // Half circle on the left, square corners against the axis.
+        borderRadius: `${TAB_HEIGHT / 2}px 0 0 ${TAB_HEIGHT / 2}px`,
         zIndex: 50,
         alignItems: 'center',
         justifyContent: 'center',
@@ -217,7 +222,7 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
       }}
       title={`Set alert on ${ticker} at this price`}
     >
-      <Plus size={12} strokeWidth={3} />
+      <Plus size={14} strokeWidth={3.5} style={{ flexShrink: 0 }} />
     </button>
   );
 };
