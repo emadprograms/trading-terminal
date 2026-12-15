@@ -154,7 +154,7 @@ describe('TradeControls (chart price buttons)', () => {
     it('shows the size the buttons send, right after BUY', () => {
       useSettingsStore.setState({ orderSettings: { AAPL: { tradeSize: 15 } } } as any);
       const { container } = render(<TradeControls ticker="AAPL" />);
-      expect(sizeButton()).toHaveTextContent('15');
+      expect(sizeButton()).toHaveTextContent(/^15$/);
       const buttons = Array.from(container.querySelectorAll('button'));
       expect(buttons.indexOf(sizeButton() as HTMLButtonElement)).toBe(buttons.indexOf(buyButton() as HTMLButtonElement) + 1);
     });
