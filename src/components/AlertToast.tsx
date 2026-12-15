@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ALERT_TRIGGERED_EVENT, type AlertTriggeredDetail } from '../store/useAlertStore';
 import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore';
 import { formatLevel } from '../lib/pricePrecision';
+import { askNotificationPermission, showAlertNotification } from '../lib/alertNotification';
 
 const TOAST_MS = 5000;
 
@@ -44,6 +45,7 @@ export const AlertToast: React.FC = () => {
       return audioCtxRef.current;
     };
 
+    // The first gesture also asks once for permission to show desktop notifications.
     // Browsers keep audio muted until the page gets a click or key press. An alert fires
     // from a price tick, not a gesture, so a context first made then stays silent. Make and
     // resume it on the user's first gesture instead, so it is already running when an alert
@@ -51,6 +53,7 @@ export const AlertToast: React.FC = () => {
     const unlockEvents = ['pointerdown', 'keydown', 'touchstart'] as const;
     const removeUnlock = () => unlockEvents.forEach((t) => window.removeEventListener(t, unlock, true));
     function unlock() {
+      askNotificationPermission();
       try {
         const ctx = getCtx();
         if (!ctx) return removeUnlock();
@@ -105,8 +108,10 @@ export const AlertToast: React.FC = () => {
       const detail = (e as CustomEvent<AlertTriggeredDetail>).detail;
       if (!detail?.alert) return;
       const id = ++nextToastId;
-      setToasts((prev) => [...prev, { id, message: formatAlertMessage(detail) }]);
+      const message = formatAlertMessage(detail);
+      setToasts((prev) => [...prev, { id, message }]);
       beep();
+      showAlertNotification(message, String(detail.alert.id));
       const timer = setTimeout(() => {
         timers.delete(id);
         setToasts((prev) => prev.filter((t) => t.id !== id));
