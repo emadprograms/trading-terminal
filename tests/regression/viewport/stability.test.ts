@@ -47,7 +47,7 @@ describe('Viewport Stability Regression Tests', () => {
     };
   });
 
-  it('STAB-02: should shift logical range when data is prepended (infinite scroll)', async () => {
+  it('STAB-02: leaves the view alone when older bars are prepended (infinite scroll)', async () => {
     const initialRange = { from: 0, to: 100 };
     mockTimeScale.getVisibleLogicalRange.mockReturnValue(initialRange);
     
@@ -67,6 +67,13 @@ describe('Viewport Stability Regression Tests', () => {
     });
     rerender({ p: params });
 
+    // Let the first load finish (it jumps to the latest bar) before the prepend.
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 5));
+    });
+    mockTimeScale.setVisibleLogicalRange.mockClear();
+    mockTimeScale.scrollToPosition.mockClear();
+
     // 2. Simulate prepend: 50 new bars added before 2023-01-01
     const prependedData = new Array(50).fill(null).map((_, i) => ({ 
       time: `2022-12-01 00:00:00`, 
@@ -83,12 +90,16 @@ describe('Viewport Stability Regression Tests', () => {
     });
     rerender({ p: params });
 
-    // The hook calculates newFirstIndex = formatted.findIndex(d => d.time === oldFirstTime)
-    // Since we prepended 50, newFirstIndex should be 50.
-    // Range shift: from: 0 + 50, to: 100 + 50
-    const calls = mockTimeScale.setVisibleLogicalRange.mock.calls;
-    const shiftedCall = calls.find(call => call[0].from === 50 && call[0].to === 150);
-    expect(shiftedCall).toBeDefined();
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 5));
+    });
+
+    // lightweight-charts keeps the same bars in view when bars are added on the
+    // left, so the view is not touched: re-applying the range read when the load
+    // started would bring back a stale (squeezed or scrolled-away) view.
+    expect(params.pendingHistoryPrependRef.current).toBeNull();
+    expect(mockTimeScale.setVisibleLogicalRange).not.toHaveBeenCalled();
+    expect(mockTimeScale.scrollToPosition).not.toHaveBeenCalled();
   });
 
   it('STAB-01: should not cause "single candle" snaps on ticker change', async () => {

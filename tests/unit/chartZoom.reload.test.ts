@@ -45,6 +45,11 @@ class FakeTimeScale {
     return { from: to - this.width / this.barSpacing + 1, to };
   }
 
+  /** series.setData with older bars added on the left: the library keeps the right offset. */
+  prependBars(count: number) {
+    this.barCount += count;
+  }
+
   /** series.setData with more bars on the right. */
   setBars(count: number) {
     const added = count - this.barCount;
@@ -109,20 +114,27 @@ class FakeTimeScale {
     return this.width / this.barSpacing;
   }
 
+  /** Candles actually on screen (the view can run past the last bar). */
+  get candlesInView() {
+    const range = this.getVisibleLogicalRange();
+    if (!range) return 0;
+    return Math.max(0, Math.floor(Math.min(range.to, this.baseIndex)) - Math.ceil(Math.max(range.from, 0)) + 1);
+  }
+
   get lastBarVisible() {
     const range = this.getVisibleLogicalRange()!;
     return range.from <= this.baseIndex && this.baseIndex <= range.to;
   }
 }
 
-function setup(ts: FakeTimeScale) {
+function setup(ts: FakeTimeScale, pendingHistoryPrependRef: { current: any } = { current: null }) {
   const chart = { timeScale: () => ts };
   const series = {};
   const { result } = renderHook(() =>
     useChartViewport({
       chartRef: { current: chart as any },
       priceSeriesRef: { current: series as any },
-      pendingHistoryPrependRef: { current: null },
+      pendingHistoryPrependRef,
     }),
   );
   return result.current;
@@ -162,6 +174,42 @@ describe('chart view after a page reload', () => {
     expect(ts.barSpacing).toBe(6);
     expect(ts.visibleBars).toBeGreaterThan(100);
     expect(ts.lastBarVisible).toBe(true);
+  });
+
+  it('stays on the latest candles when the history lands after the first live candles', () => {
+    // On a reload a live tick can draw the first candles before the history arrives.
+    const ts = new FakeTimeScale(410);
+    ts.barCount = 2;
+    const { syncViewport } = setup(ts);
+    syncViewport(false, bars(2), 0);
+    ts.flush();
+    expect(ts.rightOffset).toBe(15);
+
+    // The history lands: 1008 older candles, all on the left.
+    const rangeBefore = ts.getVisibleLogicalRange();
+    ts.prependBars(1008);
+    syncViewport(true, bars(1010), 2, rangeBefore);
+    ts.flush();
+
+    // Not pushed far past the last candle, where the chart stops with two in view.
+    expect(ts.rightOffset).toBe(15);
+    expect(ts.candlesInView).toBeGreaterThan(50);
+    expect(ts.barSpacing).toBe(6);
+  });
+
+  it('leaves a scrolled-back view where it was when older candles land on the left', () => {
+    const ts = new FakeTimeScale(800);
+    ts.barCount = 1000;
+    ts.rightOffset = -499; // right edge on candle 500
+    const { syncViewport } = setup(ts);
+    const rangeBefore = ts.getVisibleLogicalRange();
+
+    ts.prependBars(500);
+    syncViewport(true, bars(1500), 1000, rangeBefore);
+    ts.flush();
+
+    // Same candles: every logical index moved by the 500 added on the left.
+    expect(ts.getVisibleLogicalRange()!.to).toBeCloseTo(rangeBefore!.to + 500);
   });
 
   it('keeps the gap after the latest candle when following the live edge', () => {
@@ -242,6 +290,54 @@ describe('latest candle after a pane is squeezed and grows back', () => {
 
     expect(ts.rightOffset).toBe(15);
     expect(ts.barSpacing).toBe(6);
+  });
+
+  it('keeps the zoom and the latest candles when older candles load while a squeezed pane widens', () => {
+    // Loaded in a 2px pane: the chart caps the spacing at 1px.
+    const ts = new FakeTimeScale(2);
+    ts.barCount = 234;
+    const pending = { current: null as any };
+    const { syncViewport } = setup(ts, pending);
+    const zoom = createZoomKeeper();
+    const offset = createRightOffsetKeeper();
+
+    // The pane widens. In the frame where the new width lands, the spacing is still
+    // 1px, so the view spans ~548 bars, reaches the first bar and starts a history
+    // load, which saves that view. Then the restored zoom and gap are applied.
+    resizeWithKeepers(ts, zoom, 548, offset);
+    const to = 233 - 2;
+    // Its first candle is the old first one: index 500 once 500 older ones are added.
+    pending.current = { oldFirstTime: bars(734)[500].time, oldLogicalRange: { from: to - 548 + 1, to } };
+    expect(ts.barSpacing).toBe(6);
+
+    // 500 older candles arrive.
+    ts.prependBars(500);
+    syncViewport(true, bars(734), 234);
+    ts.flush();
+
+    expect(ts.barSpacing).toBe(6);
+    expect(ts.rightOffset).toBe(15);
+    expect(ts.lastBarVisible).toBe(true);
+    expect(pending.current).toBeNull();
+  });
+
+  it('keeps the same candles in view when older candles load after scrolling back', () => {
+    const ts = new FakeTimeScale(800);
+    ts.barCount = 1000;
+    ts.rightOffset = -900; // scrolled back near the first bar: a history load starts
+    const pending = { current: null as any };
+    const { syncViewport } = setup(ts, pending);
+    const before = ts.getVisibleLogicalRange()!;
+    pending.current = { oldFirstTime: bars(1500)[500].time, oldLogicalRange: before };
+
+    ts.prependBars(500);
+    syncViewport(true, bars(1500), 1000);
+    ts.flush();
+
+    // Same candles: every logical index moved by the 500 added on the left.
+    expect(ts.getVisibleLogicalRange()!.from).toBeCloseTo(before.from + 500);
+    expect(ts.getVisibleLogicalRange()!.to).toBeCloseTo(before.to + 500);
+    expect(ts.barSpacing).toBeCloseTo(6);
   });
 
   it('keeps a scrolled-back view where it was through a squeeze', () => {

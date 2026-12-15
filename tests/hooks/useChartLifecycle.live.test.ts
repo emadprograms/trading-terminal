@@ -382,25 +382,30 @@ describe('useChartLifecycle live candles', () => {
   });
 
   describe('viewport prepend anchoring', () => {
-    it('shifts the logical range by the number of prepended bars (numeric oldFirstTime)', async () => {
+    it('leaves the view alone when older bars are prepended (the chart keeps the same bars in view)', async () => {
       const day = (i: number) => {
         const d = new Date(Date.UTC(2023, 0, 1) + i * 86400000);
         return d.toISOString().slice(0, 10) + ' 00:00:00';
       };
       const initial = Array.from({ length: 100 }, (_, i) => bar(day(i), 1, 2, 0.5, 1.5));
       const pendingRef = { current: null as any };
-      const { rerender } = renderHook(p => useChartLifecycle(p), {
-        initialProps: baseParams({ timeframe: '1D', chartData: initial, pendingHistoryPrependRef: pendingRef }),
-      });
+      // Same refs on every render, as in ChartUnit: a new container ref would rebuild the chart.
+      const stable = baseParams({ timeframe: '1D', chartData: initial, pendingHistoryPrependRef: pendingRef });
+      const { rerender } = renderHook(p => useChartLifecycle(p), { initialProps: stable });
       await flushHydration();
       h.timeScale.setVisibleLogicalRange.mockClear();
+      h.timeScale.scrollToPosition.mockClear();
 
       const older = Array.from({ length: 50 }, (_, i) => bar(day(i - 50), 1, 2, 0.5, 1.5));
       // useChartData stores the series' first time, which is a unix-seconds number.
       pendingRef.current = { oldFirstTime: sec(day(0)), oldLogicalRange: { from: 0, to: 100 } };
-      rerender(baseParams({ timeframe: '1D', chartData: [...older, ...initial], pendingHistoryPrependRef: pendingRef }));
+      rerender({ ...stable, chartData: [...older, ...initial] });
 
-      expect(h.timeScale.setVisibleLogicalRange).toHaveBeenCalledWith({ from: 50, to: 150 });
+      await flushHydration();
+
+      expect(pendingRef.current).toBeNull();
+      expect(h.timeScale.setVisibleLogicalRange).not.toHaveBeenCalled();
+      expect(h.timeScale.scrollToPosition).not.toHaveBeenCalled();
     });
   });
 

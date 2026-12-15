@@ -392,6 +392,9 @@ export function useChartLifecycle({
     const previousCount = typeof priceSeries.data === 'function'
       ? (priceSeries.data()?.length ?? 0)
       : lastDataCountRef.current;
+    // Where the view was before the new bars land: setData moves the range by any
+    // bars added on the left, so syncViewport needs it from before.
+    const rangeBefore = chart.timeScale().getVisibleLogicalRange();
 
     try {
       priceSeries.setData(formatted.map(({ time, open, high, low, close }) => ({
@@ -416,7 +419,7 @@ export function useChartLifecycle({
 
     chart.priceScale('right').applyOptions({ autoScale: true });
 
-    syncViewport(isSameContext, formatted, previousCount);
+    syncViewport(isSameContext, formatted, previousCount, rangeBefore);
 
     // The series tail is the merged tail, which is never older than the newest
     // live bar, so ticks keep extending the current candle.
