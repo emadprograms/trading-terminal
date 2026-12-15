@@ -32,7 +32,7 @@ interface SettingsMenuProps {
 /**
  * Settings button at the right of the top bar. The button shows DEMO or LIVE so the mode is always
  * in sight. The menu has three sections: Account (demo or live, which account), Appearance
- * (theme) and Orders (for now one group: stop loss and take profit).
+ * (theme, profit and loss in the top bar) and Orders (for now one group: stop loss and take profit).
  */
 export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }) => {
   const [open, setOpen] = useState(false);
@@ -45,6 +45,8 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
   const updateBracketDefaults = useSettingsStore((s) => s.updateBracketDefaults);
   const theme = useWorkspaceStore((s) => s.theme);
   const setTheme = useWorkspaceStore((s) => s.setTheme);
+  const showPnl = useWorkspaceStore((s) => s.showPnl);
+  const setShowPnl = useWorkspaceStore((s) => s.setShowPnl);
   const exampleStop = (EXAMPLE_PRICE * bracketDefaults.stopPercent) / 100;
   const exampleTarget = exampleStop * bracketDefaults.rewardRisk;
   const money = (n: number) => '$' + Number(n.toFixed(2));
@@ -126,6 +128,21 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                   onClick={() => setTheme(t.value)}
                 >
                   {t.label}
+                </button>
+              ))}
+            </div>
+            <span className="settings-label" id="settings-show-pnl">Profit and loss in the top bar</span>
+            <div className="settings-seg" role="radiogroup" aria-labelledby="settings-show-pnl">
+              {[{ value: true, label: 'Show' }, { value: false, label: 'Hide' }].map((o) => (
+                <button
+                  key={o.label}
+                  type="button"
+                  role="radio"
+                  aria-checked={showPnl === o.value}
+                  className={showPnl === o.value ? 'active' : ''}
+                  onClick={() => setShowPnl(o.value)}
+                >
+                  {o.label}
                 </button>
               ))}
             </div>

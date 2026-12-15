@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { accountApi } from '../services/account';
 import { deriveAccountMetrics, formatMoney, type AccountMetrics } from '../lib/accountMetrics';
 import { useSessionStore } from '../store/useSessionStore';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
 
 type AccountData = AccountMetrics & { currency?: string };
 
@@ -11,7 +12,8 @@ export const AccountHeader: React.FC = () => {
   const selectedAccountId = useSessionStore(state => state.selectedAccountId);
   const environment = useSessionStore(state => state.environment);
 
-  const [showPnl, setShowPnl] = useState(true);
+  // Turned on and off in Settings > Appearance.
+  const showPnl = useWorkspaceStore(state => state.showPnl);
 
   const { data, isLoading } = useQuery<AccountData | null>({
     queryKey: ['account', selectedAccountId, environment],
@@ -69,13 +71,6 @@ export const AccountHeader: React.FC = () => {
             {renderMetric('AVAILABLE', money(data?.available))}
             {renderMetric('MARGIN LVL', data?.marginLevel === undefined ? undefined : `${data.marginLevel.toFixed(2)}%`)}
 
-            <button 
-              className={`pnl-toggle ${showPnl ? 'active' : ''}`} 
-              onClick={() => setShowPnl(!showPnl)}
-            >
-              PnL {showPnl ? 'ON' : 'OFF'}
-            </button>
-
             {showPnl && renderMetric('PnL', money(data?.profitLoss), `pnl-value ${(data?.profitLoss ?? 0) >= 0 ? 'pos' : 'neg'}`)}
           </>
         )}
@@ -118,29 +113,6 @@ export const AccountHeader: React.FC = () => {
         }
         .pnl-value.neg {
           color: #ff5252;
-        }
-        .pnl-toggle {
-          background: #222;
-          border: 1px solid #444;
-          color: #888;
-          font-size: 9px;
-          padding: 2px 6px;
-          cursor: pointer;
-          font-family: 'JetBrains Mono', monospace;
-          transition: all 0.2s ease;
-          border-radius: 2px;
-          height: fit-content;
-          align-self: center;
-          margin-top: 8px;
-        }
-        .pnl-toggle:hover {
-          border-color: #666;
-          color: #ccc;
-        }
-        .pnl-toggle.active {
-          border-color: #00f2ff;
-          color: #00f2ff;
-          box-shadow: 0 0 4px rgba(0, 242, 255, 0.2);
         }
       `}</style>
     </div>

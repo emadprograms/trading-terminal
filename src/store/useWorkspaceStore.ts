@@ -9,6 +9,8 @@ interface WorkspaceState {
   groupTickers: Record<string, string>; // group color -> ticker
   timeframes: Record<string, import('../types').Timeframe>; // chartId -> timeframe
   theme: 'light' | 'dark' | 'oled';
+  /** Whether the open profit and loss shows in the top bar. Set in Settings > Appearance. */
+  showPnl: boolean;
 
   // Actions
   setSelectedId: (id: string) => void;
@@ -18,6 +20,7 @@ interface WorkspaceState {
   setTimeframe: (id: string, tf: import('../types').Timeframe) => void;
   cycleTheme: () => void;
   setTheme: (theme: 'light' | 'dark' | 'oled') => void;
+  setShowPnl: (show: boolean) => void;
 }
 
 const validateTicker = (ticker: string): string => {
@@ -40,6 +43,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       groupTickers: { red: 'SPY', blue: 'SPY', green: 'SPY', yellow: 'SPY' },
       timeframes: {},
       theme: 'oled',
+      showPnl: true,
 
       setSelectedId: (id) => set({ selectedId: id }),
       
@@ -109,6 +113,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       
       setTheme: (theme) => set({ theme }),
 
+      setShowPnl: (showPnl) => set({ showPnl }),
+
       cycleTheme: () => {
         set((state) => {
           const nextTheme = state.theme === 'oled' ? 'dark' : state.theme === 'dark' ? 'light' : 'oled';
@@ -119,7 +125,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'workspace-storage', // unique name for localStorage key
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme }),
+      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, showPnl: state.showPnl }),
     }
   )
 );

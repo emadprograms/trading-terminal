@@ -3,6 +3,7 @@ import { http, HttpResponse } from 'msw'
 import { server } from '../../tests/setup'
 import { AccountHeader } from './AccountHeader'
 import { useSessionStore } from '../store/useSessionStore'
+import { useWorkspaceStore } from '../store/useWorkspaceStore'
 import { describe, it, expect, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
@@ -23,6 +24,12 @@ const Wrapper = ({ children }: { children: React.ReactNode }) => {
 describe('AccountHeader', () => {
   beforeEach(() => {
     useSessionStore.getState().clearTokens()
+    useWorkspaceStore.setState({ showPnl: true })
+  })
+
+  it('has no PnL on/off button in the top bar: it lives in Settings', () => {
+    render(<AccountHeader />, { wrapper: Wrapper })
+    expect(screen.queryByRole('button', { name: /PnL/i })).toBeNull()
   })
 
   it('shows no session when not authenticated', () => {
@@ -76,6 +83,17 @@ describe('AccountHeader', () => {
       expect(metric('AVAILABLE')).toBe('$64.66')
       expect(metric('MARGIN LVL')).toBe('329.05%')
       expect(metric('PnL')).toBe('$2.51')
+    })
+
+    it('hides the PnL when it is turned off in Settings', async () => {
+      useWorkspaceStore.setState({ showPnl: false })
+      serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])
+      login()
+      render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      expect(metric('EQUITY')).toBe('$92.89')
+      expect(metric('PnL')).toBeNull()
     })
 
     it('adds open P&L to equity when the payload balance equals the funds alone', async () => {
