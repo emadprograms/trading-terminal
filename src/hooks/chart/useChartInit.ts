@@ -5,6 +5,7 @@ import { BASE_CHART_OPTIONS, DARK_CANDLE_OPTIONS, DARK_CHART_OPTIONS } from '../
 import { usePricePrecision } from '../usePricePrecision';
 import { createRightOffsetKeeper, createZoomKeeper, LIVE_EDGE_RIGHT_OFFSET } from '../../lib/chartZoom';
 import type { Timeframe } from '../../types';
+import { lastBarIndex, seriesIndexRange } from '../../lib/seriesBars';
 
 interface UseChartInitParams {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
@@ -65,10 +66,9 @@ export function useChartInit({
 
         const logicalRange = ts.getVisibleLogicalRange();
         if (logicalRange && priceSeriesRef.current) {
-            const bars = priceSeriesRef.current.data();
-            if (bars.length > 0) {
-                const lastBarIndex = bars.length - 1;
-                const newAtEnd = logicalRange.to >= lastBarIndex - 0.5;
+            const lastIndex = lastBarIndex(priceSeriesRef.current);
+            if (lastIndex !== null) {
+                const newAtEnd = logicalRange.to >= lastIndex - 0.5;
                 const scale = chart.priceScale('right');
                 const autoScale = typeof scale.options === 'function' ? scale.options().autoScale : true;
                 onViewStateChange(newAtEnd, autoScale !== false);
@@ -80,11 +80,11 @@ export function useChartInit({
         if (!priceSeriesRef.current) return;
         const ts = chart.timeScale();
         const logicalRange = ts.getVisibleLogicalRange();
-        const bars = priceSeriesRef.current.data();
+        // Was series.data(): a copy of every bar, four times a second on every chart.
+        const lastIndex = lastBarIndex(priceSeriesRef.current);
         let isAtEnd = true;
-        if (logicalRange && bars.length > 0) {
-            const lastBarIndex = bars.length - 1;
-            isAtEnd = logicalRange.to >= lastBarIndex - 0.5;
+        if (logicalRange && lastIndex !== null) {
+            isAtEnd = logicalRange.to >= lastIndex - 0.5;
         }
         const scale = chart.priceScale('right');
         const autoScale = typeof scale.options === 'function' ? scale.options().autoScale : true;
@@ -137,12 +137,14 @@ export function useChartInit({
       const ts = chart.timeScale();
       return typeof ts.scrollPosition === 'function' ? ts.scrollPosition() : NaN;
     };
-    const barCountNow = () => (typeof priceSeries.data === 'function' ? priceSeries.data().length : 0);
+    const barCountNow = () => {
+      const range = seriesIndexRange(priceSeries);
+      return range ? range.last - range.first + 1 : 0;
+    };
 
     const resizeObserver = new ResizeObserver(entries => {
       if (entries.length === 0 || entries[0].target !== chartContainerRef.current) return;
       const newRect = entries[0].contentRect;
-      console.log(`[useChartInit] Resize: ${newRect.width}x${newRect.height} for ${ticker}`);
       const bars = barCountNow();
       zoomKeeper.beforeResize(widthNow(), barSpacingNow());
       offsetKeeper.beforeResize(widthNow(), barSpacingNow(), rightOffsetNow(), bars);

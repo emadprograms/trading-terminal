@@ -32,7 +32,7 @@ const axisWidth = (chart: IChartApi | null | undefined): number => {
  * X deletes the alert (and so its line).
  *
  * The chart pans and rescales without telling React, so the buttons are
- * positioned imperatively: on every alert change and on each animation frame
+ * positioned imperatively: on every alert change and after each chart paint
  * while this chart has alerts.
  */
 export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ chartContainerRef, priceSeriesRef, chartRef, ticker }) => {
@@ -57,6 +57,8 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
     if (!levels) return;
     const byId = new Map(active.map((a) => [a.id, a.targetPrice]));
 
+    // Last styles written to each tab, so an unchanged tab is not touched again.
+    const written = new WeakMap<HTMLDivElement, { display: string; top: string; height: string; right: string }>();
     const place = () => {
       const series = priceSeriesRef.current;
       const height = chartContainerRef.current?.clientHeight ?? 0;
@@ -65,18 +67,56 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
         const price = byId.get(id);
         const y = price !== undefined && typeof series?.priceToCoordinate === 'function' ? series.priceToCoordinate(price) : null;
         const visible = y !== null && y !== undefined && Number.isFinite(y) && y >= 0 && (height === 0 || y <= height);
-        chip.style.display = visible ? 'flex' : 'none';
+        const prev = written.get(chip);
+        const next = { display: visible ? 'flex' : 'none', top: prev?.top ?? '', height: prev?.height ?? '', right: prev?.right ?? '' };
         if (visible) {
           // Same box as the alert's price label on the axis.
           const box = priceLabelBox(y);
-          chip.style.top = `${box.top}px`;
-          chip.style.height = `${box.height}px`;
-          chip.style.right = right;
+          next.top = `${box.top}px`;
+          next.height = `${box.height}px`;
+          next.right = right;
         }
+        if (prev?.display !== next.display) chip.style.display = next.display;
+        if (visible) {
+          if (prev?.top !== next.top) chip.style.top = next.top;
+          if (prev?.height !== next.height) chip.style.height = next.height;
+          if (prev?.right !== next.right) chip.style.right = next.right;
+        }
+        written.set(chip, next);
       }
     };
 
     place();
+
+    // Follow the chart: re-place the tabs each time the chart paints (pan, zoom, rescale,
+    // resize, a new price). This used to run on every animation frame, 60 times a second per
+    // chart with an alert, even with nothing moving.
+    const series = priceSeriesRef.current;
+    if (series && typeof series.attachPrimitive === 'function') {
+      let queued = false;
+      const follower = {
+        // Called inside the chart's paint: place right after it, once the scale is final.
+        updateAllViews: () => {
+          if (queued) return;
+          queued = true;
+          queueMicrotask(() => {
+            queued = false;
+            place();
+          });
+        },
+        paneViews: () => [],
+      };
+      series.attachPrimitive(follower);
+      return () => {
+        try {
+          series.detachPrimitive(follower);
+        } catch {
+          // chart already removed
+        }
+      };
+    }
+
+    // No chart series to follow yet (or a test double): poll each frame as before.
     let frame = 0;
     const raf = typeof window !== 'undefined' ? window.requestAnimationFrame : undefined;
     const tick = () => {

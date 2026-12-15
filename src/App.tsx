@@ -46,7 +46,6 @@ export default function App() {
     resetLogin
   } = useSession(tickers);
 
-  console.log('[StabilityTrace] App Rendering, isLoggingIn:', isLoggingIn, 'isAuthenticated:', isAuthenticated);
 
   // The remote watchlist needs a session: syncing before login only produced a
   // 401 that raced the auto-login.

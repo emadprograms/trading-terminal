@@ -4,7 +4,8 @@ import { useWatchlistStore, MAX_SYMBOLS } from '../store/useWatchlistStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { useDebounce } from '../hooks/useDebounce';
-import { usePrecisionLookup } from '../hooks/usePricePrecision';
+import { useMarketDetails } from '../hooks/usePricePrecision';
+import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore';
 import { marketApi } from '../services/market';
 import { MarketSearchResult } from '../types';
 
@@ -18,8 +19,9 @@ export const Watchlist: React.FC = () => {
   
   const debouncedSearchTerm = useDebounce(newSymbol, 1000);
   const { symbols, addSymbol, removeSymbol, reorderSymbols, markedSymbols, toggleMark } = useWatchlistStore();
-  const prices = usePriceStore((state) => state.prices);
-  const precisionFor = usePrecisionLookup(symbols);
+  // Prices are read by each row's WatchlistQuote: a tick re-renders that row's two numbers,
+  // not the whole list.
+  useMarketDetails(symbols);
   const { selectedId, setTicker } = useWorkspaceStore();
 
   const [draggedSymbol, setDraggedSymbol] = useState<string | null>(null);
@@ -241,8 +243,6 @@ export const Watchlist: React.FC = () => {
           </div>
         ) : (
           symbols.map((symbol) => {
-            const price = prices[symbol];
-            const precision = precisionFor(symbol, price?.bid, price?.ask);
             const isMarked = markedSymbols?.includes(symbol) || false;
             const isDragOver = dragOverSymbol === symbol;
             const isDragging = draggedSymbol === symbol;
@@ -300,14 +300,7 @@ export const Watchlist: React.FC = () => {
                   {symbol}
                 </div>
                 
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginRight: '4px', minWidth: '45px' }}>
-                  <span style={{ fontSize: '12px', color: price ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
-                    {price ? price.bid.toFixed(precision) : '---'}
-                  </span>
-                  <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
-                    {price ? price.ask.toFixed(precision) : '---'}
-                  </span>
-                </div>
+                <WatchlistQuote symbol={symbol} />
                 
                 <button
                   onClick={(e) => {
@@ -345,3 +338,19 @@ export const Watchlist: React.FC = () => {
     </div>
   );
 };
+
+/** Bid over ask for one symbol. Subscribes to that symbol's quote only. */
+const WatchlistQuote: React.FC<{ symbol: string }> = React.memo(({ symbol }) => {
+  const price = usePriceStore((state) => state.prices[symbol]);
+  const precision = useInstrumentStore((state) => selectPrecision(state, symbol, price?.bid, price?.ask));
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginRight: '4px', minWidth: '45px' }}>
+      <span style={{ fontSize: '12px', color: price ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+        {price ? price.bid.toFixed(precision) : '---'}
+      </span>
+      <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
+        {price ? price.ask.toFixed(precision) : '---'}
+      </span>
+    </div>
+  );
+});

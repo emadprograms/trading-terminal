@@ -21,7 +21,7 @@ import { useChartInit } from './chart/useChartInit';
 import { useChartPlugins } from './chart/useChartPlugins';
 import { useChartDrawings } from './chart/useChartDrawings';
 import { useChartViewport } from './chart/useChartViewport';
-import { usePriceStore } from '../store/usePriceStore';
+import { usePriceStore, type PriceData } from '../store/usePriceStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useTradeStore } from '../store/useTradeStore';
 import { useInstrumentStore } from '../store/useInstrumentStore';
@@ -541,9 +541,17 @@ export function useChartLifecycle({
   useEffect(() => {
     if (!initPriceSeriesRef.current || !isHydrated) return;
 
+    // The store notifies on every symbol's tick. Moving a line repaints the whole chart, so only
+    // this chart's own new quote (or a theme change) touches the lines; other symbols' ticks no
+    // longer repaint every chart.
+    let lastQuote: PriceData | undefined;
+    let lastTheme = themeRef.current;
     const unsubscribe = usePriceStore.subscribe((state) => {
       const priceData = state.prices[ticker];
       if (!priceData || !initPriceSeriesRef.current) return;
+      if (priceData === lastQuote && themeRef.current === lastTheme) return;
+      lastQuote = priceData;
+      lastTheme = themeRef.current;
 
       const { bid, ask } = priceData;
       

@@ -11,6 +11,7 @@ import type {
     Coordinate
 } from 'lightweight-charts';
 import type { ChartTarget, ChartScope } from '../types';
+import { barReader } from './seriesBars';
 
 export interface HorizontalRay {
     price: number;
@@ -151,29 +152,34 @@ export class HorizontalRayPlugin implements ISeriesPrimitive<Time> {
      * drawing one bar right whenever targetTime fell in the 2nd half of a bucket.
      */
     _getClosestX(targetTime: Time, timeScale: ITimeScaleApi<Time>): Coordinate | null {
-        const data = this._series!.data();
-        if (!data || data.length === 0) return null;
+        // Runs on every paint: read bars one at a time instead of copying the whole series.
+        const { bar, range } = barReader(this._series! as any);
+        if (!range) return null;
+        const first = bar(range.first);
+        const last = bar(range.last);
+        if (!first || !last) return null;
 
-        const firstTime = data[0].time;
-        const lastTime = data[data.length - 1].time;
+        const firstTime = first.time;
+        const lastTime = last.time;
 
         if (targetTime < firstTime) return -10000 as Coordinate;
         if (targetTime >= lastTime) return timeScale.timeToCoordinate(lastTime);
 
         // Binary search for the last bar with time <= targetTime.
-        let lo = 0;
-        let hi = data.length - 1;
-        let idx = 0;
+        let lo = range.first;
+        let hi = range.last;
+        let found: Time = firstTime;
         while (lo <= hi) {
             const mid = (lo + hi) >> 1;
-            if (data[mid].time <= targetTime) {
-                idx = mid;
+            const midBar = bar(mid);
+            if (midBar && midBar.time <= targetTime) {
+                found = midBar.time;
                 lo = mid + 1;
             } else {
                 hi = mid - 1;
             }
         }
 
-        return timeScale.timeToCoordinate(data[idx].time);
+        return timeScale.timeToCoordinate(found);
     }
 }

@@ -126,10 +126,6 @@ export function useChartData({
     if (onTimeframeChange) onTimeframeChange(id, timeframe);
   }, [timeframe, id, onTimeframeChange]);
 
-  if (typeof window !== 'undefined') {
-    console.log(`BROWSER: useChartData eval - ticker: ${ticker}, timeframe: ${timeframe}, showEth: ${showEth}, id: ${id}`);
-  }
-
   // Force re-render when syncCoordinator finishes background fetching
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -397,12 +393,9 @@ export function useChartData({
 
     if (timeframe === '1D' && regularHoursOnly) {
       const intraday = syncCoordinator.getCache(ticker, '30min');
-      if (typeof window !== 'undefined') console.log("INTRADAY CACHE LENGTH:", intraday?.length);
       if (intraday && intraday.length > 0) {
         const rthIntraday = intraday.filter(b => b.session === 'RTH');
-        if (typeof window !== 'undefined') console.log("RTH INTRADAY LENGTH:", rthIntraday.length);
         const accurateRecentDaily = resampleData(rthIntraday, '1D');
-        if (typeof window !== 'undefined') console.log("ACCURATE RECENT DAILY:", JSON.stringify(accurateRecentDaily));
         if (accurateRecentDaily.length > 0) {
           const oldestAccurateTime = accurateRecentDaily[0].time;
           boundaryTime = oldestAccurateTime;

@@ -42,8 +42,15 @@ export function TradeBadge({
   largeMarker = false
 }: TradeBadgeProps) {
   const px = (n: number) => `${Math.round(n * scale * 10) / 10}px`;
-  const currentPriceData = usePriceStore((state) => state.prices[marker.epic]);
-  const currentPrice = marker.direction === 'BUY' ? currentPriceData?.bid : currentPriceData?.ask;
+  // Only a position's badge shows a live figure (its P&L). Order, SL and TP badges don't read the
+  // price, so they no longer re-render on every tick. Selecting the side's number (not the quote)
+  // also skips ticks that only moved the other side.
+  const tracksPrice = marker.type === 'POSITION';
+  const currentPrice = usePriceStore((state) => {
+    if (!tracksPrice) return undefined;
+    const quote = state.prices[marker.epic];
+    return marker.direction === 'BUY' ? quote?.bid : quote?.ask;
+  });
   // The P&L below is price difference x size: in the instrument's currency. The
   // chart showing the badge has already asked for its market details.
   const currency = useInstrumentCurrency(marker.epic);

@@ -274,7 +274,10 @@ body {
   background: var(--bg-card);
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 10px;
-  backdrop-filter: var(--glass-blur);
+  /* Was backdrop-filter: blur(12px). The card's background is solid, so the blur never showed,
+     but the browser still redid it each time a chart inside redrew. isolation keeps the card
+     its own layer for stacking, as the blur did. */
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   overflow: hidden;
