@@ -76,11 +76,20 @@ export function evaluateDealAction(kind: DealActionKind, dealId: string, confirm
 
   const accepted = status === 'ACCEPTED';
   if (kind === 'amend') return { verdict: accepted ? 'ACCEPTED' : 'INCONCLUSIVE' };
-  if (kind === 'cancel') return { verdict: accepted || REMOVED_STATUSES.has(status) ? 'ACCEPTED' : 'INCONCLUSIVE' };
 
   const own = affectedDeals.filter(d => d.dealId === dealId);
   const affected = (own.length ? own : affectedDeals).map(d => d.status).filter((s): s is string => !!s);
   const statuses = affected.length ? affected : [positionStatus].filter((s): s is string => !!s);
+
+  if (kind === 'cancel') {
+    if (!accepted && !REMOVED_STATUSES.has(status)) return { verdict: 'INCONCLUSIVE' };
+    // Capital.com answers a cancel under the working order's own dealReference, which already
+    // reads ACCEPTED (status OPEN) from the placement. Seen on Demo: the same reference reads
+    // status OPEN after placing and DELETED after the cancel. Only a removal proves the cancel.
+    if (accepted && statuses.length > 0 && statuses.every(s => NOT_CLOSING_STATUSES.has(s))) return { verdict: 'INCONCLUSIVE' };
+    return { verdict: 'ACCEPTED' };
+  }
+
   if (status === 'PARTIALLY_CLOSED' || statuses.includes('PARTIALLY_CLOSED')) return { verdict: 'PARTIAL' };
   if (!accepted && !REMOVED_STATUSES.has(status)) return { verdict: 'INCONCLUSIVE' };
   // Accepted, but it opened or amended something instead of closing (e.g. a counter-order that

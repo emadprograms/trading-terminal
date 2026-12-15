@@ -1,6 +1,5 @@
 import { useSessionStore } from '../store/useSessionStore';
 import { usePriceStore } from '../store/usePriceStore';
-import { useTradeStore } from '../store/useTradeStore';
 
 // WebSocket readyState values (spelled out so test doubles without the static
 // constants still compare correctly).
@@ -12,8 +11,12 @@ const STREAMING_URL = 'wss://api-streaming-capital.backend-capital.com/connect';
 const BATCH_WINDOW_MS = 50;
 /** A connection must stay up this long before the reconnect backoff resets. */
 const STABLE_CONNECTION_MS = 10_000;
-/** Capital.com drops idle streaming sessions after ~10 minutes; ping well inside that. */
-const STREAMING_PING_INTERVAL_MS = 5 * 60 * 1000;
+/**
+ * Capital.com closes a streaming connection after 5 minutes with no messages in either
+ * direction (open-api.capital.com, "Do you have any limitations on your API?"). Pinging exactly
+ * every 5 minutes raced that cut-off on quiet markets; ping well inside it.
+ */
+const STREAMING_PING_INTERVAL_MS = 4 * 60 * 1000;
 
 const noop = () => {};
 
@@ -162,7 +165,9 @@ class WebSocketManager {
       this.sendPing();
       this.startPingInterval();
 
-      this.subscribeToConfirmations();
+      // No trade confirmations here: Capital.com streams only market data (marketData.*,
+      // OHLCMarketData.*, ping) and refuses confirms.subscribe with BAD_REQUEST. Order outcomes
+      // are read from GET /confirms right after each order (useTradeStore / dealTracker).
 
       // Auto-resubscribe to active epics upon (re)connection
       Array.from(this.activeEpics.keys()).forEach(epic => {
@@ -284,19 +289,6 @@ class WebSocketManager {
     });
   }
 
-  private subscribeToConfirmations(): void {
-    const { cst, securityToken } = this.getTokens();
-    if (!cst || !securityToken) return;
-
-    this.send({
-      destination: 'confirms.subscribe',
-      correlationId: crypto.randomUUID(),
-      cst,
-      securityToken,
-      payload: {}
-    });
-  }
-
   public handleMessage(data: string): void {
     try {
       const message = JSON.parse(data);
@@ -316,12 +308,10 @@ class WebSocketManager {
         usePriceStore.getState().updatePrice(epic, bid, ofr, timestamp);
       }
 
-      if (message.destination === 'confirms' && message.payload) {
-        useTradeStore.getState().handleConfirmation(message.payload);
-      }
-      
       if (message.status === 'ERROR' || message.type === 'error') {
-        console.error('[WSManager] API Error:', message.errorCode || message.message);
+        // Capital.com puts the code in the payload: {"status":"ERROR","payload":{"errorCode":...}}
+        const code = message.payload?.errorCode || message.errorCode || message.message || 'unknown error';
+        console.error(`[WSManager] API Error on ${message.destination || 'request'} (correlationId ${message.correlationId ?? 'none'}): ${code}`);
       }
     } catch (e) {
       console.error('[WSManager] Failed to parse message:', e);
