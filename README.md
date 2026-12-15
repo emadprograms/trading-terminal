@@ -1,4 +1,3 @@
-<!-- generated-by: gsd-doc-writer -->
 # Trading Terminal
 
 A keyboard-driven live market terminal for trading a Capital.com account (Demo or Live), run entirely on your own machine.
@@ -78,6 +77,15 @@ The server refuses every `LIVE` request (login included) with HTTP 403 unless `A
 - The `Host` header must be `localhost`, `127.0.0.1` or `[::1]`, and the `Origin`, when sent, must match it. No CORS access is granted.
 - Each handler forwards only the broker methods and paths the app uses. A new broker call must be added to the `ROUTES` list of its `api/*.ts` handler.
 - `VITE_CAPITAL_*` and `VITE_CF_ACCESS_*` variables are withheld from `import.meta.env`, so client code cannot read them.
+
+## Screen Layout
+
+- **Charts** fill the middle. Each chart has its own header with the ticker, timeframe and trade controls.
+- **Left bar:** the chart layout picker and Settings sit at its bottom. Settings has Account (DEMO or LIVE), Appearance (theme, profit and loss on or off) and Orders (default stop loss and take profit).
+- **Bottom bar:** Orders, Alerts and Log tabs on the left (each opens a resizable panel), the account figures in the middle, and the connection dot and clock on the right. The dot is lit when the session and price stream are both up; hover it to see `Online` or `Disconnected`.
+- **Right rail:** Order and Watchlist tabs. One panel opens at a time, and you can drag its left edge to resize it (double-click resets).
+
+Charts shade the pre-market, after-hours and overnight sessions.
 
 ## Keyboard Shortcuts
 
@@ -160,4 +168,4 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together
 
 ## License
 
-MIT <!-- VERIFY: MIT license; the repository has no LICENSE file and package.json has no license field -->
+Private project. There is no license file.

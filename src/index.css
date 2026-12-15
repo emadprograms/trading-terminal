@@ -136,7 +136,7 @@ body {
   position: relative;
   flex: 1;
   width: 100%;
-  /* Fills the space between the top bar and the bottom bar (main-content is a flex column). */
+  /* Fills the space above the bottom bar (main-content is a flex column). */
   min-height: 0;
   padding: 2px;
   display: grid;
@@ -918,7 +918,7 @@ select:focus, input:focus {
 
 .layout-icon.l4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
 
-/* --- Chart layout picker (top bar): one button with the current grid, opening the list --- */
+/* --- Chart layout picker (left bar): one button with the current grid, opening the list --- */
 .layout-picker {
   position: relative;
   display: flex;
@@ -2276,7 +2276,7 @@ button.alert-side-tag:hover {
 .gutter-v.gutter-overlay { transform: translateX(-50%); }
 .gutter-h.gutter-overlay { transform: translateY(-50%); }
 
-/* --- Settings (top bar): button with the DEMO / LIVE mode and a gear, opening the menu --- */
+/* --- Settings (left bar): button with the DEMO / LIVE mode and a gear, opening the menu --- */
 .settings-button {
   display: inline-flex;
   align-items: center;

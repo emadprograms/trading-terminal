@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { TradePlugin, type ChartMarker } from '../../src/lib/TradePlugin';
 
 /**
- * Regression tests for chart-execution-markers (.planning/debug/chart-execution-markers.md)
+ * Regression tests for chart-execution-markers
  *
  * The harness mimics the parts of lightweight-charts 4.2 the plugin uses:
  * - timeScale().timeToCoordinate(t) returns null unless t is EXACTLY a bar time (LWC 4.2 semantics)

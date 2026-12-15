@@ -1,9 +1,8 @@
-<!-- generated-by: gsd-doc-writer -->
 # API
 
 The API of Trading Terminal is a local proxy in front of the Capital.com REST API. The Vite server (`npm run dev` or `npm start`) serves it on the same origin as the app, by default at `http://127.0.0.1:3001/api`. The handlers are the files in `api/*.ts`; the hosting layer is in `scripts/`.
 
-Apart from `/api/config`, the proxy defines no data model of its own. It checks a request, adds the API key, forwards it to the broker and streams the broker's answer back. Request and response fields described here are the ones this repository sends, validates or reads. For the full broker schemas, see the Capital.com API documentation. <!-- VERIFY: Capital.com publishes REST API documentation describing the full request and response schemas for the endpoints listed here -->
+Apart from `/api/config`, the proxy defines no data model of its own. It checks a request, adds the API key, forwards it to the broker and streams the broker's answer back. Request and response fields described here are the ones this repository sends, validates or reads. For the full broker schemas, see the Capital.com API documentation.
 
 Live prices are not part of this API. The browser connects to the broker's streaming WebSocket directly (see [ARCHITECTURE.md](ARCHITECTURE.md)).
 
@@ -336,7 +335,7 @@ Errors from Capital.com keep the broker's status and body. The proxy does not re
 
 ## Rate limits
 
-The local proxy applies no rate limiting, and `package.json` includes no rate-limiting library. Limits are those of the broker, and an HTTP 429 from it is passed through. <!-- VERIFY: Capital.com request rate limits for the session, trading and market-data endpoints, for both demo and live APIs -->
+The local proxy applies no rate limiting, and `package.json` includes no rate-limiting library. Limits are those of the broker, and an HTTP 429 from it is passed through.
 
 The app handles throttling in a few places:
 

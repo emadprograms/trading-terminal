@@ -5,18 +5,6 @@ dist/
 dist-ssr/
 *.local
 
-# Assets
-sql-wasm.wasm
-
-
-# Python
-venv/
-__pycache__/
-*.pyc
-
-# Local Database (Avoid 100MB limit issues)
-backend/**/*.db
-
 # Env
 .env
 .env.local
@@ -24,26 +12,17 @@ backend/**/*.db
 .env.test.local
 .env.production.local
 
-# Backends
-backend/**/__pycache__/
-backend/**/venv/
-scratch.py
-
-# System
+# System and editor
 .DS_Store
-.antigravitycli/4293a9f9-20d1-4191-99ff-428733621050.json
-vscode_cli.tar.gz
-code
-.antigravitycli/70dabff0-8fd2-45d0-9629-dab343630c8b.json
 .vscode/
 
-# GSD Agent settings
+# Agent tools (local only)
 .agents/
+.antigravitycli/
+.planning/
+.claude/worktrees/
 
-# Scratch files
+# Scratch and test output
 scratch/
 .playwright/
 trace_output/
-
-# Claude Code agent worktrees (full local copies of this repo)
-.claude/worktrees/

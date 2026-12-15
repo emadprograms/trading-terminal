@@ -1,4 +1,3 @@
-<!-- generated-by: gsd-doc-writer -->
 # Testing
 
 `npm test` runs Vitest only and is the everyday command. A bare `npx playwright test` runs only the `mocked` Playwright project, in which broker traffic that a spec does not mock is blocked.
@@ -258,4 +257,4 @@ No coverage threshold configured. `vitest.config.ts` has no `coverage` section, 
 
 ## CI integration
 
-No workflow runs the tests. The only file in `.github/workflows/` is `vscode_tunnel.yml`, a manually triggered development environment with no test step. Run `npm test` locally before submitting changes.
+There is no CI. Run `npm test` and `npm run build` locally before merging changes.

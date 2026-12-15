@@ -1,4 +1,3 @@
-<!-- generated-by: gsd-doc-writer -->
 # Development
 
 How to set up, change and check Trading Terminal on your own machine. The app is hosted locally only. See the [README](../README.md) for what it does, [ARCHITECTURE.md](ARCHITECTURE.md) for how it fits together and [CONFIGURATION.md](CONFIGURATION.md) for every setting.
@@ -101,10 +100,6 @@ Keep secrets in variables without the `VITE_` prefix. Vite exposes `VITE_` varia
 
 Read [Trading safety rules](ARCHITECTURE.md#trading-safety-rules) before changing `src/store/` or `src/services/`. In particular: a close must not open an opposite position, non-idempotent requests are not blindly re-sent, and a failed read is not an empty account.
 
-### Repository root
-
-The loose scripts, patches and JSON files at the repository root (such as `fix_all.ts`, `scratch_probe.sh` and `evolve.patch`) are not referenced by the app or its Vite and Vitest configuration. They are not part of the development workflow.
-
 ## Testing during development
 
 ```bash
@@ -157,13 +152,13 @@ A `500` with `"message": "API key not configured"` means no API key is set for t
 
 ## Branch conventions
 
-The default branch is `main`. No branch naming convention is documented; the current working branch, `fix/code-review-sweep`, uses a `<type>/<topic>` form.
+The default branch is `main`. Branches use a `<type>/<topic>` form, for example `fix/close-order` or `chore/repo-cleanup`.
 
 Recent commit messages follow a `type(scope): summary` pattern, for example `fix(close): ...`, `refactor(api): ...`, `docs(debug): ...` and `chore: ...`. Merge commits are written as `merge: summary`.
 
 ## PR process
 
-There is no pull request template, contributing guide or documented review process, and the repository's only GitHub Actions workflow (`vscode_tunnel.yml`) is a manually triggered development environment that does not check changes. Run the checks yourself before opening a pull request:
+There is no pull request template and no CI: nothing runs the checks for you. Run them yourself before merging:
 
 - Branch from `main` and open the pull request against `main`.
 - Run `npm test`, `npx tsc --noEmit` and `npm run build`.

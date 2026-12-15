@@ -13,7 +13,7 @@ import { getSessionType } from './timezones';
  * - 1D: 00:00Z of the trading date. For ET tickers the RTH session (13:30-21:00Z) never crosses
  *   UTC midnight, so the resampled daily bar's UTC date IS the New York trading date.
  *
- * Decisions (see .planning/debug/chart-execution-markers.md):
+ * Decisions:
  * - A fill is only shown if the bar for its bucket exists in the series data (which includes live
  *   candles). It is never snapped to a neighbouring bar.
  * - On RTH-only intraday charts (ETH hidden) of ET tickers, pre/post/overnight fills are hidden:

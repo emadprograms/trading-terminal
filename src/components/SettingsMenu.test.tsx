@@ -72,11 +72,11 @@ describe('SettingsMenu', () => {
     expect(screen.getByTestId('settings-example')).toHaveTextContent('on a $200 stock the stop sits $1.6 away and the target $4.8 away')
   })
 
-  it('turns the profit and loss in the top bar on and off under Appearance', () => {
+  it('turns the profit and loss in the bottom bar on and off under Appearance', () => {
     renderMenu()
     open()
     const appearance = screen.getByRole('region', { name: 'Appearance' })
-    const group = within(appearance).getByRole('radiogroup', { name: 'Profit and loss in the top bar' })
+    const group = within(appearance).getByRole('radiogroup', { name: 'Profit and loss in the bottom bar' })
     expect(within(group).getByRole('radio', { name: 'Show' })).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(within(group).getByRole('radio', { name: 'Hide' }))
     expect(useWorkspaceStore.getState().showPnl).toBe(false)

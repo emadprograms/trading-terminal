@@ -9,7 +9,7 @@ interface WorkspaceState {
   groupTickers: Record<string, string>; // group color -> ticker
   timeframes: Record<string, import('../types').Timeframe>; // chartId -> timeframe
   theme: 'light' | 'dark' | 'oled';
-  /** Whether the open profit and loss shows in the top bar. Set in Settings > Appearance. */
+  /** Whether the open profit and loss shows in the bottom bar. Set in Settings > Appearance. */
   showPnl: boolean;
 
   // Actions

@@ -1,4 +1,3 @@
-<!-- generated-by: gsd-doc-writer -->
 # Getting Started
 
 This guide takes you from a fresh checkout to a running Trading Terminal on your own machine. The app is hosted locally only: one Vite server serves both the UI and the `/api` routes that talk to Capital.com.
@@ -10,7 +9,7 @@ This guide takes you from a fresh checkout to a running Trading Terminal on your
 | Node.js | `>= 22.19.0` on the 22 line, or `>= 24.0.0`. The installed `undici` release (8.4.0) requires `>=22.19.0`, and `jsdom` (used by the tests) does not list Node 23. `package.json` has no `engines` field and there is no `.nvmrc`, so check with `node --version`. |
 | npm | Ships with Node.js. |
 | Git | The app must run from a git checkout with at least one commit, because `vite.config.ts` runs `git rev-parse HEAD` at startup. A ZIP download does not work. |
-| Capital.com account | A Demo account is enough to start. You need your login, password and an API key. <!-- VERIFY: how to create a Capital.com API key and which password it is used with --> |
+| Capital.com account | A Demo account is enough to start. You need your login, password and an API key. |
 
 ## Installation steps
 
@@ -19,8 +18,6 @@ This guide takes you from a fresh checkout to a running Trading Terminal on your
    ```bash
    git clone https://github.com/emadprograms/trading-terminal.git
    ```
-
-   <!-- VERIFY: the remote default branch contains the local API plugin (scripts/vite-api-plugin.ts) and the `npm start` script; the locally known origin/main does not yet include them -->
 
 2. Change into the project directory:
 
@@ -56,7 +53,7 @@ This guide takes you from a fresh checkout to a running Trading Terminal on your
 
 2. Open http://127.0.0.1:3001 in your browser. If Vite prints a different port, use the URL it prints.
 
-3. The app starts in the DEMO environment and logs in automatically. When the session and the price stream are both connected, the status indicator in the header changes from `DISCONNECTED` to `ONLINE`.
+3. The app starts in the DEMO environment and logs in automatically. When the session and the price stream are both connected, the connection dot on the right of the bottom bar lights up. Hover it to see `Online` or `Disconnected`.
 
 Order shortcuts and trade buttons act on your broker account, including the demo account. Keyboard trade shortcuts send orders with no confirmation step, so read the [keyboard shortcuts](../README.md#keyboard-shortcuts) before pressing keys over a chart.
 
@@ -82,7 +79,7 @@ Run `node --version`. Versions below `22.19.0` do not meet the `undici` requirem
 
 `vite.config.ts` calls `git rev-parse HEAD`. Make sure `git` is on your `PATH` and that the folder is a clone (or an initialised repository with at least one commit).
 
-### The header stays `DISCONNECTED` or shows `No Active Session`
+### The connection dot stays off, or the bottom bar shows `No Active Session`
 
 The login did not succeed. Check the following:
 

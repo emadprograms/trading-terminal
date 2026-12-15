@@ -1,7 +1,7 @@
 /**
  * Pure reconciliation helpers for useTradeStore.syncPositions / syncExecutions.
  *
- * Invariants (see .planning/debug/position-sync-integrity):
+ * Invariants:
  *  - A broker snapshot only replaces local state when the read succeeded.
  *  - Fills (executions) are never inferred from "missing in a snapshot"; they come
  *    from activity history or from locally confirmed closes.

@@ -1,5 +1,5 @@
 /**
- * Regression tests for local-api-hardening, item 1 (.planning/debug/local-api-hardening.md):
+ * Regression tests for local-api-hardening, item 1:
  * /api injects the owner's credentials, so only the app itself may reach it.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';

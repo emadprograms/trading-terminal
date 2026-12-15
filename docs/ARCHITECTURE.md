@@ -1,4 +1,3 @@
-<!-- generated-by: gsd-doc-writer -->
 # Architecture
 
 ## System overview
@@ -146,11 +145,12 @@ Session tokens (`useSessionStore`), live prices, candle history, executions and 
 |---|---|
 | `trade-storage` | Positions and pending orders (finished orders are pruned) |
 | `trade-storage-owner` | Environment and account that `trade-storage` belongs to |
-| `workspace-storage` | Chart tickers, link groups, timeframes, theme |
-| `trading-terminal-settings` | Per-symbol order and chart settings |
+| `workspace-storage` | Chart tickers, link groups, timeframes, theme, profit and loss on or off |
+| `trading-terminal-settings` | Per-symbol order and chart settings, default stop loss and take profit, right panel width and which right panel is open |
 | `watchlist-storage` | Watchlist state, including changes waiting to sync |
 | `price-alerts` | Price alerts |
 | `lastUsedTicker` | Last session ticker |
+| `bottomPanelHeight` | Height of the open bottom bar panel |
 
 API keys and the environment-supplied login credentials stay in the server process.
 
@@ -161,7 +161,7 @@ API keys and the environment-supplied login credentials stay in the server proce
 ├── api/          Broker proxy handlers, one per /api/<name>
 ├── scripts/      Vite plugin, API middleware, router, request guard, client-env filter
 ├── src/
-│   ├── components/   React views: chart workspace, sidebar panels, header controls
+│   ├── components/   React views: chart workspace, left bar, bottom bar, right dock
 │   ├── hooks/        Composition of chart, session, keyboard and trade-overlay behaviour
 │   │   └── chart/    Chart init, plugins, drawings, viewport, alert lines
 │   ├── store/        Zustand stores and the trade reconciliation helpers
@@ -179,7 +179,7 @@ API keys and the environment-supplied login credentials stay in the server proce
 - **`scripts/` holds the hosting layer.** The middleware, router, guard and env filter are kept apart from the Vite plugin wiring so they can be tested on their own.
 - **`src/store/` and `src/lib/` hold the logic**, with pure helpers (`tradeSync.ts`, `orderConfirmation.ts`) split out of the trade store.
 - **Tests live in two places:** next to the source (`*.test.ts`, `*.test.tsx`) and under `tests/`.
-- **Not part of the application:** `dist/` is build output, `.github/workflows/vscode_tunnel.yml` is a manually triggered development-environment workflow, and the loose scripts, patches and JSON files at the repository root are not referenced by the app or its Vite and Vitest configuration.
+- **Not part of the application:** `dist/` is build output.
 
 `vite.config.ts` runs `git rev-parse HEAD` to stamp a commit hash into `index.html`, so the server and build expect a Git checkout.
 

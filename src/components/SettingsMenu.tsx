@@ -32,7 +32,7 @@ interface SettingsMenuProps {
 /**
  * Settings button at the bottom of the left bar. The button shows DEMO or LIVE so the mode is always
  * in sight. The menu has three sections: Account (demo or live, which account), Appearance
- * (theme, profit and loss in the top bar) and Orders (for now one group: stop loss and take profit).
+ * (theme, profit and loss in the bottom bar) and Orders (for now one group: stop loss and take profit).
  */
 export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }) => {
   const [open, setOpen] = useState(false);
@@ -131,7 +131,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                 </button>
               ))}
             </div>
-            <span className="settings-label" id="settings-show-pnl">Profit and loss in the top bar</span>
+            <span className="settings-label" id="settings-show-pnl">Profit and loss in the bottom bar</span>
             <div className="settings-seg" role="radiogroup" aria-labelledby="settings-show-pnl">
               {[{ value: true, label: 'Show' }, { value: false, label: 'Hide' }].map((o) => (
                 <button

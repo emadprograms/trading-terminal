@@ -1,4 +1,3 @@
-<!-- generated-by: gsd-doc-writer -->
 # Configuration
 
 Trading Terminal is hosted locally only. The Vite server (`npm run dev` or `npm start`) serves both the app and the `/api` handlers in `api/*.ts`, which add your Capital.com API key and login credentials on the server side before calling the broker. Configuration consists of environment variables, a few TypeScript config files, and settings the app stores in the browser.
@@ -26,14 +25,14 @@ A variable already set in the shell, even to an empty string, takes precedence o
 | `CAPITAL_API_KEY_LIVE` | Required for LIVE, unless `CAPITAL_API_KEY` is set | none | Capital.com API key for LIVE requests. |
 | `CAPITAL_API_KEY` | Optional | none | Fallback key, used for whichever environment has no specific key. |
 | `CAPITAL_USER` | Needed for the app's automatic login and re-login | none | Login identifier, added to `POST /session` when the request carries none. |
-| `CAPITAL_PASSWORD` | Needed for the app's automatic login and re-login | none | Login password, added the same way. <!-- VERIFY: CAPITAL_PASSWORD is the password associated with the Capital.com API key --> |
+| `CAPITAL_PASSWORD` | Needed for the app's automatic login and re-login | none | Login password, added the same way. |
 | `VITE_CAPITAL_USER` | Optional | none | Fallback for `CAPITAL_USER`. |
 | `VITE_CAPITAL_PASSWORD` | Optional | none | Fallback for `CAPITAL_PASSWORD`. |
 | `ALLOW_LIVE_TRADING` | Required for LIVE | LIVE refused | LIVE requests are served only when the value is exactly `true`. |
-| `VITE_CF_ACCESS_CLIENT_ID` | Optional | none | If set, sent to the broker URL as the `CF-Access-Client-Id` header. <!-- VERIFY: Cloudflare Access service tokens are needed only if something between this machine and Capital.com requires them --> |
+| `VITE_CF_ACCESS_CLIENT_ID` | Optional | none | If set, sent to the broker URL as the `CF-Access-Client-Id` header. |
 | `VITE_CF_ACCESS_CLIENT_SECRET` | Optional | none | If set, sent as the `CF-Access-Client-Secret` header. |
 
-There is one `CAPITAL_USER` / `CAPITAL_PASSWORD` pair for both DEMO and LIVE. Only the API key can differ by environment. <!-- VERIFY: how to create Capital.com API keys, and whether one login and key work for both demo and live accounts -->
+There is one `CAPITAL_USER` / `CAPITAL_PASSWORD` pair for both DEMO and LIVE. Only the API key can differ by environment.
 
 ### Minimal `.env.local`
 
@@ -109,8 +108,6 @@ preview: {
 ```
 
 `strictPort` is not set, so Vite can pick another port if 3001 is busy. Playwright expects 3001.
-
-The repository also has a manually triggered GitHub Actions workflow, `.github/workflows/vscode_tunnel.yml`, which opens a remote development session and does not deploy the app. It takes a `duration` input (default `2h`) and references the secrets `master_pat_token` and `GEMINI_API_KEY`. <!-- VERIFY: these two secrets are configured in the GitHub repository settings -->
 
 ## Required vs optional settings
 
