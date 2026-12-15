@@ -98,10 +98,10 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     expect(useAlertStore.getState().alerts.map((a) => a.targetPrice)).toEqual([1.2, 1.1]);
   });
 
-  it('is orange like the alert line', () => {
+  it('is the same dull orange as the alert line', () => {
     const ref: SeriesRef = { current: makeSeries(() => 1.1) };
     const { container } = renderCanvas('EURUSD', ref);
-    expect(button(container.current!).style.backgroundColor).toBe('rgb(255, 152, 0)');
+    expect(button(container.current!).style.backgroundColor).toBe('rgb(176, 109, 42)');
   });
 
   it("hides while the pointer is over an alert's bell/X marker, and comes back off it", () => {
@@ -284,15 +284,16 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     expect(chart.clearCrosshairPosition).toHaveBeenCalledTimes(1);
   });
 
-  it('is a small orange tab: half circle on the left, flat against the axis, with a large +', () => {
+  it('is a small tab: half circle on the chart side, flat against the axis, outlined in the crosshair label grey', () => {
     const ref: SeriesRef = { current: makeSeries(() => 1.1) };
     const { container } = renderCanvas('EURUSD', ref);
     const btn = button(container.current!);
     expect(btn.style.width).toBe('22px');
-    expect(btn.style.height).toBe('14px');
-    expect(btn.style.borderRadius).toBe('7px 0 0 7px');
-    const icon = btn.querySelector('svg')!;
-    expect(icon.getAttribute('width')).toBe('14');
-    expect(btn.style.backgroundColor).toBe('rgb(255, 152, 0)');
+    expect(btn.style.height).toBe('16px'); // height of the price axis label
+    expect(btn.style.borderRadius).toBe('8px 0 0 8px');
+    // Outline in the crosshair price label's grey, none on the axis side.
+    expect(btn.style.borderColor).toBe('rgb(30, 41, 59)'); // #1e293b
+    expect(btn.style.borderWidth).toBe('1px 0px 1px 1px');
+    expect(btn.querySelector('svg')!.getAttribute('width')).toBe('14');
   });
 });

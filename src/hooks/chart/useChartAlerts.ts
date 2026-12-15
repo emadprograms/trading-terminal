@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useAlertStore, type Alert } from '../../store/useAlertStore';
 import type { ISeriesApi, IPriceLine } from 'lightweight-charts';
+import { ALERT_COLOR, ALERT_LINE_STYLE, ALERT_LINE_WIDTH } from '../../lib/alertStyle';
 
 export interface UseChartAlertsProps {
   ticker: string;
@@ -58,11 +59,11 @@ export function useChartAlerts({ ticker, priceSeriesRef, isReady = true }: UseCh
         if (!entry) {
           const line = series.createPriceLine({
             price: a.targetPrice,
-            color: '#ff9800',
-            lineWidth: 2,
-            lineStyle: 0,
+            color: ALERT_COLOR, // dull orange: thin and dashed so it doesn't pop out
+            lineWidth: ALERT_LINE_WIDTH,
+            lineStyle: ALERT_LINE_STYLE,
             axisLabelVisible: true,
-            title: '', // no label: the X button marks the line (ChartAlertCloseButtons)
+            title: '', // no label: the bell tab marks the line (ChartAlertCloseButtons)
           });
           lines.set(id, { line, price: a.targetPrice });
         } else if (entry.price !== a.targetPrice) {
