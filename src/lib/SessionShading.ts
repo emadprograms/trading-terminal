@@ -32,6 +32,8 @@ interface ShadingViewData {
     prevType?: SessionKind;
     /** Session of the bar just right of the visible range (undefined at the end of the data). */
     nextType?: SessionKind;
+    /** Chart is on the light theme (light background). */
+    light?: boolean;
 }
 
 /** One continuous shaded stretch: consecutive bars of the same non-RTH session. */
@@ -58,7 +60,36 @@ export const SESSION_SHADING_STYLE = {
     POST:  { rgb: '40, 140, 255',  top: 0.012, bottom: 0.11, strip: 0.6 },
     OTHER: { rgb: '200, 206, 218', top: 0.045, bottom: 0.09, strip: 0.5 },
 } as const;
+
+/**
+ * Light theme: the chart background is itself grey (#cccccc), so a light grey wash
+ * vanishes. Use a darker grey and slightly deeper yellow/blue there.
+ */
+export const SESSION_SHADING_STYLE_LIGHT = {
+    PRE:   { rgb: '210, 150, 0',   top: 0.03,  bottom: 0.16, strip: 0.7 },
+    POST:  { rgb: '0, 100, 220',   top: 0.03,  bottom: 0.14, strip: 0.7 },
+    OTHER: { rgb: '40, 45, 55',    top: 0.07,  bottom: 0.13, strip: 0.55 },
+} as const;
 const EDGE_FADE_PX = 18;
+
+/** True for an opaque light chart background ('#cccccc', 'rgb(204,204,204)'); transparent counts as dark. */
+export function isLightBackground(color: string | undefined): boolean {
+    if (!color) return false;
+    const c = color.trim().toLowerCase();
+    let r: number, g: number, b: number, a = 1;
+    const hex = c.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+    const rgb = c.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/);
+    if (hex) {
+        const h = hex[1].length === 3 ? hex[1].split('').map(x => x + x).join('') : hex[1];
+        r = parseInt(h.slice(0, 2), 16); g = parseInt(h.slice(2, 4), 16); b = parseInt(h.slice(4, 6), 16);
+    } else if (rgb) {
+        r = +rgb[1]; g = +rgb[2]; b = +rgb[3]; if (rgb[4] !== undefined) a = +rgb[4];
+    } else {
+        return false;
+    }
+    if (a < 0.5) return false;
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.5;
+}
 const STRIP_PX = 2;
 
 const isShaded = (t: SessionKind | undefined): t is ShadingSpan['type'] =>
@@ -114,7 +145,8 @@ class SessionShadingRenderer implements ISeriesPrimitivePaneRenderer {
       const ctx = scope.context;
       if (!this._data || !this._data.bars || this._data.bars.length === 0) return;
 
-      const { bars, timeframe, barSpacing, prevType, nextType } = this._data;
+      const { bars, timeframe, barSpacing, prevType, nextType, light } = this._data;
+      const styles = light ? SESSION_SHADING_STYLE_LIGHT : SESSION_SHADING_STYLE;
       if (timeframe === '1D') return;
 
       const height = scope.mediaSize.height;
@@ -124,7 +156,7 @@ class SessionShadingRenderer implements ISeriesPrimitivePaneRenderer {
       ctx.save();
 
       for (const span of spans) {
-          const style = SESSION_SHADING_STYLE[span.type];
+          const style = styles[span.type];
           const wash = ctx.createLinearGradient(0, 0, 0, height);
           wash.addColorStop(0, `rgba(${style.rgb}, ${style.top})`);
           wash.addColorStop(0.55, `rgba(${style.rgb}, ${(style.top + style.bottom) / 2})`);
@@ -231,6 +263,15 @@ export class SessionShadingPlugin implements ISeriesPrimitive<Time> {
     return this._paneViews;
   }
 
+  _backgroundColor(): string | undefined {
+    try {
+      const bg = (this._chart as any)?.options?.()?.layout?.background;
+      return bg?.color ?? bg?.topColor;
+    } catch {
+      return undefined;
+    }
+  }
+
   _getViewData(): ShadingViewData | null {
     if (!this._isET || this._timeframe === '1D' || !this._series || !this._chart) return null;
 
@@ -275,6 +316,7 @@ export class SessionShadingPlugin implements ISeriesPrimitive<Time> {
         timeframe: this._timeframe,
         prevType: prev ? getUsSessionType(prev.time as number) : undefined,
         nextType: next ? getUsSessionType(next.time as number) : undefined,
+        light: isLightBackground(this._backgroundColor()),
     };
     this._lastLogicalRange = { from: visibleRange.from ?? 0, to: visibleRange.to ?? 0 };
     this._lastWidth = viewportWidth;

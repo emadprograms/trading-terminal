@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Coordinate, Time } from 'lightweight-charts';
-import { buildShadingSpans } from '../../src/lib/SessionShading';
+import { buildShadingSpans, isLightBackground } from '../../src/lib/SessionShading';
 
 type Kind = 'PRE' | 'RTH' | 'POST' | 'OTHER';
 const bars = (types: Kind[], spacing = 10) =>
@@ -32,5 +32,19 @@ describe('buildShadingSpans', () => {
   it('fades the edge next to regular hours just off screen', () => {
     const [span] = buildShadingSpans(bars(['POST', 'POST']), 10, 'RTH', 'OTHER');
     expect(span).toMatchObject({ fadeLeft: true, blendLeft: false, fadeRight: true, blendRight: true });
+  });
+});
+
+describe('isLightBackground', () => {
+  it('treats the light theme background as light', () => {
+    expect(isLightBackground('#cccccc')).toBe(true);
+    expect(isLightBackground('#fff')).toBe(true);
+    expect(isLightBackground('rgb(204, 204, 204)')).toBe(true);
+  });
+  it('treats dark, transparent or unknown backgrounds as dark', () => {
+    expect(isLightBackground('transparent')).toBe(false);
+    expect(isLightBackground('#131722')).toBe(false);
+    expect(isLightBackground('rgba(255, 255, 255, 0)')).toBe(false);
+    expect(isLightBackground(undefined)).toBe(false);
   });
 });
