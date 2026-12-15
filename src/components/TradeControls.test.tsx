@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { TradeControls } from './TradeControls';
 import { useTradeStore } from '../store/useTradeStore';
 import { usePriceStore } from '../store/usePriceStore';
@@ -59,7 +59,7 @@ describe('TradeControls (chart price buttons)', () => {
     expect(container.querySelector('.price-value.ask')).toHaveTextContent('151.00');
   });
 
-  it('no longer has size, order menu or PnL in the chart header', () => {
+  it('has no size field, order menu or PnL in the chart header until the size is clicked', () => {
     const { container } = render(<TradeControls ticker="AAPL" />);
     expect(container.querySelector('input')).toBeNull();
     expect(container.querySelector('.order-chip')).toBeNull();
@@ -145,5 +145,60 @@ describe('TradeControls (chart price buttons)', () => {
     ['ALL', 'flattenALL'],
   ])('keeps %s tradable while the unrelated %s runs', (ticker, operation) => {
     renderWithOperations(ticker, operation).forEach(button => expect(button).toBeEnabled());
+  });
+
+  describe('order size button', () => {
+    const sizeButton = () => screen.getByRole('button', { name: /^Order size/ });
+    const preset = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Size presets' })).getByRole('button', { name }));
+
+    it('shows the size the buttons send, right after BUY', () => {
+      useSettingsStore.setState({ orderSettings: { AAPL: { tradeSize: 15 } } } as any);
+      const { container } = render(<TradeControls ticker="AAPL" />);
+      expect(sizeButton()).toHaveTextContent('15');
+      const buttons = Array.from(container.querySelectorAll('button'));
+      expect(buttons.indexOf(sizeButton() as HTMLButtonElement)).toBe(buttons.indexOf(buyButton() as HTMLButtonElement) + 1);
+    });
+
+    it('opens the order panel size controls, and presets add up', () => {
+      render(<TradeControls ticker="AAPL" />);
+      expect(screen.queryByRole('group', { name: 'Size presets' })).toBeNull();
+      fireEvent.click(sizeButton());
+      preset('10');
+      preset('5');
+      expect(useSettingsStore.getState().orderSettings.AAPL.tradeSize).toBe(15);
+      expect(sizeButton()).toHaveTextContent('15');
+      expect(buyButton()).toHaveAccessibleName('Buy 15 at 151.00');
+    });
+
+    it('steps, clears and takes a typed size', () => {
+      render(<TradeControls ticker="AAPL" />);
+      fireEvent.click(sizeButton());
+      fireEvent.click(screen.getByRole('button', { name: 'Increase size' }));
+      expect(sizeButton()).toHaveTextContent('2');
+      fireEvent.click(screen.getByRole('button', { name: 'Clear size' }));
+      expect(sizeButton()).toHaveTextContent('0');
+      expect(sizeButton()).toHaveClass('is-empty');
+      fireEvent.change(screen.getByLabelText('Size'), { target: { value: '7' } });
+      expect(useSettingsStore.getState().orderSettings.AAPL.tradeSize).toBe(7);
+    });
+
+    it('sends the size picked here with a buy', () => {
+      render(<TradeControls ticker="AAPL" />);
+      fireEvent.click(sizeButton());
+      preset('10');
+      preset('10');
+      fireEvent.click(buyButton());
+      expect(mockPlaceOrder).toHaveBeenCalledWith(expect.objectContaining({ epic: 'AAPL', direction: 'BUY', size: 20 }));
+    });
+
+    it('closes on Escape and on a click outside', () => {
+      render(<TradeControls ticker="AAPL" />);
+      fireEvent.click(sizeButton());
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(screen.queryByRole('dialog')).toBeNull();
+      fireEvent.click(sizeButton());
+      fireEvent.mouseDown(document.body);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 });

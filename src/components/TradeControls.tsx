@@ -1,9 +1,10 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { usePriceStore } from '../store/usePriceStore';
 import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
+import { SizeEditor } from './SizeEditor';
 import { buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, midPrice, resolveBrackets, spreadOf, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 
 /** The executingOperations keys (useTradeStore) that belong to one symbol. */
@@ -35,6 +36,8 @@ interface TradeControlsProps {
  * To their left, a TP toggle sits above an SL toggle: when on, the order carries a take
  * profit or stop loss, sized from the points saved for the symbol or, with none saved,
  * from the automatic rule (stop = a percent of price plus the spread, target = stop x reward to risk).
+ * To the right of BUY, the order size those buttons send; clicking it opens the same size
+ * controls as the order panel (shared per symbol, so both always show the same size).
  */
 export function TradeControls({ ticker }: TradeControlsProps) {
   const settings = useSettingsStore(state => state.orderSettings[ticker]);
@@ -52,6 +55,16 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   const askTick = useTickDirection(ask);
 
   const lastClickAt = useRef(0);
+  const [sizeOpen, setSizeOpen] = useState(false);
+  const sizeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!sizeOpen) return;
+    const onDown = (e: MouseEvent) => { if (sizeRef.current && !sizeRef.current.contains(e.target as Node)) setSizeOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSizeOpen(false); };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey); };
+  }, [sizeOpen]);
   const brackets = resolveBrackets(settings, bracketDefaults, midPrice(bid, ask), precision, spreadOf(bid, ask));
 
   const handleOrder = (direction: Side) => {
@@ -158,6 +171,27 @@ export function TradeControls({ ticker }: TradeControlsProps) {
         >
           <span key={`a-${ask}`} className={`trade-btn-price price-value ask ${askTick ? `tick-${askTick}` : ''}`}>{isExecuting ? '...' : formatPrice(ask)}</span>
         </button>
+      </div>
+      <div className="trade-size-wrap" ref={sizeRef}>
+        <button
+          type="button"
+          className={`trade-size ${size > 0 ? '' : 'is-empty'} ${sizeOpen ? 'is-open' : ''}`}
+          aria-label={`Order size ${size}`}
+          aria-expanded={sizeOpen}
+          title="Size the sell and buy buttons send. Click to change it."
+          onClick={() => setSizeOpen((open) => !open)}
+        >
+          <span className="trade-size-label">Size</span>
+          <span className="trade-size-value">{size}</span>
+        </button>
+        {sizeOpen && (
+          <div className="trade-size-menu" role="dialog" aria-label={`Order size for ${ticker}`}>
+            <div className="order-field">
+              <label htmlFor={`chart-size-${ticker}`}>Size</label>
+              <SizeEditor epic={ticker} inputId={`chart-size-${ticker}`} />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
