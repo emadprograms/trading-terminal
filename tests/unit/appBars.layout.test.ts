@@ -76,3 +76,15 @@ describe('price alert pop-up', () => {
     }
   });
 });
+
+describe('right rail', () => {
+  it('writes Order and Watchlist down the rail, like the old Order label', () => {
+    expect(merged('.right-rail-tab')['writing-mode']).toBe('vertical-rl');
+    expect(merged('.right-rail').width).toBe('36px');
+  });
+
+  it('keeps the right side from being squeezed by the charts', () => {
+    expect(merged('.right-dock')['flex-shrink']).toBe('0');
+    expect(merged('.right-rail')['flex-shrink']).toBe('0');
+  });
+});

@@ -20,7 +20,7 @@ import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { WatchlistManager } from './components/WatchlistManager';
 import { BottomBar } from './components/BottomBar';
 import { AlertToast } from './components/AlertToast';
-import { OrderPanel } from './components/OrderPanel';
+import { RightDock } from './components/RightDock';
 
 export default function App() {
   const { 
@@ -167,7 +167,7 @@ export default function App() {
         </ErrorBoundary>
       </div>
       <ErrorBoundary fallback={null}>
-        <OrderPanel />
+        <RightDock />
       </ErrorBoundary>
       <Toaster theme="dark" position="top-right" richColors />
       <WatchlistManager />
