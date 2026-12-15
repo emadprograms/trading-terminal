@@ -52,7 +52,16 @@ interface BadgeStyleState {
     el: HTMLElement;
     display: string;
     top: string | null;
+    right: string | null;
 }
+
+/**
+ * Space kept clear between a badge and the price axis: the strip just left of the axis where the
+ * BID/ASK line titles sit, plus a small gap, so badges never run into the bid/ask labels.
+ */
+export const BADGE_AXIS_CLEARANCE = 56;
+/** Used until the chart reports its price axis width. */
+const DEFAULT_PRICE_AXIS_WIDTH = 50;
 
 type CandleLike = { time?: unknown; low?: unknown; high?: unknown };
 
@@ -85,6 +94,10 @@ export function findSeriesBarAtTime(
 }
 
 const EXECUTION_BASE_BAR_SPACING = 8;
+
+/** Opacity of order/position/SL/TP lines on the selected chart, and on the other charts. */
+const LINE_ALPHA = 0.8;
+const DIMMED_LINE_ALPHA = 0.3;
 
 /** Arrow scale used both for drawing and for hover hit-testing (useTradeManager). */
 export function getExecutionArrowScale(chart: Pick<IChartApi, 'timeScale'> | null | undefined): number {
@@ -120,7 +133,7 @@ class TradeRenderer implements ISeriesPrimitivePaneRenderer {
                 const scale = getExecutionArrowScale(this._plugin._chart);
 
                 ctx.save();
-                ctx.globalAlpha = 0.8;
+                ctx.globalAlpha = LINE_ALPHA;
 
                 const executionCounts = new Map<string, number>();
 
@@ -129,6 +142,7 @@ class TradeRenderer implements ISeriesPrimitivePaneRenderer {
                     if (y === null) return;
 
                     if (item.type === 'EXECUTION') {
+                        ctx.globalAlpha = LINE_ALPHA;
                         // An execution is a point on a bar. Without a bar (x === null) there is nothing
                         // to draw - never fall through to the horizontal POSITION/ORDER line below.
                         if (item.x === undefined || item.x === null) return;
@@ -146,6 +160,8 @@ class TradeRenderer implements ISeriesPrimitivePaneRenderer {
                     ctx.strokeStyle = color;
                     ctx.lineWidth = 1;
                     ctx.setLineDash([]); // always solid
+                    // Not the selected chart: faint lines so the chart stays readable
+                    ctx.globalAlpha = this._plugin._dimmed ? DIMMED_LINE_ALPHA : LINE_ALPHA;
 
                     const extent = badgeExtents.get(id);
                     const badgeStart = extent ? extent.start : rightEdge;
@@ -195,6 +211,7 @@ class TradeRenderer implements ISeriesPrimitivePaneRenderer {
                     }
                 });
 
+                ctx.globalAlpha = LINE_ALPHA;
                 // Draw Hovered Execution Sideways Arrows
                 this._plugin._hoveredExecutions.forEach(exec => {
                     const { x, y, direction } = exec;
@@ -348,6 +365,7 @@ export class TradePlugin implements ISeriesPrimitive<Time> {
     _badgeRefs: Map<string, React.RefObject<HTMLDivElement | null>>;
     _hoveredId: string | null;
     _hoveredExecutions: HoveredExecution[] = [];
+    _dimmed = false;
 
     _viewData: TradeRenderItem[] = [];
     _viewDataDirty = true;
@@ -387,6 +405,13 @@ export class TradePlugin implements ISeriesPrimitive<Time> {
             this._hoveredId = id;
             this._requestUpdate();
         }
+    }
+
+    /** Faint order/SL/TP lines (used on charts other than the selected one). */
+    setDimmed(dimmed: boolean) {
+        if (this._dimmed === dimmed) return;
+        this._dimmed = dimmed;
+        this._requestUpdate();
     }
 
     setHoveredExecutions(executions: HoveredExecution[]) {
@@ -454,6 +479,7 @@ export class TradePlugin implements ISeriesPrimitive<Time> {
         const series = this._series;
         const timeScale = this._chart.timeScale();
         const result: TradeRenderItem[] = [];
+        const badgeRight = `${this._priceAxisWidth() + BADGE_AXIS_CLEARANCE}px`;
 
         for (const item of this._items) {
             const y = series.priceToCoordinate(item.price);
@@ -479,7 +505,7 @@ export class TradePlugin implements ISeriesPrimitive<Time> {
                 continue;
             }
 
-            this._syncBadgeStyle(item.id, y);
+            this._syncBadgeStyle(item.id, y, badgeRight);
             if (y === null) continue;
 
             const parentY = item.parentPrice ? series.priceToCoordinate(item.parentPrice) : null;
@@ -496,8 +522,17 @@ export class TradePlugin implements ISeriesPrimitive<Time> {
         return result;
     }
 
+    _priceAxisWidth(): number {
+        try {
+            const w = this._chart?.priceScale('right').width();
+            return typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : DEFAULT_PRICE_AXIS_WIDTH;
+        } catch {
+            return DEFAULT_PRICE_AXIS_WIDTH;
+        }
+    }
+
     /** Positions the DOM badge for `id`, writing styles only when they actually change. */
-    _syncBadgeStyle(id: string, y: Coordinate | null) {
+    _syncBadgeStyle(id: string, y: Coordinate | null, right: string | null = null) {
         const el = this._badgeRefs.get(id)?.current;
         if (!el) return;
 
@@ -513,7 +548,16 @@ export class TradePlugin implements ISeriesPrimitive<Time> {
         if (top !== null && (!sameEl || prev!.top !== top)) {
             el.style.top = top;
         }
-        this._badgeStyles.set(id, { el, display, top: top ?? (sameEl ? prev!.top : null) });
+        if (right !== null && (!sameEl || prev!.right !== right)) {
+            el.style.right = right;
+            this._layoutDirty = true; // the badge moved sideways
+        }
+        this._badgeStyles.set(id, {
+            el,
+            display,
+            top: top ?? (sameEl ? prev!.top : null),
+            right: right ?? (sameEl ? prev!.right : null),
+        });
 
         if (!sameEl) this._observeBadge(id, el);
     }

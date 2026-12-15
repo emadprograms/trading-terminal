@@ -30,6 +30,7 @@ export default function ChartUnit({
   allDrawings = {},
   onUpdateDrawings,
   onTimeframeChange,
+  dimTrades = false,
   groupColor = 'none',
   groupTicker,
   onGroupChange,
@@ -133,6 +134,11 @@ export default function ChartUnit({
     pluginVersion: chart.pluginVersion
   });
 
+  // Charts other than the selected one show their order/SL/TP lines faint
+  React.useEffect(() => {
+    chart.tradePluginRef.current?.setDimmed?.(dimTrades);
+  }, [dimTrades, chart.tradePluginRef, chart.pluginVersion]);
+
   useChartAlerts({
     ticker: data.ticker,
     priceSeriesRef,
@@ -225,6 +231,7 @@ export default function ChartUnit({
           }}
           isHydrated={chart.isHydrated}
           theme={theme}
+          dimmed={dimTrades}
         />
 
         

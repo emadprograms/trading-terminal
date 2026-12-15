@@ -19,6 +19,8 @@ interface TradeBadgeProps {
   scale?: number;
   /** Chart too small for text: draw only small coloured markers on the lines. */
   compact?: boolean;
+  /** Not the selected chart: the compact markers are drawn faint. */
+  dimmed?: boolean;
 }
 
 export function TradeBadge({ 
@@ -33,7 +35,8 @@ export function TradeBadge({
   onPointerLeave,
   cursor,
   scale = 1,
-  compact = false
+  compact = false,
+  dimmed = false
 }: TradeBadgeProps) {
   const px = (n: number) => `${Math.round(n * scale * 10) / 10}px`;
   const currentPriceData = usePriceStore((state) => state.prices[marker.epic]);
@@ -108,12 +111,13 @@ export function TradeBadge({
       boxSizing: 'border-box',
       background: dashed ? '#ffffff' : color,
       border: dashed ? `1px dashed ${color}` : `1px solid ${color}`,
-      boxShadow: '0 1px 2px rgba(0,0,0,0.15)',
+      boxShadow: dimmed ? 'none' : '0 1px 2px rgba(0,0,0,0.15)',
     });
     return (
       <div
         ref={badgeRef}
         data-compact="true"
+        data-dimmed={dimmed ? 'true' : undefined}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
@@ -122,11 +126,12 @@ export function TradeBadge({
         style={{
           position: 'absolute',
           transform: 'translateY(-50%)',
-          right: '90px',
+          right: '106px', // TradePlugin keeps it clear of the price axis and BID/ASK titles
           zIndex: 20,
           display: 'none', // shown and positioned by TradePlugin (see below)
           alignItems: 'center',
-          gap: '3px'
+          gap: '3px',
+          opacity: dimmed ? 0.45 : 1
         }}>
         {isPosition && !marker.hasTP && (
           <div data-testid="badge-add-tp" onPointerDown={(e) => onPointerDown?.(e, '_TP')} style={{ ...dot(tvGreen, true), cursor: 'ns-resize' }} />
@@ -154,7 +159,7 @@ export function TradeBadge({
       style={{
       position: 'absolute',
       transform: 'translateY(-50%)',
-      right: '90px',
+      right: '106px', // TradePlugin keeps it clear of the price axis and BID/ASK titles
       zIndex: 20,
       // Hidden until TradePlugin has positioned it (it sets top and display:flex on the next paint);
       // otherwise a newly mounted badge flashes at the top of the chart. React leaves the plugin's

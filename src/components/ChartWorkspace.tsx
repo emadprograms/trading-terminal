@@ -114,6 +114,7 @@ export const ChartWorkspace: React.FC<ChartWorkspaceProps> = ({
         <ChartUnit 
           id={i} 
           isSelected={selectedChartId === i}
+          dimTrades={gridCount > 1 && effectiveMaximizedId === null && selectedChartId < gridCount && selectedChartId !== i}
           onSelect={() => onSelectChart(i)}
           initialTicker={initialTicker}
           initialTf={initialTf}

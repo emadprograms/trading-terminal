@@ -150,6 +150,8 @@ export type DrawType = 'ray' | 'rect';
 export interface ChartUnitProps {
   id: number;
   isSelected?: boolean;
+  /** Another chart is selected: draw this chart's order/SL/TP lines faint and its badges as small markers. */
+  dimTrades?: boolean;
   onSelect?: () => void;
   initialTicker: string;
   initialTf: Timeframe;

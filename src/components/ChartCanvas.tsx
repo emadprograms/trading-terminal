@@ -24,6 +24,8 @@ interface ChartCanvasProps {
   onHoverMarker?: (id: string | null) => void;
   isHydrated: boolean;
   theme?: 'light' | 'dark' | 'oled';
+  /** Not the selected chart: badges become small markers (lines are dimmed by TradePlugin). */
+  dimmed?: boolean;
 }
 
 export function ChartCanvas({
@@ -41,9 +43,11 @@ export function ChartCanvas({
   onDropMarker,
   onHoverMarker,
   isHydrated,
-  theme = 'oled'
+  theme = 'oled',
+  dimmed = false
 }: ChartCanvasProps) {
-  const badgeScale = useBadgeScale(chartContainerRef);
+  const measuredBadgeScale = useBadgeScale(chartContainerRef);
+  const badgeScale = dimmed ? DIMMED_BADGE : measuredBadgeScale;
   return (
     <div data-testid="chart-container" ref={chartContainerRef} style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', cursor: isDrawingMode ? 'crosshair' : 'default' }}>
       
@@ -93,6 +97,8 @@ export function ChartCanvas({
     </div>
   );
 }
+
+const DIMMED_BADGE: BadgeScale = { scale: 1, compact: true, dimmed: true };
 
 /** Badge size for this chart: smaller charts get smaller badges (see lib/badgeScale). */
 function useBadgeScale(containerRef: React.RefObject<HTMLDivElement | null>): BadgeScale {
@@ -183,6 +189,7 @@ function BadgeWrapper({
       cursor={(marker.id.endsWith('_SL') || marker.id.endsWith('_TP')) ? 'ns-resize' : 'default'}
       scale={badgeScale.scale}
       compact={badgeScale.compact}
+      dimmed={badgeScale.dimmed}
     />
   );
 }

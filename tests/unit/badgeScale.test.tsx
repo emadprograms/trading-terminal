@@ -67,3 +67,14 @@ describe('TradeBadge sizing', () => {
     expect(down).toBe(1);
   });
 });
+
+describe('Charts other than the selected one', () => {
+  it('draws compact, faint markers', () => {
+    const position: ChartMarker = { id: 'P2', epic: 'AAPL', price: 100, direction: 'BUY', size: 3, type: 'POSITION', hasSL: true, hasTP: true };
+    const { container } = render(<TradeBadge marker={position} badgeRef={{ current: null }} compact dimmed />);
+    const root = container.firstElementChild as HTMLElement;
+    expect(root.dataset.dimmed).toBe('true');
+    expect(root.style.opacity).toBe('0.45');
+    expect(container.textContent).toBe('');
+  });
+});
