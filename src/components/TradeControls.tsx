@@ -181,8 +181,7 @@ export function TradeControls({ ticker }: TradeControlsProps) {
           title="Size the sell and buy buttons send. Click to change it."
           onClick={() => setSizeOpen((open) => !open)}
         >
-          <span className="trade-size-label">Size</span>
-          <span className="trade-size-value">{size}</span>
+          {size}
         </button>
         {sizeOpen && (
           <div className="trade-size-menu" role="dialog" aria-label={`Order size for ${ticker}`}>
