@@ -3,7 +3,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import { ChartLayoutPicker, LAYOUTS } from './ChartLayoutPicker';
 
-/** The picker inside a clipping bar, as in the real top bar (overflow: hidden, 30px tall). */
+/** The picker inside a bar that clips its children (overflow: hidden). */
 const Harness: React.FC<{ initial?: string }> = ({ initial = '2v' }) => {
   const [mode, setMode] = useState(initial);
   return (
@@ -31,7 +31,7 @@ describe('ChartLayoutPicker', () => {
     expect(within(menu()!).getAllByRole('menuitemradio')).toHaveLength(LAYOUTS.length);
   });
 
-  it('puts the list outside the top bar, which would clip it', () => {
+  it('puts the list outside the bar, which would clip it', () => {
     render(<Harness />);
     fireEvent.click(button());
     const header = document.querySelector('.terminal-header')!;

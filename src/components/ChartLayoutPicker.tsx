@@ -35,23 +35,22 @@ interface ChartLayoutPickerProps {
 }
 
 /**
- * Chart layout choice in the top bar: one button showing the current grid, which opens the list
+ * Chart layout choice at the bottom of the left bar: one button showing the current grid, which opens the list
  * of layouts. Replaces the old left sidebar, so the charts get that width back.
  */
 export const ChartLayoutPicker: React.FC<ChartLayoutPickerProps> = ({ layoutMode, setLayoutMode }) => {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; bottom: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  // The top bar clips anything taller than itself (overflow: hidden, and its backdrop-filter
-  // traps position: fixed), so the list is rendered on <body> and placed under the button.
+  // Rendered on <body> (a bar would clip it) and opened to the right of the left bar, level with the button.
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
       const r = buttonRef.current?.getBoundingClientRect();
-      if (r) setPos({ top: r.bottom + 6, right: Math.max(4, window.innerWidth - r.right) });
+      if (r) setPos({ left: r.right + 6, bottom: Math.max(4, window.innerHeight - r.bottom) });
     };
     place();
     window.addEventListener('resize', place);
@@ -98,7 +97,7 @@ export const ChartLayoutPicker: React.FC<ChartLayoutPickerProps> = ({ layoutMode
             className="layout-selector layout-picker-menu"
             role="menu"
             aria-label="Chart layouts"
-            style={pos ? { top: pos.top, right: pos.right } : undefined}
+            style={pos ? { left: pos.left, bottom: pos.bottom } : undefined}
           >
             {LAYOUTS.map((l) => (
               <button

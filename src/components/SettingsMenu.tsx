@@ -30,13 +30,13 @@ interface SettingsMenuProps {
 }
 
 /**
- * Settings button at the right of the top bar. The button shows DEMO or LIVE so the mode is always
+ * Settings button at the bottom of the left bar. The button shows DEMO or LIVE so the mode is always
  * in sight. The menu has three sections: Account (demo or live, which account), Appearance
  * (theme, profit and loss in the top bar) and Orders (for now one group: stop loss and take profit).
  */
 export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }) => {
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; bottom: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -51,12 +51,12 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
   const exampleTarget = exampleStop * bracketDefaults.rewardRisk;
   const money = (n: number) => '$' + Number(n.toFixed(2));
 
-  // The top bar clips anything taller than itself, so the menu is rendered on <body>.
+  // Rendered on <body> and opened to the right of the left bar, level with the button.
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
       const r = buttonRef.current?.getBoundingClientRect();
-      if (r) setPos({ top: r.bottom + 6, right: Math.max(4, window.innerWidth - r.right) });
+      if (r) setPos({ left: r.right + 6, bottom: Math.max(4, window.innerHeight - r.bottom) });
     };
     place();
     window.addEventListener('resize', place);
@@ -102,7 +102,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
           className="settings-menu"
           role="dialog"
           aria-label="Settings"
-          style={pos ? { top: pos.top, right: pos.right } : undefined}
+          style={pos ? { left: pos.left, bottom: pos.bottom } : undefined}
         >
           <section className="settings-section" aria-labelledby="settings-account">
             <h3 id="settings-account">Account</h3>

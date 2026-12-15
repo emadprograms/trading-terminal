@@ -86,22 +86,6 @@ body {
   min-height: 0;
 }
 
-.terminal-header {
-  height: 30px;
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: var(--glass-blur);
-  border-bottom: 1px solid var(--border-color);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 16px;
-  flex-shrink: 0;
-  flex-wrap: nowrap;
-  white-space: nowrap;
-  overflow: hidden;
-  z-index: 1000;
-}
 
 /* --- Splash Screen --- */
 .splash-screen {
@@ -969,11 +953,11 @@ select:focus, input:focus {
   cursor: inherit;
 }
 
-/* Rendered on <body> (the top bar clips its children), placed under the button by script. */
+/* Rendered on <body>, placed beside the button in the left bar by script. */
 .layout-picker-menu {
   position: fixed;
-  top: 36px;
-  right: 8px;
+  bottom: 8px;
+  left: 42px;
   display: grid;
   grid-template-columns: repeat(5, auto);
   gap: 6px;
@@ -1629,33 +1613,48 @@ select:focus, input:focus {
   .trade-btn-price { font-size: 0.68rem; }
 }
 
-/* --- Top bar (one line): chart layout on the left; account figures and settings on the right --- */
-.top-bar-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+/* --- Left bar: settings and chart layout at its bottom (there is no top bar) --- */
+.left-rail {
+  width: 36px;
   flex-shrink: 0;
-}
-
-.top-bar .account-header {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  padding: 0 4px 0 0;
-}
-
-.top-bar-controls {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   justify-content: flex-end;
-  gap: 8px;
-  flex: 1 1 auto;
-  min-width: 0;
-  flex-wrap: nowrap;
+  align-items: center;
+  padding-bottom: 6px;
+  border-right: 1px solid var(--border-color);
+  background: rgba(10, 12, 16, 0.92);
 }
 
-.top-bar-controls .settings-button {
-  flex-shrink: 0;
+.left-rail-bottom {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.left-rail .layout-picker-button {
+  flex-direction: column;
+  height: auto;
+  padding: 4px 2px;
+  gap: 0;
+}
+
+.left-rail .layout-picker-button svg {
+  display: none;
+}
+
+.left-rail .settings-button {
+  flex-direction: column;
+  height: auto;
+  width: 30px;
+  padding: 5px 0 4px;
+  gap: 3px;
+}
+
+.left-rail .settings-env {
+  font-size: 0.5rem;
+  order: 2;
 }
 
 /* --- Bottom bar: panel tabs on the left, clock on the right --- */
@@ -1681,7 +1680,17 @@ select:focus, input:focus {
   align-items: center;
   gap: 2px;
   flex-wrap: nowrap;
+  flex: 1 1 0;
+  min-width: max-content;
+}
+
+/* Account figures in the middle of the bottom bar. The sides grow equally, so it stays centered. */
+.bottom-bar-center {
+  flex: 0 1 auto;
   min-width: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
 }
 
 .bottom-tab {
@@ -1715,7 +1724,9 @@ select:focus, input:focus {
 .bottom-bar-clock {
   display: flex;
   align-items: center;
-  flex-shrink: 0;
+  justify-content: flex-end;
+  flex: 1 1 0;
+  min-width: max-content;
 }
 
 /* The panel: closed it is only the bar; open it takes a fixed height at the bottom of the chart
@@ -2294,13 +2305,13 @@ button.alert-side-tag:hover {
 .settings-env.demo { color: #94a3b8; }
 .settings-env.live { color: #f87171; }
 
-/* Rendered on <body> (the top bar clips its children), placed under the button by script. */
+/* Rendered on <body>, placed beside the button in the left bar by script. */
 .settings-menu {
   position: fixed;
-  top: 36px;
-  right: 8px;
+  bottom: 8px;
+  left: 42px;
   width: 300px;
-  max-height: calc(100vh - 60px);
+  max-height: calc(100vh - 16px);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
