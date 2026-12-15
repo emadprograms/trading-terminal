@@ -1943,14 +1943,16 @@ button.alert-side-tag:hover {
   font-weight: 600;
 }
 
-/* --- Alerts panel (bottom panel) --- */
+/* --- Alerts panel (bottom panel) ---
+   Body text and numbers at 14px in the app font; numbers use tabular figures so
+   columns line up (the mono font looked out of place next to the labels). */
 .alerts-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 10px 12px 14px;
+  gap: 16px;
+  padding: 12px 14px 16px;
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 14px;
   flex: 1;
   overflow-y: auto;
 }
@@ -1959,15 +1961,15 @@ button.alert-side-tag:hover {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
-  padding-bottom: 10px;
+  gap: 10px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--border-color);
 }
 
 .alerts-new-label,
 .alerts-heading {
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1975,8 +1977,8 @@ button.alert-side-tag:hover {
 
 .alerts-target {
   display: inline-flex;
-  align-items: baseline;
-  gap: 4px;
+  align-items: center;
+  gap: 10px;
   min-width: 0;
   white-space: nowrap;
 }
@@ -1990,16 +1992,40 @@ button.alert-side-tag:hover {
   color: var(--text-secondary);
 }
 
+.alerts-quote {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.alerts-quote-label {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.alerts-quote-value,
+.alerts-num,
 .alerts-price-input {
-  width: 120px;
-  height: 24px;
-  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.alerts-quote-value {
+  color: var(--text-primary);
+}
+
+.alerts-price-input {
+  width: 130px;
+  height: 30px;
+  padding: 0 10px;
   border-radius: 4px;
   border: 1px solid var(--border-color);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-primary);
-  font-family: var(--font-mono);
-  font-size: 12px;
+  font-family: inherit;
+  font-size: 14px;
 }
 
 .alerts-price-input:focus {
@@ -2008,17 +2034,22 @@ button.alert-side-tag:hover {
 }
 
 .alerts-new .alert-side-switch {
-  height: 24px;
+  height: 30px;
+}
+
+.alerts-new .alert-side-option {
+  padding: 0 12px;
+  font-size: 13px;
 }
 
 .alerts-create {
-  height: 24px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 14px;
   border-radius: 4px;
   border: 1px solid #b06d2a;
   background: #b06d2a;
   color: #0b0f17;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -2037,21 +2068,21 @@ button.alert-side-tag:hover {
 .alerts-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .alerts-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 760px;
+  max-width: 860px;
 }
 
 .alerts-clear {
   background: transparent;
   border: none;
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
   text-transform: none;
   letter-spacing: 0;
@@ -2068,15 +2099,15 @@ button.alert-side-tag:hover {
 
 .alerts-table {
   width: 100%;
-  max-width: 760px;
+  max-width: 860px;
   border-collapse: collapse;
 }
 
 .alerts-table th {
   text-align: left;
-  padding: 4px 10px 4px 0;
+  padding: 6px 14px 6px 0;
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2085,7 +2116,7 @@ button.alert-side-tag:hover {
 }
 
 .alerts-table td {
-  padding: 5px 10px 5px 0;
+  padding: 7px 14px 7px 0;
   border-bottom: 1px solid var(--border-color);
   white-space: nowrap;
   vertical-align: middle;
@@ -2099,19 +2130,20 @@ button.alert-side-tag:hover {
   opacity: 0.7;
 }
 
-.alerts-num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+.alerts-table .alert-side-tag {
+  height: 20px;
+  padding: 0 8px;
+  font-size: 11px;
 }
 
 .alerts-act {
-  width: 28px;
+  width: 32px;
   text-align: right;
 }
 
 .alerts-delete {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
 }
 
 /* Dividers of the 2 x 2 grid layouts (3, 3B, 3L, 3R, 4): placed over the gap between the grid

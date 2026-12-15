@@ -171,8 +171,19 @@ export const AlertsPanel: React.FC = () => {
           <span data-testid="alert-target-epic" className="alerts-sym">
             {targetEpic || 'select a chart'}
           </span>
-          {liveBid !== undefined && <span className="alerts-dim"> bid {liveBid.toFixed(precisionFor(targetEpic, liveBid))}</span>}
-          {liveAsk !== undefined && <span className="alerts-dim"> · ask {liveAsk.toFixed(precisionFor(targetEpic, liveAsk))}</span>}
+          {liveBid !== undefined && (
+            <span className="alerts-quote">
+              <span className="alerts-quote-label">bid</span>{' '}
+              <span className="alerts-quote-value">{liveBid.toFixed(precisionFor(targetEpic, liveBid))}</span>
+            </span>
+          )}
+          {liveAsk !== undefined && (
+            <span className="alerts-quote">
+              {' '}
+              <span className="alerts-quote-label">ask</span>{' '}
+              <span className="alerts-quote-value">{liveAsk.toFixed(precisionFor(targetEpic, liveAsk))}</span>
+            </span>
+          )}
         </span>
         <input
           name="alertPrice"
