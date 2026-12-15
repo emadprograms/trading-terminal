@@ -841,9 +841,24 @@ body {
   background: var(--accent-red);
 }
 
+/* Online breathes (grows, glows and fades on a slow loop) so it can't be mistaken for a still
+   dot on the charts. Disconnected stays a still red dot. */
 .connection-dot.status-online {
   background: var(--accent-green);
-  box-shadow: 0 0 6px var(--accent-green);
+  animation: connection-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes connection-breathe {
+  0%, 100% {
+    transform: scale(0.8);
+    opacity: 0.55;
+    box-shadow: 0 0 0 0 rgba(38, 166, 154, 0.55);
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 1;
+    box-shadow: 0 0 0 4px rgba(38, 166, 154, 0);
+  }
 }
 
 select:focus, input:focus {
