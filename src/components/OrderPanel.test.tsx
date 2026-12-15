@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, within, act } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { OrderPanel } from './OrderPanel';
 import { useTradeStore } from '../store/useTradeStore';
 import { usePriceStore } from '../store/usePriceStore';
@@ -196,10 +196,12 @@ describe('OrderPanel', () => {
     });
 
     it('starts a fresh run after an order is sent', () => {
-      render(<OrderPanel />);
+      const { rerender } = render(<OrderPanel />);
       preset('10');
-      act(() => { useTradeStore.setState({ executingOperations: new Set(['placeOrder_US500']) }); });
-      act(() => { useTradeStore.setState({ executingOperations: new Set() }); });
+      setTrade({ executingOperations: new Set(['placeOrder_US500']) });
+      rerender(<OrderPanel />);
+      setTrade();
+      rerender(<OrderPanel />);
       preset('5');
       expect(field(/^Size$/).value).toBe('5');
     });
