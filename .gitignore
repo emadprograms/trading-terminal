@@ -44,3 +44,6 @@ code
 scratch/
 .playwright/
 trace_output/
+
+# Claude Code agent worktrees (full local copies of this repo)
+.claude/worktrees/
