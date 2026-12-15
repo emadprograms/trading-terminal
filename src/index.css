@@ -1209,6 +1209,11 @@ select:focus, input:focus {
   color: #fff;
   font-family: 'Inter', system-ui, sans-serif;
   transition: opacity 0.15s ease;
+  /* Near solid behind the order controls only, so SL, TP, prices and size read clearly over the candles. */
+  height: 28px;
+  padding: 0 4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
 }
 
 .trade-controls.is-executing .trade-ticket {
