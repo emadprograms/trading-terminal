@@ -15,6 +15,12 @@ export const ALERT_ICON_COLOR = '#0b0f17';
  * LargeDashed: dashes and gaps 6x the line width, so 12px). At 1px, the plain
  * Dashed style (2x the width) read as a thin dotted line.
  */
+/**
+ * Alert lines are the same orange at half opacity, so the candles show through.
+ * The line's price label on the axis stays solid ALERT_COLOR.
+ */
+export const ALERT_LINE_OPACITY = 0.5;
+export const ALERT_LINE_COLOR = 'rgba(176, 109, 42, 0.5)';
 export const ALERT_LINE_WIDTH = 2;
 export const ALERT_LINE_STYLE = 3;
 
