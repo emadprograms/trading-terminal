@@ -546,7 +546,10 @@ export function useChartLifecycle({
     // longer repaint every chart.
     let lastQuote: PriceData | undefined;
     let lastTheme = themeRef.current;
-    const unsubscribe = usePriceStore.subscribe((state) => {
+    // Draw from the quote already in the store right away: the lines must not wait for this
+    // chart's next tick (a quiet symbol, or the lines being re-created after a setting change or
+    // a chart reload, would otherwise show no BID/ASK lines at all).
+    const applyQuote = (state: { prices: Record<string, PriceData> }) => {
       const priceData = state.prices[ticker];
       if (!priceData || !initPriceSeriesRef.current) return;
       if (priceData === lastQuote && themeRef.current === lastTheme) return;
@@ -597,7 +600,9 @@ export function useChartLifecycle({
         try { initPriceSeriesRef.current.removePriceLine(askLineRef.current); } catch(_) {}
         askLineRef.current = null;
       }
-    });
+    };
+    applyQuote(usePriceStore.getState());
+    const unsubscribe = usePriceStore.subscribe(applyQuote);
 
     // Cleanup logic if toggled off immediately
     const currentPriceData = usePriceStore.getState().prices[ticker];
