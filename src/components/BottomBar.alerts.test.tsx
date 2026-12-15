@@ -56,6 +56,6 @@ describe('Bottom bar alerts panel (A5: one-shot open)', () => {
 
     fireEvent.click(screen.getByTitle('Order History'));
     fireEvent.click(screen.getByTitle('Alerts'));
-    expect(screen.getByRole('button', { name: 'Set Alert' })).toBeInTheDocument();
+    expect((document.querySelector('input[name="alertPrice"]') as HTMLInputElement).value).toBe('');
   });
 });

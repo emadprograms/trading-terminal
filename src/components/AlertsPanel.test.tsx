@@ -68,7 +68,6 @@ describe('AlertsPanel (A3 epic resolution, list, delete)', () => {
 
   it('does not create an alert when no chart ticker is known', () => {
     render(<AlertsPanel />);
-    fireEvent.click(screen.getByRole('button', { name: 'Set Alert' }));
     fireEvent.change(document.querySelector('input[name="alertPrice"]')!, { target: { value: '100' } });
     const create = screen.getByRole('button', { name: 'Create Alert' });
     expect(create).toBeDisabled();
@@ -117,7 +116,6 @@ describe('AlertsPanel - bid or ask per alert', () => {
 
   it('the form has a Bid | Ask switch that sets the side of the new alert', () => {
     render(<AlertsPanel />);
-    fireEvent.click(screen.getByRole('button', { name: 'Set Alert' }));
     const bid = screen.getByRole('button', { name: 'Bid' });
     const ask = screen.getByRole('button', { name: 'Ask' });
     expect(bid).toHaveAttribute('aria-pressed', 'true');
@@ -157,6 +155,70 @@ describe('AlertsPanel - bid or ask per alert', () => {
     const line = screen.getByTestId('alert-target-epic').parentElement!;
     expect(line.textContent).toMatch(/bid 1\.1/);
     expect(line.textContent).toMatch(/ask 1\.1002/);
+  });
+});
+
+describe('AlertsPanel - layout', () => {
+  beforeEach(() => {
+    cleanup();
+    useAlertStore.setState({ alerts: [], prefilledPrice: null, prefilledEpic: null, chartEpics: { '0': 'EURUSD' }, defaultSide: 'bid' });
+    useWorkspaceStore.setState({ selectedId: null, tickers: {}, groups: {}, groupTickers: {} });
+    usePriceStore.setState({ prices: {} });
+  });
+
+  it('shows the new-alert row straight away, without a Set Alert step', () => {
+    render(<AlertsPanel />);
+    expect(screen.queryByRole('button', { name: 'Set Alert' })).toBeNull();
+    expect(document.querySelector('input[name="alertPrice"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Create Alert' })).toBeDisabled();
+  });
+
+  it('explains what to do when there are no alerts', () => {
+    render(<AlertsPanel />);
+    expect(screen.getByText(/No active alerts/)).toBeInTheDocument();
+  });
+
+  it('lists active alerts in columns: symbol, level, side, live price and how far it has to go', () => {
+    usePriceStore.getState().updatePrice('EURUSD', 1.095, 1.0952, 1);
+    useAlertStore.getState().addAlert('EURUSD', 1.1, undefined, 'ask');
+    render(<AlertsPanel />);
+    const headers = Array.from(document.querySelectorAll('.alerts-table th')).map((th) => th.textContent);
+    expect(headers.slice(0, 5)).toEqual(['Symbol', 'Level', 'Watches', 'Now', 'To trigger']);
+    const cells = Array.from(screen.getByTestId('alert-row').querySelectorAll('td')).map((td) => td.textContent);
+    expect(cells[0]).toBe('EURUSD');
+    expect(cells[2]).toBe('ASK');
+    expect(cells[3]).toMatch(/^1\.0952/); // the ask, since this alert watches the ask
+    expect(cells[4]).toMatch(/^↑ rise 0\.0048/);
+  });
+
+  it('a level below the price says it has to fall', () => {
+    usePriceStore.getState().updatePrice('EURUSD', 1.1, 1.1002, 1);
+    useAlertStore.getState().addAlert('EURUSD', 1.09, undefined, 'bid');
+    render(<AlertsPanel />);
+    expect(screen.getByTestId('alert-to-go').textContent).toMatch(/^↓ fall 0\.010/);
+  });
+
+  it('moves a fired alert to its own Fired list with the price and direction, and Clear empties it', () => {
+    useAlertStore.getState().addAlert('EURUSD', 1.1, 1.09, 'bid');
+    act(() => useAlertStore.getState().evaluatePrice('EURUSD', 1.1003, 1.1005));
+    render(<AlertsPanel />);
+    expect(screen.getByText('Active (0)')).toBeInTheDocument();
+    expect(screen.getByText('Fired (1)')).toBeInTheDocument();
+    const row = screen.getByTestId('alert-row');
+    expect(row).toHaveClass('is-fired');
+    expect(row.querySelectorAll('td')[3].textContent).toMatch(/^↑ 1\.1003/);
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.queryByText('Fired (1)')).toBeNull();
+  });
+
+  it('a chart + prefill shows a clear button that empties the form', () => {
+    render(<AlertsPanel />);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
+    act(() => useAlertStore.getState().openPanelWithPrice(1.2, 'GBPUSD'));
+    expect(screen.getByTestId('alert-target-epic')).toHaveTextContent('GBPUSD');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect((document.querySelector('input[name="alertPrice"]') as HTMLInputElement).value).toBe('');
+    expect(screen.getByTestId('alert-target-epic')).toHaveTextContent('EURUSD');
   });
 });
 

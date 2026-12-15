@@ -1953,3 +1953,174 @@ button.alert-side-tag:hover {
   color: #0b0f17;
   font-weight: 600;
 }
+
+/* --- Alerts panel (bottom panel) --- */
+.alerts-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px 12px 14px;
+  color: var(--text-primary);
+  font-size: 12px;
+  flex: 1;
+  overflow-y: auto;
+}
+
+.alerts-new {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.alerts-new-label,
+.alerts-heading {
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.alerts-target {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.alerts-sym {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.alerts-dim {
+  color: var(--text-secondary);
+}
+
+.alerts-price-input {
+  width: 120px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border-color);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.alerts-price-input:focus {
+  outline: none;
+  border-color: #b06d2a;
+}
+
+.alerts-new .alert-side-switch {
+  height: 24px;
+}
+
+.alerts-create {
+  height: 24px;
+  padding: 0 12px;
+  border-radius: 4px;
+  border: 1px solid #b06d2a;
+  background: #b06d2a;
+  color: #0b0f17;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.alerts-create:hover:not(:disabled) {
+  background: #c27a33;
+}
+
+.alerts-create:disabled {
+  background: transparent;
+  color: var(--text-secondary);
+  border-color: var(--border-color);
+  cursor: default;
+}
+
+.alerts-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.alerts-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 760px;
+}
+
+.alerts-clear {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.alerts-clear:hover {
+  color: var(--text-primary);
+}
+
+.alerts-empty {
+  color: var(--text-secondary);
+  padding: 6px 0;
+}
+
+.alerts-table {
+  width: 100%;
+  max-width: 760px;
+  border-collapse: collapse;
+}
+
+.alerts-table th {
+  text-align: left;
+  padding: 4px 10px 4px 0;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--border-color);
+  white-space: nowrap;
+}
+
+.alerts-table td {
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid var(--border-color);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.alerts-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.alerts-table .alert-row.is-fired {
+  opacity: 0.7;
+}
+
+.alerts-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.alerts-act {
+  width: 28px;
+  text-align: right;
+}
+
+.alerts-delete {
+  width: 22px;
+  height: 22px;
+}
