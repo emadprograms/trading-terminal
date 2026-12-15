@@ -79,6 +79,13 @@ describe('top bar and bottom bar stay on one line', () => {
     expect(shown.position).toBeUndefined();
   });
 
+  it('the Online dot breathes, and the Disconnected dot stays still', () => {
+    const online = merged('.connection-dot.status-online');
+    expect(online.animation).toMatch(/^connection-breathe .*infinite/);
+    expect(css).toMatch(/@keyframes connection-breathe\s*\{/);
+    expect(merged('.connection-dot').animation).toBeUndefined();
+  });
+
   it('has no left sidebar styles left', () => {
     expect(declarations('.sidebar')).toHaveLength(0);
   });

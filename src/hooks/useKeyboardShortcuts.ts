@@ -4,7 +4,8 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { toast } from 'sonner';
-import { buildOrderRequest, effectiveGuaranteedStop, ticketProblem, ORDER_SENT_TEXT } from '../lib/orderTicket';
+import { buildOrderRequest, midPrice, resolveBrackets, ticketProblem, ORDER_SENT_TEXT } from '../lib/orderTicket';
+import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore';
 
 interface UseKeyboardShortcutsParams {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
@@ -379,8 +380,15 @@ export function useKeyboardShortcuts({
           const priceData = usePriceStore.getState().prices[ticker];
           const direction: 'BUY' | 'SELL' = tradeKey.key === 'q' || tradeKey.key === 'w' ? 'BUY' : 'SELL';
 
+          // Same stop and target as the chart's buttons, including their SL / TP toggles.
+          const brackets = resolveBrackets(
+            settings,
+            useSettingsStore.getState().bracketDefaults,
+            midPrice(priceData?.bid, priceData?.ask),
+            selectPrecision(useInstrumentStore.getState(), ticker, priceData?.bid, priceData?.ask),
+          );
           const stopMultiplier = e.shiftKey ? 2 : 1;
-          const stopDistance = settings.stopDistance > 0 ? settings.stopDistance * stopMultiplier : 0;
+          const stopDistance = brackets.stopDistance * stopMultiplier;
 
           // Same checks and the same take profit as the chart's BUY / SELL buttons.
           const ticket = {
@@ -389,8 +397,10 @@ export function useKeyboardShortcuts({
             type: 'MARKET' as const,
             size,
             stopDistance,
-            takeProfitDistance: settings.takeProfitDistance ?? 0,
-            guaranteedStop: effectiveGuaranteedStop(settings),
+            takeProfitDistance: brackets.takeProfitDistance,
+            guaranteedStop: brackets.guaranteedStop,
+            stopOn: brackets.stopOn,
+            targetOn: brackets.targetOn,
             bid: priceData?.bid,
             ask: priceData?.ask,
             quoteReceivedAt: priceData?.receivedAt,
