@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ALERT_TRIGGERED_EVENT, type AlertTriggeredDetail } from '../store/useAlertStore';
+import { ALERT_TRIGGERED_EVENT, alertSide, type AlertTriggeredDetail } from '../store/useAlertStore';
 import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore';
 import { formatLevel } from '../lib/pricePrecision';
 import { askNotificationPermission, showAlertNotification } from '../lib/alertNotification';
@@ -17,7 +17,8 @@ export const ALERT_CHIME = [
 export function formatAlertMessage({ alert, currentPrice, direction }: AlertTriggeredDetail): string {
   const verb = direction === 'down' ? 'crossed below' : 'crossed above';
   const precision = selectPrecision(useInstrumentStore.getState(), alert.epic, currentPrice);
-  return `${alert.epic} ${verb} ${formatLevel(alert.targetPrice, precision)} (bid ${currentPrice.toFixed(precision)})`;
+  // Names the price that fired it, e.g. "EURUSD ask crossed above 1.1000 (now 1.1002)".
+  return `${alert.epic} ${alertSide(alert)} ${verb} ${formatLevel(alert.targetPrice, precision)} (now ${currentPrice.toFixed(precision)})`;
 }
 
 interface ToastItem {

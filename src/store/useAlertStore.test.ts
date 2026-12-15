@@ -15,7 +15,7 @@ const alertOf = (epic: string) => store().alerts.find((a) => a.epic === epic)!;
 
 describe('useAlertStore - crossing engine (A4)', () => {
   beforeEach(() => {
-    useAlertStore.setState({ alerts: [] });
+    useAlertStore.setState({ alerts: [], defaultSide: 'bid' });
     usePriceStore.setState({ prices: {} });
     vi.clearAllMocks();
   });
@@ -217,9 +217,10 @@ describe('useAlertStore - persistence', () => {
     store().openPanelWithPrice(1.2, 'GBPUSD');
     const name = useAlertStore.persist.getOptions().name!;
     const raw = JSON.parse(window.localStorage.getItem(name)!);
-    expect(raw.version).toBe(1);
+    expect(raw.version).toBe(2);
     expect(raw.state.alerts).toHaveLength(1);
-    expect(raw.state.alerts[0]).toMatchObject({ epic: 'EURUSD', targetPrice: 1.1, lastPrice: 1.08 });
+    expect(raw.state.alerts[0]).toMatchObject({ epic: 'EURUSD', targetPrice: 1.1, lastPrice: 1.08, side: 'bid' });
+    expect(raw.state.defaultSide).toBe('bid');
     expect(raw.state.prefilledPrice).toBeUndefined();
     expect(raw.state.chartEpics).toBeUndefined();
   });
@@ -270,3 +271,100 @@ describe('useAlertStore - UI state (A2/A5)', () => {
     expect(store().chartEpics).toEqual({ '0': 'EURUSD' });
   });
 });
+
+describe('useAlertStore - bid or ask per alert', () => {
+  beforeEach(() => {
+    useAlertStore.setState({ alerts: [], defaultSide: 'bid' });
+    usePriceStore.setState({ prices: {} });
+    vi.clearAllMocks();
+  });
+
+  const quote = (epic: string, bid: number, ask: number) => usePriceStore.getState().updatePrice(epic, bid, ask, 1);
+
+  it('new alerts watch the bid until the user picks the ask', () => {
+    quote('EURUSD', 1.09, 1.0902);
+    const a = store().addAlert('EURUSD', 1.1)!;
+    expect(a.side).toBe('bid');
+    expect(a.lastPrice).toBe(1.09);
+  });
+
+  it('an ask alert takes the live ask as its reference and fires only when the ask crosses', () => {
+    quote('EURUSD', 1.0995, 1.0998);
+    const a = store().addAlert('EURUSD', 1.1, undefined, 'ask')!;
+    expect(a.side).toBe('ask');
+    expect(a.lastPrice).toBe(1.0998);
+
+    const fired = vi.fn();
+    window.addEventListener('alert-triggered', fired);
+    try {
+      store().evaluatePrice('EURUSD', 1.0997, 1.0999); // ask still below
+      expect(alertOf('EURUSD').triggered).toBe(false);
+      store().evaluatePrice('EURUSD', 1.0998, 1.1); // ask touches the level, bid does not
+      expect(alertOf('EURUSD').triggered).toBe(true);
+      expect(alertOf('EURUSD').triggerPrice).toBe(1.1);
+      expect(fired).toHaveBeenCalledTimes(1);
+      expect((fired.mock.calls[0][0] as CustomEvent).detail.currentPrice).toBe(1.1);
+    } finally {
+      window.removeEventListener('alert-triggered', fired);
+    }
+  });
+
+  it('a bid alert ignores the ask', () => {
+    store().addAlert('X', 100, 99.5, 'bid');
+    store().evaluatePrice('X', 99.8, 100.2);
+    expect(alertOf('X').triggered).toBe(false);
+    store().evaluatePrice('X', 100, 100.4);
+    expect(alertOf('X').triggered).toBe(true);
+  });
+
+  it('an ask alert waits when a tick carries no ask', () => {
+    store().addAlert('X', 100, 99.5, 'ask');
+    store().evaluatePrice('X', 101);
+    expect(alertOf('X').triggered).toBe(false);
+    expect(alertOf('X').lastPrice).toBe(99.5);
+  });
+
+  it('new alerts use the side picked last', () => {
+    store().setDefaultSide('ask');
+    expect(store().addAlert('X', 100)!.side).toBe('ask');
+    store().setDefaultSide('bid');
+    expect(store().addAlert('Y', 100)!.side).toBe('bid');
+  });
+
+  it('switching an alert side restarts from that side price, never fires it, and becomes the default', () => {
+    quote('X', 99.9, 100.1); // level 100 sits inside the spread
+    const a = store().addAlert('X', 100)!;
+    expect(a.lastPrice).toBe(99.9);
+    store().setAlertSide(a.id, 'ask');
+    expect(alertOf('X')).toMatchObject({ side: 'ask', lastPrice: 100.1, triggered: false });
+    expect(store().defaultSide).toBe('ask');
+    // Ask comes back down through the level: fires.
+    store().evaluatePrice('X', 99.8, 99.95);
+    expect(alertOf('X').triggered).toBe(true);
+  });
+
+  it('a triggered alert keeps its side', () => {
+    const a = store().addAlert('X', 100, 99, 'bid')!;
+    store().evaluatePrice('X', 101, 101.2);
+    store().setAlertSide(a.id, 'ask');
+    expect(alertOf('X').side).toBe('bid');
+  });
+
+  it('alerts saved before sides existed watch the bid', () => {
+    useAlertStore.setState({
+      alerts: [{ id: 'old', epic: 'X', targetPrice: 100, createdAt: 1, lastPrice: 99, triggered: false }],
+    });
+    store().evaluatePrice('X', 99.5, 100.5);
+    expect(alertOf('X').triggered).toBe(false);
+    store().evaluatePrice('X', 100, 100.5);
+    expect(alertOf('X').triggered).toBe(true);
+  });
+
+  it('the live feed passes both bid and ask to the engine', () => {
+    store().addAlert('X', 100, 99.5, 'ask');
+    quote('X', 99.7, 100);
+    expect(alertOf('X').triggered).toBe(true);
+    expect(alertOf('X').triggerPrice).toBe(100);
+  });
+});
+

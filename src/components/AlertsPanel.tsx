@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
-import { useAlertStore, Alert } from '../store/useAlertStore';
+import { useAlertStore, Alert, alertSide, type PriceSide } from '../store/useAlertStore';
 import { useWorkspaceStore, selectEffectiveTicker } from '../store/useWorkspaceStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { usePrecisionLookup } from '../hooks/usePricePrecision';
@@ -19,6 +19,39 @@ function describeAlert(a: Alert, precision: number): string {
   return 'Crossing';
 }
 
+const SIDES: PriceSide[] = ['bid', 'ask'];
+
+/**
+ * BID or ASK tag on an alert row: which price the alert watches. On an active
+ * alert, clicking it switches to the other price (and makes that the default for
+ * new alerts). On a triggered alert it is only a label.
+ */
+const SideTag: React.FC<{ alert: Alert }> = ({ alert }) => {
+  const setAlertSide = useAlertStore((s) => s.setAlertSide);
+  const side = alertSide(alert);
+  const other: PriceSide = side === 'bid' ? 'ask' : 'bid';
+  const label = side.toUpperCase();
+  if (alert.triggered) {
+    return (
+      <span className={`alert-side-tag alert-side-${side}`} data-testid="alert-side" title={`Fired on the ${side}`}>
+        {label}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={`alert-side-tag alert-side-${side}`}
+      data-testid="alert-side"
+      title={`Fires on the ${side}. Click to use the ${other}.`}
+      aria-label={`Alert ${alert.epic} watches the ${side}; switch to ${other}`}
+      onClick={() => setAlertSide(alert.id, other)}
+    >
+      {label}
+    </button>
+  );
+};
+
 /**
  * Alert target symbol, in priority order:
  *  1. the ticker of the chart whose '+' button opened the form (draft),
@@ -33,6 +66,8 @@ export const AlertsPanel: React.FC = () => {
   const removeAlert = useAlertStore((s) => s.removeAlert);
   const clearTriggered = useAlertStore((s) => s.clearTriggered);
   const openRequestId = useAlertStore((s) => s.openRequestId);
+  const defaultSide = useAlertStore((s) => s.defaultSide);
+  const setDefaultSide = useAlertStore((s) => s.setDefaultSide);
 
   const chartId = useWorkspaceStore((s) => s.selectedId) ?? '0';
   const reportedEpic = useAlertStore((s) => s.chartEpics[chartId]);
@@ -55,6 +90,7 @@ export const AlertsPanel: React.FC = () => {
 
   const targetEpic = draftEpic || selectedChartEpic;
   const liveBid = usePriceStore((s) => (targetEpic ? s.prices[targetEpic]?.bid : undefined));
+  const liveAsk = usePriceStore((s) => (targetEpic ? s.prices[targetEpic]?.ask : undefined));
   const precisionFor = usePrecisionLookup([targetEpic, ...alerts.map((a) => a.epic)]);
   const level = parseFloat(price);
   const canCreate = !!targetEpic && Number.isFinite(level);
@@ -69,8 +105,8 @@ export const AlertsPanel: React.FC = () => {
   const handleCreate = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!canCreate) return;
-    // Reference price is the live BID for targetEpic (see useAlertStore).
-    addAlert(targetEpic, level);
+    // Watches the side picked on the Bid | Ask switch; the reference is that side's live price.
+    addAlert(targetEpic, level, undefined, defaultSide);
     resetForm();
   };
 
@@ -87,8 +123,8 @@ export const AlertsPanel: React.FC = () => {
       className="alert-row text-sm bg-gray-800 p-2 rounded text-gray-300"
       style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, opacity: a.triggered ? 0.6 : 1 }}
     >
-      <span>
-        <strong>{a.epic}</strong> {level}{' '}
+      <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <strong>{a.epic}</strong> {level} <SideTag alert={a} />
         <span className={a.triggered ? 'text-green-500' : 'text-gray-400'}>{describeAlert(a, precision)}</span>
       </span>
       <button
@@ -115,6 +151,7 @@ export const AlertsPanel: React.FC = () => {
           {targetEpic || 'select a chart'}
         </span>
         {liveBid !== undefined && <span> · bid {liveBid.toFixed(precisionFor(targetEpic, liveBid))}</span>}
+        {liveAsk !== undefined && <span> · ask {liveAsk.toFixed(precisionFor(targetEpic, liveAsk))}</span>}
       </div>
 
       {!isOpen ? (
@@ -137,6 +174,20 @@ export const AlertsPanel: React.FC = () => {
             placeholder="Price"
             autoFocus
           />
+          <div className="alert-side-switch" role="group" aria-label="Price the alert watches">
+            {SIDES.map((side) => (
+              <button
+                key={side}
+                type="button"
+                className={`alert-side-option${defaultSide === side ? ' is-active' : ''}`}
+                aria-pressed={defaultSide === side}
+                title={`Fire when the ${side} reaches the price`}
+                onClick={() => setDefaultSide(side)}
+              >
+                {side === 'bid' ? 'Bid' : 'Ask'}
+              </button>
+            ))}
+          </div>
           <button
             type="submit"
             disabled={!canCreate}

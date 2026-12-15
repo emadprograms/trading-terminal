@@ -190,5 +190,17 @@ describe('AlertToast (A7)', () => {
     expect(shown[0].options.body).toContain('EURUSD');
     expect(shown[0].options.tag).toBe('price-alert-n1');
   });
+
+  it('names the price that fired the alert', () => {
+    render(<AlertToast />);
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('alert-triggered', {
+          detail: { alert: { id: 's1', epic: 'EURUSD', targetPrice: 1.1, side: 'ask', triggered: true }, currentPrice: 1.1001, direction: 'up' },
+        }),
+      );
+    });
+    expect(toasts()[0]).toMatch(/^EURUSD ask crossed above/);
+  });
 });
 

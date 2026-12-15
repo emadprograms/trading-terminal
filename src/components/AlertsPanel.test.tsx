@@ -22,7 +22,7 @@ const createAt = (price: string) => {
 describe('AlertsPanel (A3 epic resolution, list, delete)', () => {
   beforeEach(() => {
     cleanup();
-    useAlertStore.setState({ alerts: [], prefilledPrice: null, prefilledEpic: null, chartEpics: {} });
+    useAlertStore.setState({ alerts: [], prefilledPrice: null, prefilledEpic: null, chartEpics: {}, defaultSide: 'bid' });
     useWorkspaceStore.setState({ selectedId: null, tickers: {}, groups: {}, groupTickers: {} });
     usePriceStore.setState({ prices: {} });
   });
@@ -106,3 +106,57 @@ describe('AlertsPanel (A3 epic resolution, list, delete)', () => {
     expect(screen.getAllByTestId('alert-row')).toHaveLength(1);
   });
 });
+
+describe('AlertsPanel - bid or ask per alert', () => {
+  beforeEach(() => {
+    cleanup();
+    useAlertStore.setState({ alerts: [], prefilledPrice: null, prefilledEpic: null, chartEpics: { '0': 'EURUSD' }, defaultSide: 'bid' });
+    useWorkspaceStore.setState({ selectedId: null, tickers: {}, groups: {}, groupTickers: {} });
+    usePriceStore.setState({ prices: {} });
+  });
+
+  it('the form has a Bid | Ask switch that sets the side of the new alert', () => {
+    render(<AlertsPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Set Alert' }));
+    const bid = screen.getByRole('button', { name: 'Bid' });
+    const ask = screen.getByRole('button', { name: 'Ask' });
+    expect(bid).toHaveAttribute('aria-pressed', 'true');
+    expect(ask).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(ask);
+    expect(ask).toHaveAttribute('aria-pressed', 'true');
+    createAt('1.1');
+    expect(useAlertStore.getState().alerts[0].side).toBe('ask');
+    // The pick sticks for the next alert, the chart + included.
+    expect(useAlertStore.getState().defaultSide).toBe('ask');
+  });
+
+  it('each alert row shows a BID or ASK tag that switches it on click', () => {
+    useAlertStore.getState().addAlert('EURUSD', 1.1, 1.09, 'bid');
+    render(<AlertsPanel />);
+    const tag = screen.getByTestId('alert-side');
+    expect(tag).toHaveTextContent('BID');
+    fireEvent.click(tag);
+    expect(useAlertStore.getState().alerts[0].side).toBe('ask');
+    expect(screen.getByTestId('alert-side')).toHaveTextContent('ASK');
+    fireEvent.click(screen.getByTestId('alert-side'));
+    expect(useAlertStore.getState().alerts[0].side).toBe('bid');
+  });
+
+  it('a triggered alert shows its side as a label, not a button', () => {
+    useAlertStore.getState().addAlert('EURUSD', 1.1, 1.09, 'ask');
+    act(() => useAlertStore.getState().evaluatePrice('EURUSD', 1.0999, 1.1001));
+    render(<AlertsPanel />);
+    const tag = screen.getByTestId('alert-side');
+    expect(tag.tagName).toBe('SPAN');
+    expect(tag).toHaveTextContent('ASK');
+  });
+
+  it('shows the live bid and ask of the target symbol', () => {
+    usePriceStore.getState().updatePrice('EURUSD', 1.1, 1.1002, 1);
+    render(<AlertsPanel />);
+    const line = screen.getByTestId('alert-target-epic').parentElement!;
+    expect(line.textContent).toMatch(/bid 1\.1/);
+    expect(line.textContent).toMatch(/ask 1\.1002/);
+  });
+});
+

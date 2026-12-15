@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { useAlertStore } from '../store/useAlertStore';
+import { useAlertStore, alertSide } from '../store/useAlertStore';
 import { useInstrumentStore, selectKnownPrecision } from '../store/useInstrumentStore';
 import type { IChartApi, ISeriesApi, MouseEventParams, Time } from 'lightweight-charts';
 import { alertTabStyle, crosshairLabelColor, priceLabelBox } from '../lib/alertStyle';
@@ -45,6 +45,7 @@ export const roundAlertPrice = (price: number, precision?: number): number =>
 
 export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, priceSeriesRef, chartRef, ticker, theme }) => {
   const addAlert = useAlertStore(state => state.addAlert);
+  const defaultSide = useAlertStore(state => state.defaultSide);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const priceRef = useRef<number | null>(null);
 
@@ -192,7 +193,7 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
     const alert = addAlert(ticker, level);
     if (alert) {
       const shown = precision === undefined ? String(level) : level.toFixed(precision);
-      toast.success(`Alert set on ${ticker} at ${shown}`);
+      toast.success(`Alert set on ${ticker} at ${shown} (${alertSide(alert)})`);
     }
   };
 
@@ -212,7 +213,7 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
         zIndex: 50,
         cursor: 'pointer',
       }}
-      title={`Set alert on ${ticker} at this price`}
+      title={`Set alert on ${ticker} at this price (${defaultSide})`}
     >
       {/* Same visual size and line weight as the alert tab's X. */}
       <Plus size={11} strokeWidth={3.5} style={{ flexShrink: 0 }} aria-hidden="true" />
