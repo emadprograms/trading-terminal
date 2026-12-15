@@ -1338,7 +1338,11 @@ select:focus, input:focus {
 /* Order size, right of BUY: plain clickable text that opens the size controls */
 .trade-size-wrap { position: relative; flex-shrink: 0; display: flex; align-items: center; }
 .trade-size {
-  padding: 0 2px;
+  /* Invisible padding: the whole area around the number opens the popup, not just the digits. */
+  min-width: 36px;
+  height: 28px;
+  margin: -2px 0;
+  padding: 0 10px;
   border: none;
   background: none;
   color: #f1f5f9;
@@ -1346,7 +1350,8 @@ select:focus, input:focus {
   font-variant-numeric: tabular-nums;
   font-size: 0.8rem;
   font-weight: 700;
-  line-height: 24px;
+  line-height: 28px;
+  text-align: center;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -1355,13 +1360,19 @@ select:focus, input:focus {
 /* A size of 0 sends nothing: shown amber so it is noticed */
 .trade-size.is-empty { color: #fbbf24; }
 .trade-size-menu .order-stepper input { width: 100%; min-width: 0; }
+.trade-size-menu .order-field { gap: 6px; }
+.trade-size-menu .order-stepper { grid-template-columns: 24px 1fr 24px; gap: 3px; }
+.trade-size-menu .order-stepper button { height: 26px; }
+/* Compact presets: 1 2 over 5 10, with a tall Clear on the right covering both rows */
+.trade-size-menu .order-presets { grid-template-columns: 1fr 1fr 1.2fr; grid-template-rows: 24px 24px; }
+.trade-size-menu .order-presets .order-presets-clear { grid-column: 3; grid-row: 1 / span 2; height: auto; }
 .trade-size-menu {
   position: absolute;
   top: calc(100% + 4px);
   right: 0;
   z-index: 1100;
-  width: 200px;
-  padding: 10px;
+  width: 132px;
+  padding: 8px;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.95);
   border: 1px solid var(--border-color);
