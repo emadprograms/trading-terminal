@@ -1363,9 +1363,10 @@ select:focus, input:focus {
 .trade-size-menu .order-field { gap: 6px; }
 .trade-size-menu .order-stepper { grid-template-columns: 24px 1fr 24px; gap: 3px; }
 .trade-size-menu .order-stepper button { height: 26px; }
-/* Compact presets: 1 2 over 5 10, with a tall Clear on the right covering both rows */
-.trade-size-menu .order-presets { grid-template-columns: 1fr 1fr 1.2fr; grid-template-rows: 24px 24px; }
-.trade-size-menu .order-presets .order-presets-clear { grid-column: 3; grid-row: 1 / span 2; height: auto; }
+/* Compact presets: 1 2 over 5 10, with a narrow tall Clear on the right covering both rows */
+.trade-size-menu .order-presets { grid-template-columns: 1fr 1fr 0.8fr; grid-template-rows: 30px 30px; }
+.trade-size-menu .order-presets button { height: 30px; font-size: 0.82rem; font-weight: 600; }
+.trade-size-menu .order-presets .order-presets-clear { grid-column: 3; grid-row: 1 / span 2; height: auto; padding: 0; font-size: 0.62rem; font-weight: 500; }
 .trade-size-menu {
   position: absolute;
   top: calc(100% + 4px);
