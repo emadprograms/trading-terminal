@@ -18,7 +18,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { useSessionStore } from './store/useSessionStore';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
 import { WatchlistManager } from './components/WatchlistManager';
-import { Clock } from './components/Clock';
+import { BottomBar } from './components/BottomBar';
 import { AlertToast } from './components/AlertToast';
 import { OrderPanel } from './components/OrderPanel';
 
@@ -110,6 +110,27 @@ export default function App() {
       />
 
       <div className="main-content" style={{ position: 'relative' }}>
+        <header className="terminal-header top-bar">
+          <ErrorBoundary fallback={<div style={{ color: 'var(--accent-red)', fontSize: '10px' }}>Header Error</div>}>
+            <AccountHeader />
+          </ErrorBoundary>
+          <div className="top-bar-controls">
+            <button 
+              className="btn-icon" 
+              onClick={() => useWorkspaceStore.getState().cycleTheme()}
+              title={`Theme: ${theme} (Click to toggle)`}
+            >
+              {theme === 'light' ? <Sun size={16} /> : 
+               theme === 'dark' ? <Moon size={16} /> : 
+               <Monitor size={16} />}
+            </button>
+            <ErrorBoundary fallback={null}>
+              <AccountSelector />
+            </ErrorBoundary>
+            <EnvToggle login={login} isLoggingIn={isLoggingIn} />
+          </div>
+        </header>
+
         <ErrorBoundary>
           {isLoggingIn && !isAuthenticated ? (
             <main className="workspace" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-secondary)' }}>
@@ -141,27 +162,9 @@ export default function App() {
           )}
         </ErrorBoundary>
 
-        <header className="terminal-header">
-          <ErrorBoundary fallback={<div style={{ color: 'var(--accent-red)', fontSize: '10px' }}>Header Error</div>}>
-            <AccountHeader />
-          </ErrorBoundary>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Clock />
-            <button 
-              className="btn-icon" 
-              onClick={() => useWorkspaceStore.getState().cycleTheme()}
-              title={`Theme: ${theme} (Click to toggle)`}
-            >
-              {theme === 'light' ? <Sun size={16} /> : 
-               theme === 'dark' ? <Moon size={16} /> : 
-               <Monitor size={16} />}
-            </button>
-            <ErrorBoundary fallback={null}>
-              <AccountSelector />
-            </ErrorBoundary>
-            <EnvToggle login={login} isLoggingIn={isLoggingIn} />
-          </div>
-        </header>
+        <ErrorBoundary fallback={null}>
+          <BottomBar />
+        </ErrorBoundary>
       </div>
       <ErrorBoundary fallback={null}>
         <OrderPanel />

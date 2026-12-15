@@ -9,22 +9,19 @@ vi.mock('./TradeLog', () => ({ TradeLog: () => <div>trade-log-body</div> }));
 vi.mock('./Watchlist', () => ({ Watchlist: () => <div>watchlist-body</div> }));
 vi.mock('./OrderHistory', () => ({ OrderHistory: () => <div>order-history-body</div> }));
 
-import { Sidebar } from './Sidebar';
+import { BottomBar } from './BottomBar';
 import { useAlertStore } from '../store/useAlertStore';
 
-const renderSidebar = () =>
-  render(
-    <Sidebar dbStatus="" isDbLoaded={true} handleFileUpload={() => {}} layoutMode="1" setLayoutMode={() => {}} />,
-  );
+const renderBar = () => render(<BottomBar />);
 
-describe('Sidebar alerts panel (A5: one-shot open)', () => {
+describe('Bottom bar alerts panel (A5: one-shot open)', () => {
   beforeEach(() => {
     cleanup();
     useAlertStore.setState({ alerts: [], prefilledPrice: null, prefilledEpic: null, chartEpics: { '0': 'EURUSD' } });
   });
 
   it("opens Alerts on '+' and lets the user switch to another panel afterwards", () => {
-    renderSidebar();
+    renderBar();
     expect(screen.queryByText('Price Alerts')).toBeNull();
 
     act(() => useAlertStore.getState().openPanelWithPrice(1.1, 'EURUSD'));
@@ -40,7 +37,7 @@ describe('Sidebar alerts panel (A5: one-shot open)', () => {
   });
 
   it("a second '+' re-opens Alerts even after the user navigated away", () => {
-    renderSidebar();
+    renderBar();
     act(() => useAlertStore.getState().openPanelWithPrice(1.1, 'EURUSD'));
     fireEvent.click(screen.getByTitle('Order History'));
     expect(screen.queryByText('Price Alerts')).toBeNull();
@@ -51,7 +48,7 @@ describe('Sidebar alerts panel (A5: one-shot open)', () => {
   });
 
   it("creating from the '+' prefill clears it, so reopening Alerts later shows no stale draft", () => {
-    renderSidebar();
+    renderBar();
     act(() => useAlertStore.getState().openPanelWithPrice(1.1, 'EURUSD'));
     fireEvent.click(screen.getByRole('button', { name: 'Create Alert' }));
     expect(useAlertStore.getState().alerts).toHaveLength(1);

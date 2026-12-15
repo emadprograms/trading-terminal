@@ -1,0 +1,78 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+// jsdom has no layout, so the bar rules are checked in the stylesheets themselves.
+const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '');
+const css = strip(readFileSync(resolve(__dirname, '../../src/index.css'), 'utf8'));
+// AccountHeader keeps its styles in a <style>{`...`}</style> block; take just that CSS.
+const accountHeaderSrc = readFileSync(resolve(__dirname, '../../src/components/AccountHeader.tsx'), 'utf8');
+const accountHeaderCss = strip(accountHeaderSrc.match(/<style>\{`([\s\S]*?)`\}<\/style>/)?.[1] ?? '');
+const alertToastSrc = readFileSync(resolve(__dirname, '../../src/components/AlertToast.tsx'), 'utf8');
+
+/** Declarations of every top-level rule whose selector list includes `selector` exactly. */
+function declarations(selector: string, source = css): Record<string, string>[] {
+  const found: Record<string, string>[] = [];
+  const rule = /([^{}]+)\{([^{}]*)\}/g;
+  let m: RegExpExecArray | null;
+  while ((m = rule.exec(source))) {
+    const selectors = m[1].split(',').map((s) => s.trim());
+    if (!selectors.includes(selector)) continue;
+    const decls: Record<string, string> = {};
+    for (const part of m[2].split(';')) {
+      const i = part.indexOf(':');
+      if (i > 0) decls[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+    }
+    found.push(decls);
+  }
+  return found;
+}
+
+const merged = (selector: string, source = css) => Object.assign({}, ...declarations(selector, source));
+
+describe('top bar and bottom bar stay on one line', () => {
+  it.each(['.terminal-header', '.top-bar-controls', '.bottom-bar', '.bottom-bar-tabs'])('%s never wraps', (selector) => {
+    const rules = declarations(selector);
+    expect(rules.length).toBeGreaterThan(0);
+    for (const decls of rules) {
+      if ('flex-wrap' in decls) expect(decls['flex-wrap']).toBe('nowrap');
+    }
+    expect(rules.some((d) => d['flex-wrap'] === 'nowrap')).toBe(true);
+  });
+
+  it('the account figures never wrap', () => {
+    expect(merged('.account-header', accountHeaderCss)['flex-wrap']).toBe('nowrap');
+    expect(merged('.metrics', accountHeaderCss)['flex-wrap']).toBe('nowrap');
+  });
+
+  it('the charts fill the space between the bars instead of a fixed height', () => {
+    const ws = merged('.workspace');
+    expect(ws.flex).toBe('1');
+    expect(ws['min-height']).toBe('0');
+    expect(ws.height).toBeUndefined();
+  });
+
+  it('the panels open upward from the bottom bar', () => {
+    const bar = merged('.bottom-bar');
+    const drawer = merged('.bottom-drawer');
+    expect(drawer.position).toBe('absolute');
+    expect(drawer.left).toBe('0');
+    expect(drawer.bottom).toBe(bar.height);
+  });
+});
+
+describe('price alert pop-up', () => {
+  it('floats over the page, so it never becomes a column of the layout', () => {
+    const stack = merged('.alert-toast-stack');
+    expect(stack.position).toBe('fixed');
+    expect(stack['pointer-events']).toBe('none');
+  });
+
+  it('uses only class names the stylesheet defines (the project has no Tailwind)', () => {
+    const classNames = Array.from(alertToastSrc.matchAll(/className="([^"]+)"/g)).flatMap((m) => m[1].split(/\s+/));
+    expect(classNames.length).toBeGreaterThan(0);
+    for (const name of classNames) {
+      expect(declarations(`.${name}`).length, `.${name} has no rule in index.css`).toBeGreaterThan(0);
+    }
+  });
+});

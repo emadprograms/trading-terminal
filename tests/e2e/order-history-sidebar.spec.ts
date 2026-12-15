@@ -28,7 +28,10 @@ test.describe('Order History Sidebar (TDD)', () => {
       }
     });
 
-    // 1. Verify the trade is rendered in the sidebar
+    // Panels start closed; Order History opens from the bottom bar.
+    await page.locator('button[title="Order History"]').click();
+
+    // 1. Verify the trade is rendered in the Order History panel
     // We expect a sidebar item with text 'BTCUSD' and '+$500.00' ("+500.00"
     // while the instrument currency is unknown)
     const tradeItem = page.locator('text=BTCUSD').locator('..');
