@@ -47,12 +47,12 @@ export const Clock: React.FC = () => {
   }
 
   return (
-    <div style={{ 
-      fontSize: '0.75rem', 
+    <div className="clock" data-testid="clock" style={{ 
+      fontSize: '0.95rem', 
       fontFamily: 'var(--font-mono)', 
       color,
-      padding: '4px 8px',
-      marginRight: '4px',
+      padding: '1px 8px',
+      whiteSpace: 'nowrap',
       display: 'flex',
       alignItems: 'center',
       border: borderStyle,
