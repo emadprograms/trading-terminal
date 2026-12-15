@@ -3,6 +3,9 @@ import { IChartApi, ISeriesApi, MouseEventParams, Time, TickMarkType, IPriceLine
 import type { ActiveTrade, ChartBar, DrawType, RawBar, RayDrawing, RectDrawing, RectPoint, TickerDrawings, Timeframe, HistoryPrependState } from '../types';
 import { getTzForTicker, type TickerTz } from '../lib/timezones';
 import { useTickerTz } from './useTickerTz';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { resolveClockTimeZone } from '../lib/clockTimeZones';
+import { chartAxisTimeZone, chartTimeFormatters } from '../lib/chartTimeFormat';
 import { CANDLE_DOWN, CANDLE_UP, DARK_CANDLE_OPTIONS, DARK_CHART_OPTIONS, LIGHT_CHART_OPTIONS, isUpVolumeColor, volumeColor, watermarkOptions } from '../lib/chartTheme';
 import {
   applyTickToBars,
@@ -297,29 +300,21 @@ export function useChartLifecycle({
     }
   }, [isHydrated, scrollToRealTime]);
 
-  // Update chart timezone and timeframe-aware formatters
+  // Time axis and crosshair label: intraday in the time zone chosen in Settings (as the clock),
+  // daily in the instrument's own zone. Sessions and shading still follow the market's hours.
+  const chosenTimeZone = useWorkspaceStore((state) => state.clockTimeZone);
+  const axisTimeZone = chartAxisTimeZone(timeframe, tz, resolveClockTimeZone(chosenTimeZone).timeZone);
   useEffect(() => {
     if (!initChartRef.current) return;
+    const { timeFormatter, tickMarkFormatter } = chartTimeFormatters(timeframe, axisTimeZone);
     initChartRef.current.applyOptions({
-      localization: {
-        timeFormatter: (time: Time) => {
-          const date = new Date((time as number) * 1000);
-          if (timeframe === '1D') {
-            return date.toLocaleString('en-US', { timeZone: tz, month: 'short', day: 'numeric', year: 'numeric' });
-          }
-          return date.toLocaleString('en-US', { timeZone: tz, hour12: false, month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-        }
-      },
+      localization: { timeFormatter },
       timeScale: {
         timeVisible: timeframe !== '1D',
-        tickMarkFormatter: (time: Time, tickMarkType: TickMarkType) => {
-          const date = new Date((time as number) * 1000);
-          if (tickMarkType <= 2) return date.toLocaleString('en-US', { timeZone: tz, month: 'short', day: 'numeric' });
-          return date.toLocaleString('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false });
-        }
+        tickMarkFormatter,
       }
     });
-  }, [ticker, timeframe, tz]);
+  }, [ticker, timeframe, axisTimeZone]);
 
   // Update effect for ghost rectangle
   useEffect(() => {

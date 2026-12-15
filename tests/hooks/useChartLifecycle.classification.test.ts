@@ -4,6 +4,7 @@ import { useChartLifecycle } from '../../src/hooks/useChartLifecycle';
 import { usePriceStore } from '../../src/store/usePriceStore';
 import type { ChartBar } from '../../src/types';
 import { US_SHARE, loadMarketDetails } from '../helpers/market-details';
+import { useWorkspaceStore } from '../../src/store/useWorkspaceStore';
 
 /**
  * Load order for instrument-session-classification: live candles built before
@@ -165,7 +166,8 @@ describe('useChartLifecycle and instrument classification', () => {
     expect(seriesTimes()).toEqual(expect.arrayContaining([sec('2024-06-03 20:30:00'), sec('2024-06-03 20:31:00')]));
   });
 
-  it('turns on New York axis labels and session shading once classified', async () => {
+  it('turns on session shading once classified, while intraday axis labels follow the time zone chosen in Settings', async () => {
+    useWorkspaceStore.setState({ clockTimeZone: 'UTC' });
     const view = await mount({ ticker: 'LATEF', chartData: REST, showEth: true });
     const axisLabel = () => {
       const options = h.chart.applyOptions.mock.calls.map((c: any[]) => c[0]).filter((o: any) => o?.localization).at(-1);
@@ -177,8 +179,16 @@ describe('useChartLifecycle and instrument classification', () => {
     await act(() => loadMarketDetails({ LATEF: US_SHARE }));
     await view.update();
 
-    expect(axisLabel()).toContain('11:00');
+    expect(axisLabel()).toContain('15:00');
     expect(h.plugins.updateShadingConfig).toHaveBeenLastCalledWith(true);
+
+    await act(() => useWorkspaceStore.setState({ clockTimeZone: 'America/New_York' }));
+    await view.update();
+    expect(axisLabel()).toContain('11:00');
+
+    await act(() => useWorkspaceStore.setState({ clockTimeZone: 'Asia/Bahrain' }));
+    await view.update();
+    expect(axisLabel()).toContain('18:00');
   });
 
   it('drops a daily live bar that was dated by the UTC day before classification', async () => {

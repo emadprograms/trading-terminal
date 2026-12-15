@@ -42,7 +42,7 @@ interface SettingsMenuProps {
 /**
  * Settings button at the bottom of the left bar. The button shows DEMO or LIVE so the mode is always
  * in sight. The menu has three sections: Account (demo or live, which account), Appearance
- * (theme; which account figures the bottom bar shows and the clock's time zone) and Orders (for now one group: stop loss and take profit).
+ * (theme; which account figures the bottom bar shows and the time zone of the clock and chart time axis) and Orders (for now one group: stop loss and take profit).
  */
 export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }) => {
   const [open, setOpen] = useState(false);
@@ -163,13 +163,14 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                 ))}
               </div>
               <label className="settings-field">
-                <span>Clock time zone</span>
+                <span>Time zone (clock and chart time axis)</span>
                 <select value={clockTimeZone} onChange={(e) => setClockTimeZone(e.target.value)}>
                   {CLOCK_TIME_ZONES.map((z) => (
                     <option key={z.value} value={z.value}>{z.label}</option>
                   ))}
                 </select>
               </label>
+              <p className="settings-note">Daily charts keep the exchange's dates, and sessions still follow market hours.</p>
             </div>
           </section>
 

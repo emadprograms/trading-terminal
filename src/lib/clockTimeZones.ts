@@ -1,5 +1,6 @@
 /**
- * Time zones the bottom bar clock can show, chosen in Settings > Appearance > Bottom bar.
+ * Time zones the bottom bar clock and the charts' intraday time axis can show,
+ * chosen in Settings > Appearance > Bottom bar.
  * `local` follows the computer's own time zone. The short tag is written after the time.
  */
 export const LOCAL_TIME_ZONE = 'local';

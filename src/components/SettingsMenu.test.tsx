@@ -128,10 +128,10 @@ describe('SettingsMenu', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it('sets the bottom bar clock time zone, Bahrain by default', () => {
+  it('sets the time zone of the clock and chart time axis, Bahrain by default', () => {
     renderMenu()
     open()
-    const select = screen.getByRole('combobox', { name: 'Clock time zone' }) as HTMLSelectElement
+    const select = screen.getByRole('combobox', { name: 'Time zone (clock and chart time axis)' }) as HTMLSelectElement
     expect(select.value).toBe('Asia/Bahrain')
     fireEvent.change(select, { target: { value: 'America/New_York' } })
     expect(useWorkspaceStore.getState().clockTimeZone).toBe('America/New_York')
