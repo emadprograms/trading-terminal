@@ -2,6 +2,7 @@ import { useRef, useCallback } from 'react';
 import { IChartApi, ISeriesApi } from 'lightweight-charts';
 import type { HistoryPrependState } from '../../types';
 import { parseBarTimeSec } from '../../lib/live-bars';
+import { isUsableRange, rightOffsetFor } from '../../lib/chartZoom';
 
 interface UseChartViewportParams {
   chartRef: React.MutableRefObject<IChartApi | null>;
@@ -61,44 +62,38 @@ export function useChartViewport({
       return bars.findIndex(b => toSeriesTime(b.time) === target);
     };
 
-    if (isSameContext && oldLogicalRange) {
-      const wasAtEnd = oldLogicalRange.to >= previousCount - 0.5;
+    // Keep the zoom and move the view so its right edge sits at logical index `to`.
+    // Never re-apply the range itself: the pane may have been a few pixels wide
+    // when it was read (layout still settling on load), and setVisibleLogicalRange
+    // would then stretch those ~2 bars across the full-width chart.
+    const keepZoomWithRightEdgeAt = (to: number) => {
+      ts.scrollToPosition(rightOffsetFor(to, bars.length), false);
+    };
 
-      if (pendingHistoryPrependRef.current) {
-        // Priority 1: Prepend History
+    if (isSameContext && pendingHistoryPrependRef.current) {
+        // Priority 1: Prepend History. The range was read when the user scrolled
+        // left, so the chart was laid out: shift it by the prepended bars.
         const { oldFirstTime, oldLogicalRange: prependRange } = pendingHistoryPrependRef.current;
+        pendingHistoryPrependRef.current = null;
 
-        if (oldFirstTime === null) {
-          pendingHistoryPrependRef.current = null;
-          ts.setVisibleLogicalRange(oldLogicalRange);
-          lastDataCountRef.current = bars.length;
-          return;
-        }
-
-        const newFirstIndex = indexOfTime(oldFirstTime);
+        const newFirstIndex = oldFirstTime === null ? -1 : indexOfTime(oldFirstTime);
 
         if (newFirstIndex > 0 && prependRange) {
             ts.setVisibleLogicalRange({
                 from: prependRange.from + newFirstIndex,
                 to: prependRange.to + newFirstIndex
             });
-        } else {
-            ts.setVisibleLogicalRange(oldLogicalRange);
+        } else if (isUsableRange(oldLogicalRange)) {
+            keepZoomWithRightEdgeAt(oldLogicalRange.to);
         }
-        pendingHistoryPrependRef.current = null;
-      } else if (wasAtEnd) {
-        // Priority 2: Manual Shift (End-of-chart)
-        const shift = bars.length - previousCount;
-        if (shift > 0) {
-          ts.setVisibleLogicalRange({
-            from: oldLogicalRange.from + shift,
-            to: oldLogicalRange.to + shift
-          });
-        } else {
-          ts.setVisibleLogicalRange(oldLogicalRange);
-        }
+    } else if (isSameContext && isUsableRange(oldLogicalRange)) {
+      const wasAtEnd = oldLogicalRange.to >= previousCount - 0.5;
+      if (wasAtEnd) {
+        // Priority 2: following the latest bar: keep the same gap after it.
+        keepZoomWithRightEdgeAt(oldLogicalRange.to + (bars.length - previousCount));
       } else {
-        ts.setVisibleLogicalRange(oldLogicalRange);
+        // Scrolled back: keep the same bars in view.
+        keepZoomWithRightEdgeAt(oldLogicalRange.to);
       }
     } else if (pendingHistoryPrependRef.current) {
         // Handle prepend even if context changed
