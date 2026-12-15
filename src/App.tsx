@@ -96,11 +96,14 @@ export default function App() {
     <div className="app-container">
       <div className="main-content" style={{ position: 'relative' }}>
         <header className="terminal-header top-bar">
-          <ErrorBoundary fallback={<div style={{ color: 'var(--accent-red)', fontSize: '10px' }}>Header Error</div>}>
-            <AccountHeader />
-          </ErrorBoundary>
-          <div className="top-bar-controls">
+          {/* Left: chart tools. Right: account figures beside the settings button. */}
+          <div className="top-bar-left">
             <ChartLayoutPicker layoutMode={layoutMode} setLayoutMode={setLayoutMode} />
+          </div>
+          <div className="top-bar-controls">
+            <ErrorBoundary fallback={<div style={{ color: 'var(--accent-red)', fontSize: '10px' }}>Header Error</div>}>
+              <AccountHeader />
+            </ErrorBoundary>
             <SettingsMenu login={login} isLoggingIn={isLoggingIn} />
           </div>
         </header>
