@@ -73,6 +73,7 @@ export default function App() {
     maximizedId,
     toggleMaximize,
     panelSizes,
+    gridSplits,
     activeGutter,
     groupTickers,
     chartGroups,
@@ -127,6 +128,7 @@ export default function App() {
                 layoutMode={layoutMode}
                 maximizedId={maximizedId}
                 panelSizes={panelSizes}
+                gridSplits={gridSplits}
                 activeGutter={activeGutter}
                 tickers={tickers}
                 sessionTicker={sessionTicker}

@@ -2124,3 +2124,12 @@ button.alert-side-tag:hover {
   width: 22px;
   height: 22px;
 }
+
+/* Dividers of the 2 x 2 grid layouts (3, 3B, 3L, 3R, 4): placed over the gap between the grid
+   tracks, centred on the line (left/top set inline from the split). */
+.gutter.gutter-overlay {
+  position: absolute;
+  z-index: 1000;
+}
+.gutter-v.gutter-overlay { transform: translateX(-50%); }
+.gutter-h.gutter-overlay { transform: translateY(-50%); }

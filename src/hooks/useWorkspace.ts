@@ -1,21 +1,33 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { GroupColor, Timeframe } from '../types';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import {
+  STRIP_LAYOUTS,
+  DEFAULT_GRID_SPLIT,
+  defaultStripSizes,
+  resizeStrip,
+  gridSplitFromOffset,
+  type GridSplit,
+} from '../lib/layoutSplits';
+
+/** Which divider is being dragged: 'v'/'h' between panes of a strip layout, 'col'/'row' in a grid layout. */
+export type GutterMode = 'v' | 'h' | 'col' | 'row';
+export const gutterKey = (mode: GutterMode, index: number) => `${mode}-${index}`;
 
 const TF_MINUTES: Record<string, number> = { '1min': 1, '5min': 5, '15min': 15, '30min': 30, '1H': 60, '1D': 1440 };
 
 export function useWorkspace() {
   const [layoutMode, setLayoutMode] = useState('2v');
   const [maximizedId, setMaximizedId] = useState<number | null>(null);
-  const [activeGutter, setActiveGutter] = useState<number | null>(null);
+  const [activeGutter, setActiveGutter] = useState<string | null>(null);
   const [chartTimeframes, setChartTimeframes] = useState<Record<number, Timeframe>>({}); 
   
-  const [panelSizes, setPanelSizes] = useState<Record<string, number[]>>({
-    '2v': [50, 50],
-    '2h': [50, 50],
-    '3': [33.3, 33.3, 33.4],
-    '4': [50, 50, 50, 50]
-  });
+  // Strip layouts (2v, 2h, 3v, 3h): one size per chart, in percent.
+  const [panelSizes, setPanelSizes] = useState<Record<string, number[]>>(() =>
+    Object.fromEntries(Object.keys(STRIP_LAYOUTS).map((id) => [id, defaultStripSizes(id)])),
+  );
+  // Grid layouts (3, 3b, 3l, 3r, 4): one column split and one row split, in percent.
+  const [gridSplits, setGridSplits] = useState<Record<string, GridSplit>>({});
 
   // Use Workspace Store for these
   const chartGroups = useWorkspaceStore((state) => state.groups);
@@ -29,14 +41,19 @@ export function useWorkspace() {
   });
   const setSelectedChartId = (id: number) => useWorkspaceStore.getState().setSelectedId(id.toString());
 
-  const dragInfo = useRef<{ active: boolean; mode: 'v' | 'h' | null; index: number | null }>({ active: false, mode: null, index: null });
+  const dragInfo = useRef<{ active: boolean; mode: GutterMode | null; index: number | null }>({ active: false, mode: null, index: null });
   const workspaceRef = useRef<HTMLElement | null>(null);
 
-  const handlePointerDown = useCallback((mode: 'v' | 'h', index: number, e: React.PointerEvent<HTMLDivElement>) => {
+  const handlePointerDown = useCallback((mode: GutterMode, index: number, e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // No active pointer with that id (for example a synthetic event): dragging still works
+      // while the pointer stays over the divider.
+    }
     dragInfo.current = { active: true, mode, index };
-    setActiveGutter(index);
+    setActiveGutter(gutterKey(mode, index));
   }, []);
 
   const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
@@ -44,34 +61,29 @@ export function useWorkspace() {
     
     const rect = workspaceRef.current.getBoundingClientRect();
     const { mode, index } = dragInfo.current;
-    if (index === null) return;
-    
-    let percent;
-    if (mode === 'v') {
-      percent = ((e.clientX - rect.left) / rect.width) * 100;
-    } else {
-      percent = ((e.clientY - rect.top) / rect.height) * 100;
+    if (index === null || mode === null) return;
+
+    if (mode === 'col' || mode === 'row') {
+      const split = mode === 'col'
+        ? gridSplitFromOffset(e.clientX - rect.left, rect.width)
+        : gridSplitFromOffset(e.clientY - rect.top, rect.height);
+      setGridSplits(prev => {
+        const current = prev[layoutMode] ?? DEFAULT_GRID_SPLIT;
+        return { ...prev, [layoutMode]: { ...current, [mode]: split } };
+      });
+      return;
     }
+
+    const size = mode === 'v' ? rect.width : rect.height;
+    if (size <= 0) return;
+    const percent = mode === 'v'
+      ? ((e.clientX - rect.left) / size) * 100
+      : ((e.clientY - rect.top) / size) * 100;
     
     setPanelSizes(prev => {
-      const currentSizes = [...(prev[layoutMode] || [])];
-      if (currentSizes.length < index + 2) return prev;
-      
-      const combinedPercent = currentSizes[index] + currentSizes[index + 1];
-      
-      let relativeStart = 0;
-      for (let i = 0; i < index; i++) relativeStart += currentSizes[i];
-      
-      let newSizeA = percent - relativeStart;
-      let newSizeB = combinedPercent - newSizeA;
-      
-      if (newSizeA < 10) { newSizeA = 10; newSizeB = combinedPercent - 10; }
-      if (newSizeB < 10) { newSizeB = 10; newSizeA = combinedPercent - 10; }
-      
-      currentSizes[index] = newSizeA;
-      currentSizes[index + 1] = newSizeB;
-      
-      return { ...prev, [layoutMode]: currentSizes };
+      const current = prev[layoutMode] ?? defaultStripSizes(layoutMode);
+      const next = resizeStrip(current, index, percent);
+      return next === current ? prev : { ...prev, [layoutMode]: next };
     });
   }, [layoutMode]);
 
@@ -110,6 +122,7 @@ export function useWorkspace() {
     maximizedId,
     toggleMaximize,
     panelSizes,
+    gridSplits,
     activeGutter,
     groupTickers,
     chartGroups,
