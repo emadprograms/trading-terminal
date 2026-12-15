@@ -96,7 +96,7 @@ describe('App layout: top bar and bottom bar', () => {
     renderApp()
     const top = document.querySelector('.top-bar') as HTMLElement
     expect(within(top).getByTestId('account-figures')).toHaveTextContent('EQUITY MARGIN AVAILABLE')
-    expect(within(top).getByTitle(/^Theme:/)).toBeInTheDocument()
+    expect(within(top).getByRole('button', { name: 'Settings' })).toBeInTheDocument()
     expect(within(top).getByText('DEMO')).toBeInTheDocument()
     expect(within(top).queryByTestId('clock')).toBeNull()
   })

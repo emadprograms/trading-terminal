@@ -110,15 +110,22 @@ describe('submitLabel', () => {
 });
 
 describe('resolveBrackets', () => {
-  const pct = { stopPercent: 0.5, rewardRisk: 2 };
+  const pct = { startWith: 'none' as const, stopPercent: 0.5, rewardRisk: 2 };
 
   it('is off when nothing is saved and nothing was toggled', () => {
     expect(resolveBrackets(undefined, pct, 200, 2)).toMatchObject({ stopOn: false, targetOn: false, stopDistance: 0, takeProfitDistance: 0 });
   });
 
-  it('keeps a stop and target saved before the toggles existed', () => {
-    expect(resolveBrackets({ stopDistance: 1.5, takeProfitDistance: 4 }, pct, 200, 2))
-      .toMatchObject({ stopOn: true, targetOn: true, stopDistance: 1.5, takeProfitDistance: 4, stopAuto: false, targetAuto: false });
+  it('follows the default until the symbol\'s own toggle is clicked', () => {
+    expect(resolveBrackets(undefined, { ...pct, startWith: 'both' }, 200, 2)).toMatchObject({ stopOn: true, targetOn: true, stopDistance: 1, takeProfitDistance: 2 });
+    expect(resolveBrackets(undefined, { ...pct, startWith: 'sl' }, 200, 2)).toMatchObject({ stopOn: true, targetOn: false });
+    expect(resolveBrackets(undefined, { ...pct, startWith: 'tp' }, 200, 2)).toMatchObject({ stopOn: false, targetOn: true });
+    expect(resolveBrackets({ stopOn: false }, { ...pct, startWith: 'both' }, 200, 2)).toMatchObject({ stopOn: false, targetOn: true });
+  });
+
+  it('uses saved points when on', () => {
+    expect(resolveBrackets({ stopDistance: 1.5, takeProfitDistance: 4, stopOn: true, targetOn: true }, pct, 200, 2))
+      .toMatchObject({ stopDistance: 1.5, takeProfitDistance: 4, stopAuto: false, targetAuto: false });
   });
 
   it('sizes a switched-on stop as a percent of price, and the target as the stop times reward to risk', () => {
@@ -155,9 +162,9 @@ describe('resolveBrackets', () => {
       .toMatchObject({ stopOn: true, stopDistance: 0, takeProfitDistance: 0 });
   });
 
-  it('falls back to 0.5% and 2x when no defaults are given', () => {
-    expect(resolveBrackets({ stopOn: true, targetOn: true }, undefined, 100, 2))
-      .toMatchObject({ stopDistance: 0.5, takeProfitDistance: 1 });
+  it('falls back to both on, 0.5% and 2x when no defaults are given', () => {
+    expect(resolveBrackets(undefined, undefined, 100, 2))
+      .toMatchObject({ stopOn: true, targetOn: true, stopDistance: 0.5, takeProfitDistance: 1 });
   });
 });
 

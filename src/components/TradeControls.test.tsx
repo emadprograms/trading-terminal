@@ -23,7 +23,7 @@ describe('TradeControls (chart price buttons)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPlaceOrder.mockResolvedValue(undefined);
-    useSettingsStore.setState({ orderSettings: {} });
+    useSettingsStore.setState({ orderSettings: {}, bracketDefaults: { startWith: 'none', stopPercent: 0.5, rewardRisk: 2 } } as any);
     (useTradeStore as any).mockImplementation((selector: any) => selector({
       executingOperations: new Set(),
       placeOrder: mockPlaceOrder,
@@ -86,7 +86,7 @@ describe('TradeControls (chart price buttons)', () => {
 
   it('sells at market with the size, stop, target and guaranteed stop saved in the order panel', () => {
     useSettingsStore.getState().updateOrderSettings('AAPL', {
-      tradeSize: 3, stopDistance: 2, takeProfitDistance: 4, guaranteedStop: true,
+      tradeSize: 3, stopDistance: 2, takeProfitDistance: 4, guaranteedStop: true, stopOn: true, targetOn: true,
     });
     render(<TradeControls ticker="AAPL" />);
     expect(sellButton()).toHaveAccessibleName('Sell 3 at 150.00');

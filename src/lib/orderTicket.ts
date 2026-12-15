@@ -114,15 +114,20 @@ export interface BracketSettings {
   targetOn?: boolean;
 }
 
+/** Which of the stop loss and take profit a symbol starts with, until its own toggle is clicked. */
+export type DefaultBrackets = 'both' | 'sl' | 'tp' | 'none';
+
 export interface BracketDefaultsInput {
+  /** What a symbol starts with: both on, only the stop, only the target, or neither. */
+  startWith: DefaultBrackets;
   /** Stop loss as a percent of price, e.g. 0.5. */
   stopPercent: number;
   /** Take profit as a multiple of the stop distance, e.g. 2. */
   rewardRisk: number;
 }
 
-/** Automatic sizes until the trader changes them: stop 0.5% of price, target 2x the stop. */
-export const DEFAULT_BRACKET_DEFAULTS: BracketDefaultsInput = { stopPercent: 0.5, rewardRisk: 2 };
+/** Until the trader changes them: both on, stop 0.5% of price, target 2x the stop. */
+export const DEFAULT_BRACKET_DEFAULTS: BracketDefaultsInput = { startWith: 'both', stopPercent: 0.5, rewardRisk: 2 };
 
 export interface ResolvedBrackets {
   stopOn: boolean;
@@ -137,13 +142,13 @@ export interface ResolvedBrackets {
   guaranteedStop: boolean;
 }
 
-/** Whether a symbol's stop loss is on: its toggle, or, if never toggled, whether points are saved. */
-export const isStopOn = (settings?: BracketSettings): boolean =>
-  settings?.stopOn ?? ((settings?.stopDistance ?? 0) > 0);
+/** Whether a symbol's stop loss is on: its own toggle, or, if never clicked, the default. */
+export const isStopOn = (settings?: BracketSettings, startWith: DefaultBrackets = DEFAULT_BRACKET_DEFAULTS.startWith): boolean =>
+  settings?.stopOn ?? (startWith === 'both' || startWith === 'sl');
 
-/** Whether a symbol's take profit is on: its toggle, or, if never toggled, whether points are saved. */
-export const isTargetOn = (settings?: BracketSettings): boolean =>
-  settings?.targetOn ?? ((settings?.takeProfitDistance ?? 0) > 0);
+/** Whether a symbol's take profit is on: its own toggle, or, if never clicked, the default. */
+export const isTargetOn = (settings?: BracketSettings, startWith: DefaultBrackets = DEFAULT_BRACKET_DEFAULTS.startWith): boolean =>
+  settings?.targetOn ?? (startWith === 'both' || startWith === 'tp');
 
 const roundTo = (value: number, decimals: number) => {
   const step = 10 ** -decimals;
@@ -153,7 +158,8 @@ const roundTo = (value: number, decimals: number) => {
 };
 
 /**
- * The stop loss and take profit an order should carry. Points saved for the symbol win. When
+ * The stop loss and take profit an order should carry. Each is on or off by the symbol's own
+ * toggle, or by `startWith` until that toggle is clicked. Points saved for the symbol win. When
  * the stop is on with no points saved, it is `stopPercent` of `refPrice`. When the target is on
  * with no points saved, it is the stop distance (saved or automatic) times `rewardRisk`.
  * `refPrice` is the price the order is sized from: the mid for a market order, the level for a
@@ -166,8 +172,8 @@ export function resolveBrackets(
   decimals = 5,
 ): ResolvedBrackets {
   const defaults = { ...DEFAULT_BRACKET_DEFAULTS, ...defaultsIn };
-  const stopOn = isStopOn(settings);
-  const targetOn = isTargetOn(settings);
+  const stopOn = isStopOn(settings, defaults.startWith);
+  const targetOn = isTargetOn(settings, defaults.startWith);
   const savedStop = settings?.stopDistance && settings.stopDistance > 0 ? settings.stopDistance : 0;
   const savedTarget = settings?.takeProfitDistance && settings.takeProfitDistance > 0 ? settings.takeProfitDistance : 0;
   const autoStop = refPrice && refPrice > 0 && defaults.stopPercent > 0

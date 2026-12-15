@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Activity, Sun, Moon, Monitor } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import { Toaster } from 'sonner';
 
 // Hooks
@@ -12,8 +12,7 @@ import { useDrawings } from './hooks/useDrawings';
 import { ChartLayoutPicker } from './components/ChartLayoutPicker';
 import { ChartWorkspace } from './components/ChartWorkspace';
 import { AccountHeader } from './components/AccountHeader';
-import { EnvToggle } from './components/EnvToggle';
-import { AccountSelector } from './components/AccountSelector';
+import { SettingsMenu } from './components/SettingsMenu';
 import ErrorBoundary from './components/ErrorBoundary';
 import { useSessionStore } from './store/useSessionStore';
 import { useWorkspaceStore } from './store/useWorkspaceStore';
@@ -102,19 +101,7 @@ export default function App() {
           </ErrorBoundary>
           <div className="top-bar-controls">
             <ChartLayoutPicker layoutMode={layoutMode} setLayoutMode={setLayoutMode} />
-            <button 
-              className="btn-icon" 
-              onClick={() => useWorkspaceStore.getState().cycleTheme()}
-              title={`Theme: ${theme} (Click to toggle)`}
-            >
-              {theme === 'light' ? <Sun size={16} /> : 
-               theme === 'dark' ? <Moon size={16} /> : 
-               <Monitor size={16} />}
-            </button>
-            <ErrorBoundary fallback={null}>
-              <AccountSelector />
-            </ErrorBoundary>
-            <EnvToggle login={login} isLoggingIn={isLoggingIn} />
+            <SettingsMenu login={login} isLoggingIn={isLoggingIn} />
           </div>
         </header>
 

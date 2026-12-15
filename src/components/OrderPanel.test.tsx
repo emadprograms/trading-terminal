@@ -31,7 +31,7 @@ describe('OrderPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockPlaceOrder.mockResolvedValue(undefined);
-    useSettingsStore.setState({ orderSettings: {}, orderPanelOpen: true });
+    useSettingsStore.setState({ orderSettings: {}, orderPanelOpen: true, bracketDefaults: { startWith: 'none', stopPercent: 0.5, rewardRisk: 2 } } as any);
     (useSelectedChartEpic as any).mockReturnValue('US500');
     setPrices({ US500: { bid: 100, ask: 101 } });
     setTrade();
@@ -185,11 +185,13 @@ describe('OrderPanel', () => {
       expect(useSettingsStore.getState().orderSettings.US500).toMatchObject({ stopDistance: 3, takeProfitDistance: 7 });
     });
 
-    it('clears a stop when the field is emptied', () => {
+    it('an emptied stop field falls back to the automatic stop; the toggle turns it off', () => {
       render(<OrderPanel />);
       fireEvent.change(field(/Stop loss/), { target: { value: '3' } });
       fireEvent.change(field(/Stop loss/), { target: { value: '' } });
       expect(useSettingsStore.getState().orderSettings.US500.stopDistance).toBe(0);
+      expect(screen.getByText(/^Stop at .*\(auto 0.5%\)/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Use a stop' }));
       expect(screen.queryByText(/^Stop at/)).toBeNull();
     });
 

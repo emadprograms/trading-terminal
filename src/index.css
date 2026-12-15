@@ -1304,42 +1304,31 @@ select:focus, input:focus {
 }
 
 .trade-bracket {
-  padding: 0 5px;
+  padding: 1px 6px;
   min-width: 44px;
+  border: none;
   border-radius: 4px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
   background: transparent;
   color: #64748b;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 0.6rem;
   font-weight: 700;
-  line-height: 1.5;
+  line-height: 1.4;
   letter-spacing: 0.02em;
+  text-align: center;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.trade-bracket:hover { color: #cbd5e1; border-color: rgba(148, 163, 184, 0.6); }
+.trade-bracket:hover { background: rgba(148, 163, 184, 0.12); color: #cbd5e1; }
 .trade-bracket:focus-visible { outline: 1px solid #93c5fd; outline-offset: 1px; }
 
-.trade-bracket.stop:not(.is-on) {
-  /* Kept amber: orders with no stop loss are worth noticing. */
-  color: #fbbf24;
-  border-color: rgba(251, 191, 36, 0.45);
-}
+/* Kept amber: orders with no stop loss are worth noticing. */
+.trade-bracket.stop:not(.is-on) { color: #fbbf24; }
 
-.trade-bracket.stop.is-on {
-  color: #f87171;
-  border-color: rgba(248, 113, 113, 0.55);
-  background: rgba(248, 113, 113, 0.1);
-}
-
-.trade-bracket.target.is-on {
-  color: #34d399;
-  border-color: rgba(52, 211, 153, 0.55);
-  background: rgba(52, 211, 153, 0.1);
-}
+.trade-bracket.stop.is-on { color: #f87171; background: rgba(248, 113, 113, 0.12); }
+.trade-bracket.target.is-on { color: #34d399; background: rgba(52, 211, 153, 0.12); }
 
 /* Spread badge centred on the seam between SELL and BUY */
 .trade-spread {
@@ -1962,3 +1951,99 @@ button.alert-side-tag:hover {
 }
 .gutter-v.gutter-overlay { transform: translateX(-50%); }
 .gutter-h.gutter-overlay { transform: translateY(-50%); }
+
+/* --- Settings (top bar): button with the DEMO / LIVE mode and a gear, opening the menu --- */
+.settings-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 22px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.settings-button:hover,
+.settings-button.open {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-primary);
+}
+
+.settings-env {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.settings-env.demo { color: #94a3b8; }
+.settings-env.live { color: #f87171; }
+
+/* Rendered on <body> (the top bar clips its children), placed under the button by script. */
+.settings-menu {
+  position: fixed;
+  top: 36px;
+  right: 8px;
+  width: 290px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px;
+  background: rgba(10, 12, 16, 0.98);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  color: var(--text-primary);
+  z-index: 10001;
+}
+
+.settings-section { display: flex; flex-direction: column; gap: 6px; }
+.settings-section + .settings-section { padding-top: 12px; border-top: 1px solid var(--border-color); }
+.settings-section h3 { margin: 0; font-size: 0.72rem; font-weight: 700; color: var(--text-primary); }
+.settings-label { font-size: 0.64rem; color: #94a3b8; }
+.settings-note { margin: 0; font-size: 0.62rem; color: #64748b; line-height: 1.4; }
+
+.settings-seg {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.settings-seg button {
+  flex: 1;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.66rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.settings-seg button:hover { color: #e2e8f0; }
+.settings-seg button.active { background: #334155; color: #fff; }
+
+.settings-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.settings-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.64rem; color: #94a3b8; }
+.settings-field input {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  outline: none;
+}
+.settings-field input:focus { border-color: rgba(66, 165, 245, 0.6); }
+
+.settings-menu .account-selector-container { margin-right: 0; }
+.settings-menu .account-dropdown { width: 100%; }
+.settings-menu .selector-wrapper { width: 100%; }

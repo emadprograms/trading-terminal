@@ -17,6 +17,7 @@ interface WorkspaceState {
   setGroupTicker: (group: GroupColor, ticker: string) => void;
   setTimeframe: (id: string, tf: import('../types').Timeframe) => void;
   cycleTheme: () => void;
+  setTheme: (theme: 'light' | 'dark' | 'oled') => void;
 }
 
 const validateTicker = (ticker: string): string => {
@@ -106,6 +107,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }));
       },
       
+      setTheme: (theme) => set({ theme }),
+
       cycleTheme: () => {
         set((state) => {
           const nextTheme = state.theme === 'oled' ? 'dark' : state.theme === 'dark' ? 'light' : 'oled';
