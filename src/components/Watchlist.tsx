@@ -85,9 +85,9 @@ export const Watchlist: React.FC = () => {
   };
 
   const handleSelect = (symbol: string) => {
-    if (selectedId) {
-      setTicker(selectedId, symbol);
-    }
+    // No chart has been clicked yet (e.g. right after a reload): the workspace
+    // already treats chart 0 as the selected one, so load the symbol there.
+    setTicker(selectedId ?? '0', symbol);
   };
 
   const handleDragStart = (e: React.DragEvent, symbol: string) => {

@@ -6,6 +6,9 @@ import { syncCoordinator } from '../lib/sync-coordinator';
 import { useSessionStore } from '../store/useSessionStore';
 import type { Timeframe } from '../types';
 
+/** Quiet period after the last watchlist edit before it is pushed to Capital.com. */
+export const WATCHLIST_AUTOSYNC_DELAY_MS = 1500;
+
 export function WatchlistManager() {
   const symbols = useWatchlistStore((state) => state.symbols);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
@@ -29,6 +32,22 @@ export function WatchlistManager() {
       // If we unsubscribed on unmount, hot-reloads might drop subscriptions.
     };
   }, [symbols]);
+
+  // 1a. Push watchlist edits to Capital.com shortly after they are made, instead of
+  // waiting for the next login, Sync click or list switch. Keyed on the CONTENT of
+  // the pending queue, so a sync that fails without settling anything does not
+  // retry in a loop; the edits stay queued for the next edit, Sync or login.
+  const pendingKey = useWatchlistStore((state) => JSON.stringify(state.pendingOps ?? {}));
+  useEffect(() => {
+    if (!isAuthenticated || pendingKey === '{}') return;
+    const timer = setTimeout(() => {
+      useWatchlistStore
+        .getState()
+        .syncWithRemote()
+        .catch((error) => console.warn('[WatchlistManager] Auto-sync failed:', error));
+    }, WATCHLIST_AUTOSYNC_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated, pendingKey]);
 
   const timeframesMap = useWorkspaceStore((state) => state.timeframes);
 
