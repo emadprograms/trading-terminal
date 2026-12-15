@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { GroupColor } from '../types';
+import { DEFAULT_CLOCK_TIME_ZONE, normalizeClockTimeZone } from '../lib/clockTimeZones';
 
 /** Account figures that can be shown in the bottom bar. Chosen in Settings > Appearance > Bottom bar. */
 export type BottomBarFigure = 'equity' | 'margin' | 'available' | 'pnl';
@@ -18,6 +19,8 @@ interface WorkspaceState {
   theme: 'light' | 'dark' | 'oled';
   /** Which account figures show in the bottom bar. */
   bottomBarFigures: BottomBarFigures;
+  /** Time zone of the bottom bar clock (an IANA name, or 'local' for the computer's own). */
+  clockTimeZone: string;
 
   // Actions
   setSelectedId: (id: string) => void;
@@ -28,6 +31,7 @@ interface WorkspaceState {
   cycleTheme: () => void;
   setTheme: (theme: 'light' | 'dark' | 'oled') => void;
   setBottomBarFigure: (figure: BottomBarFigure, shown: boolean) => void;
+  setClockTimeZone: (timeZone: string) => void;
 }
 
 const validateTicker = (ticker: string): string => {
@@ -51,6 +55,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       timeframes: {},
       theme: 'oled',
       bottomBarFigures: { ...DEFAULT_BOTTOM_BAR_FIGURES },
+      clockTimeZone: DEFAULT_CLOCK_TIME_ZONE,
 
       setSelectedId: (id) => set({ selectedId: id }),
       
@@ -123,6 +128,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       setBottomBarFigure: (figure, shown) =>
         set((state) => ({ bottomBarFigures: { ...state.bottomBarFigures, [figure]: shown } })),
 
+      setClockTimeZone: (timeZone) => set({ clockTimeZone: normalizeClockTimeZone(timeZone) }),
+
       cycleTheme: () => {
         set((state) => {
           const nextTheme = state.theme === 'oled' ? 'dark' : state.theme === 'dark' ? 'light' : 'oled';
@@ -133,7 +140,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'workspace-storage', // unique name for localStorage key
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, bottomBarFigures: state.bottomBarFigures }),
+      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, bottomBarFigures: state.bottomBarFigures, clockTimeZone: state.clockTimeZone }),
       // Older saves kept only a PnL on/off (showPnl); carry it over and show every other figure.
       // Margin level is no longer a figure, so a choice for it left in an older save is dropped.
       merge: (persisted, current) => {
@@ -149,6 +156,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
             ...(showPnl === false ? { pnl: false } : {}),
             ...savedFigures,
           },
+          clockTimeZone: normalizeClockTimeZone(saved.clockTimeZone),
         };
       },
     }

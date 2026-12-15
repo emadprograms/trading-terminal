@@ -5,6 +5,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { useWorkspaceStore, type BottomBarFigure } from '../store/useWorkspaceStore';
 import { DEFAULT_BRACKET_DEFAULTS, type DefaultBrackets } from '../lib/orderTicket';
+import { CLOCK_TIME_ZONES } from '../lib/clockTimeZones';
 import { EnvToggle } from './EnvToggle';
 import { AccountSelector } from './AccountSelector';
 
@@ -41,7 +42,7 @@ interface SettingsMenuProps {
 /**
  * Settings button at the bottom of the left bar. The button shows DEMO or LIVE so the mode is always
  * in sight. The menu has three sections: Account (demo or live, which account), Appearance
- * (theme; which account figures the bottom bar shows) and Orders (for now one group: stop loss and take profit).
+ * (theme; which account figures the bottom bar shows and the clock's time zone) and Orders (for now one group: stop loss and take profit).
  */
 export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }) => {
   const [open, setOpen] = useState(false);
@@ -56,6 +57,8 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
   const setTheme = useWorkspaceStore((s) => s.setTheme);
   const bottomBarFigures = useWorkspaceStore((s) => s.bottomBarFigures);
   const setBottomBarFigure = useWorkspaceStore((s) => s.setBottomBarFigure);
+  const clockTimeZone = useWorkspaceStore((s) => s.clockTimeZone);
+  const setClockTimeZone = useWorkspaceStore((s) => s.setClockTimeZone);
   const exampleStop = (EXAMPLE_PRICE * bracketDefaults.stopPercent) / 100;
   const exampleFullStop = exampleStop + EXAMPLE_SPREAD;
   const exampleTarget = exampleFullStop * bracketDefaults.rewardRisk;
@@ -159,6 +162,14 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                   </button>
                 ))}
               </div>
+              <label className="settings-field">
+                <span>Clock time zone</span>
+                <select value={clockTimeZone} onChange={(e) => setClockTimeZone(e.target.value)}>
+                  {CLOCK_TIME_ZONES.map((z) => (
+                    <option key={z.value} value={z.value}>{z.label}</option>
+                  ))}
+                </select>
+              </label>
             </div>
           </section>
 

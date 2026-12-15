@@ -2446,7 +2446,8 @@ button.alert-side-tag:hover {
 
 .settings-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .settings-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.64rem; color: #94a3b8; }
-.settings-field input {
+.settings-field input,
+.settings-field select {
   height: 26px;
   padding: 0 8px;
   border-radius: 6px;
@@ -2457,7 +2458,10 @@ button.alert-side-tag:hover {
   font-size: 0.72rem;
   outline: none;
 }
-.settings-field input:focus { border-color: rgba(66, 165, 245, 0.6); }
+.settings-field input:focus,
+.settings-field select:focus { border-color: rgba(66, 165, 245, 0.6); }
+.settings-field select { font-family: inherit; cursor: pointer; }
+.settings-field select option { background: #111; color: #fff; }
 
 .settings-menu .account-selector-container { margin-right: 0; }
 

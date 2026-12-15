@@ -28,7 +28,7 @@ describe('SettingsMenu', () => {
   beforeEach(() => {
     useSettingsStore.setState({ orderSettings: {}, bracketDefaults: { startWith: 'both', stopPercent: 0.5, rewardRisk: 2 } } as any)
     useSessionStore.getState().setEnvironment('DEMO')
-    useWorkspaceStore.setState({ theme: 'oled', bottomBarFigures: { ...DEFAULT_BOTTOM_BAR_FIGURES } } as any)
+    useWorkspaceStore.setState({ theme: 'oled', bottomBarFigures: { ...DEFAULT_BOTTOM_BAR_FIGURES }, clockTimeZone: 'Asia/Bahrain' } as any)
   })
 
   it('shows the mode on the button', () => {
@@ -126,5 +126,15 @@ describe('SettingsMenu', () => {
     open()
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('sets the bottom bar clock time zone, Bahrain by default', () => {
+    renderMenu()
+    open()
+    const select = screen.getByRole('combobox', { name: 'Clock time zone' }) as HTMLSelectElement
+    expect(select.value).toBe('Asia/Bahrain')
+    fireEvent.change(select, { target: { value: 'America/New_York' } })
+    expect(useWorkspaceStore.getState().clockTimeZone).toBe('America/New_York')
+    expect(select.value).toBe('America/New_York')
   })
 })

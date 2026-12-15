@@ -1,7 +1,12 @@
 import React, { useState, useEffect } from 'react';
+import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { resolveClockTimeZone } from '../lib/clockTimeZones';
 
 export const Clock: React.FC = () => {
   const [time, setTime] = useState(new Date());
+  // Chosen in Settings > Appearance > Bottom bar. Bahrain unless changed.
+  const clockTimeZone = useWorkspaceStore((state) => state.clockTimeZone);
+  const { timeZone, tag } = resolveClockTimeZone(clockTimeZone, time);
 
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 1000);
@@ -9,7 +14,7 @@ export const Clock: React.FC = () => {
   }, []);
 
   const timeString = time.toLocaleTimeString('en-US', {
-    timeZone: 'Asia/Bahrain',
+    timeZone,
     hour12: true,
     hour: 'numeric',
     minute: '2-digit',
@@ -65,7 +70,7 @@ export const Clock: React.FC = () => {
       transition: 'all 0.5s ease',
       fontWeight: (nyHour === 9 && nyMinute >= 25 && nyMinute < 30) ? 700 : 600
     }}>
-      {timeString} BH
+      {tag ? `${timeString} ${tag}` : timeString}
     </div>
   );
 };
