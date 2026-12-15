@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown } from 'lucide-react';
 
 /** Chart grid layouts. Titles ("Layout 2V" and so on) are kept stable: tests find the choices by them. */
@@ -39,12 +40,30 @@ interface ChartLayoutPickerProps {
  */
 export const ChartLayoutPicker: React.FC<ChartLayoutPickerProps> = ({ layoutMode, setLayoutMode }) => {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  // The top bar clips anything taller than itself (overflow: hidden, and its backdrop-filter
+  // traps position: fixed), so the list is rendered on <body> and placed under the button.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const r = buttonRef.current?.getBoundingClientRect();
+      if (r) setPos({ top: r.bottom + 6, right: Math.max(4, window.innerWidth - r.right) });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -60,6 +79,7 @@ export const ChartLayoutPicker: React.FC<ChartLayoutPickerProps> = ({ layoutMode
   return (
     <div className="layout-picker" ref={rootRef}>
       <button
+        ref={buttonRef}
         type="button"
         className={`layout-picker-button ${open ? 'open' : ''}`}
         onClick={() => setOpen((v) => !v)}
@@ -71,26 +91,34 @@ export const ChartLayoutPicker: React.FC<ChartLayoutPickerProps> = ({ layoutMode
         <LayoutIcon id={layoutMode} active />
         <ChevronDown size={12} />
       </button>
-      {open && (
-        <div className="layout-selector layout-picker-menu" role="menu" aria-label="Chart layouts">
-          {LAYOUTS.map((l) => (
-            <button
-              key={l.id}
-              type="button"
-              role="menuitemradio"
-              aria-checked={layoutMode === l.id}
-              className={`layout-choice ${l.class} ${layoutMode === l.id ? 'active' : ''}`}
-              title={`Layout ${l.id.toUpperCase()}`}
-              onClick={() => {
-                setLayoutMode(l.id);
-                setOpen(false);
-              }}
-            >
-              <LayoutIcon id={l.id} active={layoutMode === l.id} />
-            </button>
-          ))}
-        </div>
-      )}
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="layout-selector layout-picker-menu"
+            role="menu"
+            aria-label="Chart layouts"
+            style={pos ? { top: pos.top, right: pos.right } : undefined}
+          >
+            {LAYOUTS.map((l) => (
+              <button
+                key={l.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={layoutMode === l.id}
+                className={`layout-choice ${l.class} ${layoutMode === l.id ? 'active' : ''}`}
+                title={`Layout ${l.id.toUpperCase()}`}
+                onClick={() => {
+                  setLayoutMode(l.id);
+                  setOpen(false);
+                }}
+              >
+                <LayoutIcon id={l.id} active={layoutMode === l.id} />
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

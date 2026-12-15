@@ -921,10 +921,11 @@ select:focus, input:focus {
   cursor: inherit;
 }
 
+/* Rendered on <body> (the top bar clips its children), placed under the button by script. */
 .layout-picker-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
+  position: fixed;
+  top: 36px;
+  right: 8px;
   display: grid;
   grid-template-columns: repeat(5, auto);
   gap: 6px;

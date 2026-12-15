@@ -63,6 +63,11 @@ describe('top bar and bottom bar stay on one line', () => {
     expect(body['min-height']).toBe('0');
   });
 
+  it('the chart layout list floats over the page, since the top bar clips its children', () => {
+    expect(merged('.terminal-header').overflow).toBe('hidden');
+    expect(merged('.layout-picker-menu').position).toBe('fixed');
+  });
+
   it('has no left sidebar styles left', () => {
     expect(declarations('.sidebar')).toHaveLength(0);
   });
