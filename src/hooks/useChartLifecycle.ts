@@ -92,6 +92,11 @@ interface UseChartLifecycleParams {
   onFocus?: () => void;
 }
 
+/** BID line colour: light grey on the light theme, the down-candle red otherwise. */
+export const bidLineColor = (theme: string): string => (theme === 'light' ? '#999999' : CANDLE_DOWN);
+/** ASK line colour: dark grey on the light theme, the up-candle teal otherwise. */
+export const askLineColor = (theme: string): string => (theme === 'light' ? '#555555' : CANDLE_UP);
+
 export function useChartLifecycle({
   chartContainerRef,
   ticker,
@@ -562,7 +567,7 @@ export function useChartLifecycle({
       const showAsk = priceLinesPref === 'both' || priceLinesPref === 'ask';
 
       // Update Bid Line
-      const bidColor = themeRef.current === 'light' ? '#999999' : CANDLE_DOWN;
+      const bidColor = bidLineColor(themeRef.current);
       if (bid && showBid) {
         if (!bidLineRef.current) {
           bidLineRef.current = initPriceSeriesRef.current.createPriceLine({
@@ -582,7 +587,7 @@ export function useChartLifecycle({
       }
 
       // Update Ask Line
-      const askColor = themeRef.current === 'light' ? '#555555' : CANDLE_UP;
+      const askColor = askLineColor(themeRef.current);
       if (ask && showAsk) {
         if (!askLineRef.current) {
           askLineRef.current = initPriceSeriesRef.current.createPriceLine({
@@ -633,6 +638,13 @@ export function useChartLifecycle({
       }
     };
   }, [ticker, isHydrated, priceLinesPref]);
+
+  // 6b. Recolour the BID/ASK lines as soon as the theme changes. The lines above only redraw on
+  // this chart's own new quote, so without this a quiet symbol kept the old theme's colours.
+  useEffect(() => {
+    try { bidLineRef.current?.applyOptions({ color: bidLineColor(theme) }); } catch (_) {}
+    try { askLineRef.current?.applyOptions({ color: askLineColor(theme) }); } catch (_) {}
+  }, [theme]);
 
 
 

@@ -91,8 +91,10 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
     // Follow the chart: re-place the tabs each time the chart paints (pan, zoom, rescale,
     // resize, a new price). This used to run on every animation frame, 60 times a second per
     // chart with an alert, even with nothing moving.
-    const series = priceSeriesRef.current;
-    if (series && typeof series.attachPrimitive === 'function') {
+    let detach: (() => void) | null = null;
+    const follow = (): boolean => {
+      const series = priceSeriesRef.current;
+      if (!series || typeof series.attachPrimitive !== 'function') return false;
       let queued = false;
       const follower = {
         // Called inside the chart's paint: place right after it, once the scale is final.
@@ -107,25 +109,36 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
         paneViews: () => [],
       };
       series.attachPrimitive(follower);
-      return () => {
+      detach = () => {
         try {
           series.detachPrimitive(follower);
         } catch {
           // chart already removed
         }
       };
-    }
+      return true;
+    };
 
-    // No chart series to follow yet (or a test double): poll each frame as before.
+    // The chart's series may not exist yet (this effect runs before the chart is created when
+    // alerts are already saved at load): place the tabs each frame only until it does, then
+    // follow its paints. A test double without primitives keeps the frame loop.
     let frame = 0;
     const raf = typeof window !== 'undefined' ? window.requestAnimationFrame : undefined;
-    const tick = () => {
-      place();
-      frame = raf!(tick);
-    };
-    if (raf) frame = raf(tick);
+    if (!follow() && raf) {
+      const tick = () => {
+        place();
+        if (follow()) {
+          frame = 0;
+          place();
+          return;
+        }
+        frame = raf(tick);
+      };
+      frame = raf(tick);
+    }
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
+      detach?.();
     };
     // `levels` captures every id/price that `active` would.
     // eslint-disable-next-line react-hooks/exhaustive-deps

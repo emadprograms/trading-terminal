@@ -1,6 +1,6 @@
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { useChartLifecycle } from '../../src/hooks/useChartLifecycle';
+import { useChartLifecycle, bidLineColor } from '../../src/hooks/useChartLifecycle';
 import { usePriceStore } from '../../src/store/usePriceStore';
 import { useSettingsStore } from '../../src/store/useSettingsStore';
 import { seedUsShares } from '../helpers/instruments';
@@ -101,5 +101,31 @@ describe('BID/ASK price lines', () => {
     h.priceSeriesRef.current.createPriceLine.mockClear();
     act(() => useSettingsStore.getState().updateChartSettings('AAPL', { priceLines: 'both' }));
     expect(titles()).toEqual(expect.arrayContaining(['BID', 'ASK']));
+  });
+});
+
+describe('BID/ASK line colours', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    seedUsShares('AAPL');
+    h.priceSeriesRef.current = h.makeSeries();
+    h.volumeSeriesRef.current = h.makeSeries();
+    usePriceStore.setState({ prices: {} });
+    useSettingsStore.getState().updateChartSettings('AAPL', { priceLines: 'both' });
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('recolour when the theme changes, with no new tick', async () => {
+    usePriceStore.getState().updatePrice('AAPL', 100, 100.02, Date.now());
+    const { rerender } = renderHook(p => useChartLifecycle(p), { initialProps: params() });
+    await act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    const lines = h.priceSeriesRef.current.createPriceLine.mock.results.map((r: any) => r.value);
+    const [bid, ask] = ['BID', 'ASK'].map(t => lines.find((l: any) => l.options.title === t));
+    expect(bid.options.color).toBe(bidLineColor('dark'));
+
+    rerender({ ...params(), theme: 'light' });
+    expect(bid.applyOptions).toHaveBeenLastCalledWith({ color: '#999999' });
+    expect(ask.applyOptions).toHaveBeenLastCalledWith({ color: '#555555' });
   });
 });

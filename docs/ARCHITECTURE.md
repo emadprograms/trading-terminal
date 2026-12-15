@@ -122,6 +122,15 @@ The activity history can report one fill twice under different statuses (for exa
 
 Chart overlays (session shading, volume profile, rays, rectangles, trade markers, boundary line) are `lightweight-charts` series primitives in `src/lib/*Plugin.ts` and `src/lib/SessionShading.ts`, attached by `src/hooks/chart/useChartPlugins.ts`.
 
+How the charts keep CPU use down, and what each part relies on:
+
+- **BID/ASK lines** (`useChartLifecycle`) move only on the chart's own new quote, not on every symbol's tick. They are drawn from the quote already in `usePriceStore` as soon as the chart loads or the Price Lines setting changes, and recoloured as soon as the theme changes, so none of these waits for a tick.
+- **Reading bars.** Overlays and the view-state timer read bars by logical index through `src/lib/seriesBars.ts` (`seriesIndexRange`, `lastBarIndex`, `barReader`) instead of `series.data()`, which copies every bar on each call. Without `dataByIndex` (test doubles) they fall back to one `data()` copy.
+- **Alert tabs** (`src/components/ChartAlertCloseButtons.tsx`) are DOM elements re-placed after each chart paint through an empty primitive on the price series. If the series does not exist yet, they are placed each animation frame only until it does. Unchanged tab styles are not rewritten.
+- **Trade badges** (`src/components/TradeBadge.tsx`) are DOM elements positioned by `TradePlugin`. Only a position's badge reads the live price (for its P&L). Badges scale with the chart (`src/lib/badgeScale.ts`) and become coloured markers without text when the chart is too small or is not the selected chart in a multi-chart layout, where the order and position lines are also drawn fainter. Badges keep `BADGE_AXIS_CLEARANCE` pixels clear of the price axis so they do not cover the BID/ASK labels.
+- **Watchlist** rows each subscribe to their own symbol's quote, so a tick re-renders one row.
+- **Time labels** use one cached `Intl.DateTimeFormat` per zone and layout (`src/lib/chartTimeFormat.ts`).
+
 ## Trading safety rules
 
 These constraints shape much of the store and service code. Preserve them when changing it.

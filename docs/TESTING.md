@@ -71,6 +71,8 @@ npx vitest run -t "re-authenticates"
 
 The suite includes `tests/performance/`, some of which assert on elapsed time. Results there can depend on how busy the machine is.
 
+The chart CPU savings described in `docs/ARCHITECTURE.md` are covered by `tests/unit/cpuUsage.test.tsx` and `tests/unit/cpuFix.paths.test.tsx` (each changed path gives the same result as before), `tests/hooks/useChartLifecycle.bidAskLines.test.ts` (BID/ASK lines without waiting for a tick) and the badge tests in `tests/unit/badgeScale.test.tsx`, `tests/unit/TradePlugin.dimmed.test.ts` and `tests/unit/TradePlugin.badgeRight.test.ts`.
+
 ### Playwright
 
 Run the default project (`mocked`), or a single spec file from it:
