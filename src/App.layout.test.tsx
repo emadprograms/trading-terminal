@@ -65,7 +65,7 @@ vi.mock('./components/ChartWorkspace', () => ({ ChartWorkspace: () => <main clas
 
 vi.mock('./components/AccountHeader', () => ({
   AccountHeader: () => (
-    <div className="account-header" data-testid="account-figures">EQUITY MARGIN AVAILABLE MARGIN LVL PnL</div>
+    <div className="account-header" data-testid="account-figures">EQUITY MARGIN AVAILABLE PnL</div>
   ),
 }))
 vi.mock('./components/OrderPanel', () => ({ OrderPanel: () => <aside className="order-panel" data-testid="order-panel" /> }))

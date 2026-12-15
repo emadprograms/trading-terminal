@@ -10,8 +10,6 @@ export interface AccountMetrics {
   /** Money reserved for open positions: equity - available. */
   margin?: number;
   available?: number;
-  /** equity / margin, in percent. Undefined while no margin is in use. */
-  marginLevel?: number;
   profitLoss?: number;
 }
 
@@ -46,10 +44,7 @@ export function deriveAccountMetrics(balance: Partial<AccountBalance> | null | u
     margin = Math.max(0, toCents(equity - available));
   }
 
-  const marginLevel =
-    equity !== undefined && margin !== undefined && margin > 0 ? (equity / margin) * 100 : undefined;
-
-  return { equity, margin, available, marginLevel, profitLoss };
+  return { equity, margin, available, profitLoss };
 }
 
 /** A smaller "result" is floating-point noise left over from averaging prices. */

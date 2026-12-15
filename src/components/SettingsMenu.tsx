@@ -19,7 +19,6 @@ const BOTTOM_BAR_FIGURES: { value: BottomBarFigure; label: string }[] = [
   { value: 'equity', label: 'Equity' },
   { value: 'margin', label: 'Margin' },
   { value: 'available', label: 'Available' },
-  { value: 'marginLevel', label: 'Margin level' },
   { value: 'pnl', label: 'PnL' },
 ];
 

@@ -81,7 +81,6 @@ export const AccountHeader: React.FC = () => {
             {shown.equity && renderMetric('EQUITY', money(data?.equity))}
             {shown.margin && renderMetric('MARGIN', money(data?.margin))}
             {shown.available && renderMetric('AVAILABLE', money(data?.available))}
-            {shown.marginLevel && renderMetric('MARGIN LVL', data?.marginLevel === undefined ? undefined : `${data.marginLevel.toFixed(2)}%`)}
             {shown.pnl && renderMetric('PnL', pnlText(data?.profitLoss), 'pnl-value')}
           </>
         )}

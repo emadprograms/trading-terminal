@@ -3,10 +3,10 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import type { GroupColor } from '../types';
 
 /** Account figures that can be shown in the bottom bar. Chosen in Settings > Appearance > Bottom bar. */
-export type BottomBarFigure = 'equity' | 'margin' | 'available' | 'marginLevel' | 'pnl';
+export type BottomBarFigure = 'equity' | 'margin' | 'available' | 'pnl';
 export type BottomBarFigures = Record<BottomBarFigure, boolean>;
 export const DEFAULT_BOTTOM_BAR_FIGURES: BottomBarFigures = {
-  equity: true, margin: true, available: true, marginLevel: true, pnl: true,
+  equity: true, margin: true, available: true, pnl: true,
 };
 
 interface WorkspaceState {
@@ -135,16 +135,19 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, bottomBarFigures: state.bottomBarFigures }),
       // Older saves kept only a PnL on/off (showPnl); carry it over and show every other figure.
+      // Margin level is no longer a figure, so a choice for it left in an older save is dropped.
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<WorkspaceState> & { showPnl?: boolean };
         const { showPnl, ...rest } = saved;
+        const savedFigures = { ...(saved.bottomBarFigures ?? {}) } as Partial<BottomBarFigures> & { marginLevel?: boolean };
+        delete savedFigures.marginLevel;
         return {
           ...current,
           ...rest,
           bottomBarFigures: {
             ...DEFAULT_BOTTOM_BAR_FIGURES,
             ...(showPnl === false ? { pnl: false } : {}),
-            ...(saved.bottomBarFigures ?? {}),
+            ...savedFigures,
           },
         };
       },

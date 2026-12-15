@@ -14,17 +14,22 @@ describe('useWorkspaceStore - bottom bar figures', () => {
 
   it('shows every figure by default', async () => {
     const state = await load({ theme: 'oled' })
-    expect(state.bottomBarFigures).toEqual({ equity: true, margin: true, available: true, marginLevel: true, pnl: true })
+    expect(state.bottomBarFigures).toEqual({ equity: true, margin: true, available: true, pnl: true })
   })
 
   it('carries over an older save that had PnL turned off', async () => {
     const state = await load({ theme: 'oled', showPnl: false })
-    expect(state.bottomBarFigures).toEqual({ equity: true, margin: true, available: true, marginLevel: true, pnl: false })
+    expect(state.bottomBarFigures).toEqual({ equity: true, margin: true, available: true, pnl: false })
     expect('showPnl' in state).toBe(false)
   })
 
   it('keeps the saved choice of figures', async () => {
-    const state = await load({ theme: 'oled', bottomBarFigures: { equity: true, margin: false, available: false, marginLevel: false, pnl: true } })
-    expect(state.bottomBarFigures).toEqual({ equity: true, margin: false, available: false, marginLevel: false, pnl: true })
+    const state = await load({ theme: 'oled', bottomBarFigures: { equity: true, margin: false, available: false, pnl: true } })
+    expect(state.bottomBarFigures).toEqual({ equity: true, margin: false, available: false, pnl: true })
+  })
+
+  it('drops a margin level choice left in an older save', async () => {
+    const state = await load({ theme: 'oled', bottomBarFigures: { equity: true, margin: true, available: true, marginLevel: true, pnl: true } })
+    expect(state.bottomBarFigures).toEqual({ equity: true, margin: true, available: true, pnl: true })
   })
 })

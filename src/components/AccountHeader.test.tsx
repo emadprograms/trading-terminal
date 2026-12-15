@@ -71,7 +71,7 @@ describe('AccountHeader', () => {
 
     const loaded = () => waitFor(() => expect(metric('EQUITY') ?? metric('STATUS')).not.toBe('...'))
 
-    it('shows equity, used margin and margin level for the documented payload shape (balance already includes P&L)', async () => {
+    it('shows equity and used margin, and never a margin level, for the documented payload shape (balance already includes P&L)', async () => {
       // Sample from open-api.capital.com: balance = deposit + profitLoss.
       serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])
       login()
@@ -81,7 +81,7 @@ describe('AccountHeader', () => {
       expect(metric('EQUITY')).toBe('$92.89') // P&L is not added twice
       expect(metric('MARGIN')).toBe('$28.23') // equity - available, not the deposit
       expect(metric('AVAILABLE')).toBe('$64.66')
-      expect(metric('MARGIN LVL')).toBe('329.05%')
+      expect(metric('MARGIN LVL')).toBeNull() // never shown, even with margin in use
       expect(metric('PnL')).toBe('$2.51')
     })
 
@@ -133,7 +133,7 @@ describe('AccountHeader', () => {
     })
 
     it('shows only the figures picked in Settings', async () => {
-      useWorkspaceStore.setState({ bottomBarFigures: { equity: true, margin: false, available: true, marginLevel: false, pnl: false } })
+      useWorkspaceStore.setState({ bottomBarFigures: { equity: true, margin: false, available: true, pnl: false } })
       serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])
       login()
       render(<AccountHeader />, { wrapper: Wrapper })
@@ -165,7 +165,6 @@ describe('AccountHeader', () => {
 
       expect(metric('EQUITY')).toBe('$850.00')
       expect(metric('MARGIN')).toBe('$200.00')
-      expect(metric('MARGIN LVL')).toBe('425.00%')
     })
 
     it('formats in the account currency', async () => {

@@ -80,13 +80,13 @@ describe('SettingsMenu', () => {
     const bottomBar = within(appearance).getByRole('group', { name: 'Bottom bar' })
     const figures = within(bottomBar).getByRole('group', { name: 'Figures shown (pick any)' })
     const buttons = within(figures).getAllByRole('button')
-    expect(buttons.map((b) => b.textContent)).toEqual(['Equity', 'Margin', 'Available', 'Margin level', 'PnL'])
+    expect(buttons.map((b) => b.textContent)).toEqual(['Equity', 'Margin', 'Available', 'PnL'])
     buttons.forEach((b) => expect(b).toHaveAttribute('aria-pressed', 'true'))
 
     // Each one turns on and off by itself; several can be off at once.
     fireEvent.click(within(figures).getByRole('button', { name: 'Margin' }))
     fireEvent.click(within(figures).getByRole('button', { name: 'PnL' }))
-    expect(useWorkspaceStore.getState().bottomBarFigures).toEqual({ equity: true, margin: false, available: true, marginLevel: true, pnl: false })
+    expect(useWorkspaceStore.getState().bottomBarFigures).toEqual({ equity: true, margin: false, available: true, pnl: false })
     expect(within(figures).getByRole('button', { name: 'Margin' })).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(within(figures).getByRole('button', { name: 'PnL' }))
     expect(useWorkspaceStore.getState().bottomBarFigures.pnl).toBe(true)
