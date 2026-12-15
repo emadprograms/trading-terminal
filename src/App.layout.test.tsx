@@ -3,7 +3,7 @@
  * the panel tabs (left) and the clock (right) sit in the bottom bar under them.
  */
 import React from 'react'
-import { render, within, fireEvent } from '@testing-library/react'
+import { render, within, fireEvent, screen } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
@@ -121,8 +121,11 @@ describe('App layout: top bar and bottom bar', () => {
     renderApp()
     const top = document.querySelector('.top-bar') as HTMLElement
     fireEvent.click(within(top).getByRole('button', { name: 'Chart layout' }))
-    expect(within(top).getByTitle('Layout 1')).toBeInTheDocument()
-    expect(within(top).getByTitle('Layout 4')).toBeInTheDocument()
+    const menu = screen.getByRole('menu', { name: 'Chart layouts' })
+    expect(within(menu).getByTitle('Layout 1')).toBeInTheDocument()
+    expect(within(menu).getByTitle('Layout 4')).toBeInTheDocument()
+    // The top bar clips whatever hangs below it, so the list must not live inside it.
+    expect(top.contains(menu)).toBe(false)
   })
 
   it('puts the Online dot on the right of the bottom bar, not in the top bar', () => {
