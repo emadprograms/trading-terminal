@@ -161,4 +161,34 @@ describe('AlertToast (A7)', () => {
     expect(instances[0].oscillators).toHaveLength(0);
     expect(toasts()).toHaveLength(2);
   });
+
+  it('asks for notification permission at the first click and notifies when the tab is hidden', async () => {
+    const shown: any[] = [];
+    const requestPermission = vi.fn(() => Promise.resolve('granted'));
+    class FakeNotification {
+      static permission = 'default';
+      static requestPermission = requestPermission;
+      constructor(public title: string, public options: any) {
+        shown.push(this);
+      }
+    }
+    vi.stubGlobal('Notification', FakeNotification as any);
+    render(<AlertToast />);
+    await act(async () => {
+      window.dispatchEvent(new Event('pointerdown'));
+    });
+    expect(requestPermission).toHaveBeenCalledTimes(1);
+
+    FakeNotification.permission = 'granted';
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    try {
+      fire('EURUSD', 1.1, 1.1002, 'up', 'n1');
+    } finally {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    }
+    expect(shown).toHaveLength(1);
+    expect(shown[0].options.body).toContain('EURUSD');
+    expect(shown[0].options.tag).toBe('price-alert-n1');
+  });
 });
+
