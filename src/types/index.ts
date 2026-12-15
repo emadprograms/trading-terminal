@@ -115,6 +115,15 @@ export type AllDrawings = Record<string, TickerDrawings>;
 
 export type GroupColor = 'red' | 'blue' | 'green' | 'yellow' | 'none';
 
+/** Order the group button steps through, one click at a time. */
+export const GROUP_CYCLE: GroupColor[] = ['none', 'red', 'blue', 'green', 'yellow'];
+
+/** The color one click on the group button moves to: none, red, blue, green, yellow, then back to none. */
+export function nextGroupColor(current: GroupColor): GroupColor {
+  const i = GROUP_CYCLE.indexOf(current);
+  return GROUP_CYCLE[(i + 1) % GROUP_CYCLE.length];
+}
+
 export const BORDER_COLORS: Record<Exclude<GroupColor, 'none'>, string> = {
   red: '#ef5350',
   blue: '#42a5f5',
