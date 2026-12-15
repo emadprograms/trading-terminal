@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bracketPrices, buildOrderRequest, entryPrice, submitLabel, ticketProblem, type OrderTicketInput } from './orderTicket';
+import { bracketPrices, buildOrderRequest, entryPrice, midPrice, resolveBrackets, submitLabel, ticketProblem, type OrderTicketInput } from './orderTicket';
 
 const base: OrderTicketInput = { epic: 'US500', direction: 'BUY', type: 'MARKET', size: 1, bid: 100, ask: 101 };
 
@@ -106,5 +106,73 @@ describe('submitLabel', () => {
     expect(submitLabel(base)).toBe('Buy 1 US500 MKT');
     expect(submitLabel({ ...base, direction: 'SELL', size: 2.5, type: 'LIMIT' })).toBe('Sell 2.5 US500 LMT');
     expect(submitLabel({ ...base, type: 'STOP' })).toBe('Buy 1 US500 STP');
+  });
+});
+
+describe('resolveBrackets', () => {
+  const pct = { stopPercent: 0.5, rewardRisk: 2 };
+
+  it('is off when nothing is saved and nothing was toggled', () => {
+    expect(resolveBrackets(undefined, pct, 200, 2)).toMatchObject({ stopOn: false, targetOn: false, stopDistance: 0, takeProfitDistance: 0 });
+  });
+
+  it('keeps a stop and target saved before the toggles existed', () => {
+    expect(resolveBrackets({ stopDistance: 1.5, takeProfitDistance: 4 }, pct, 200, 2))
+      .toMatchObject({ stopOn: true, targetOn: true, stopDistance: 1.5, takeProfitDistance: 4, stopAuto: false, targetAuto: false });
+  });
+
+  it('sizes a switched-on stop as a percent of price, and the target as the stop times reward to risk', () => {
+    expect(resolveBrackets({ stopOn: true, targetOn: true }, pct, 200, 2))
+      .toMatchObject({ stopDistance: 1, takeProfitDistance: 2, stopAuto: true, targetAuto: true });
+  });
+
+  it('rounds the automatic sizes to the symbol\'s price steps', () => {
+    expect(resolveBrackets({ stopOn: true, targetOn: true }, pct, 187.37, 2))
+      .toMatchObject({ stopDistance: 0.94, takeProfitDistance: 1.88 });
+  });
+
+  it('never rounds an automatic stop away to nothing', () => {
+    expect(resolveBrackets({ stopOn: true }, { stopPercent: 0.1, rewardRisk: 2 }, 1.2, 2).stopDistance).toBe(0.01);
+  });
+
+  it('lets saved points win, and sizes an automatic target from the saved stop', () => {
+    expect(resolveBrackets({ stopOn: true, targetOn: true, stopDistance: 3 }, pct, 200, 2))
+      .toMatchObject({ stopDistance: 3, takeProfitDistance: 6, stopAuto: false, targetAuto: true });
+  });
+
+  it('gives a target with the stop switched off, still sized from the stop rule', () => {
+    expect(resolveBrackets({ stopOn: false, targetOn: true }, pct, 200, 2))
+      .toMatchObject({ stopOn: false, stopDistance: 0, takeProfitDistance: 2 });
+  });
+
+  it('switching the stop off drops saved points and the guaranteed stop', () => {
+    expect(resolveBrackets({ stopOn: false, stopDistance: 2, guaranteedStop: true }, pct, 200, 2))
+      .toMatchObject({ stopOn: false, stopDistance: 0, guaranteedStop: false });
+  });
+
+  it('cannot size an automatic stop without a price', () => {
+    expect(resolveBrackets({ stopOn: true, targetOn: true }, pct, undefined, 2))
+      .toMatchObject({ stopOn: true, stopDistance: 0, takeProfitDistance: 0 });
+  });
+
+  it('falls back to 0.5% and 2x when no defaults are given', () => {
+    expect(resolveBrackets({ stopOn: true, targetOn: true }, undefined, 100, 2))
+      .toMatchObject({ stopDistance: 0.5, takeProfitDistance: 1 });
+  });
+});
+
+describe('midPrice', () => {
+  it('is the middle of bid and ask, or whichever is known', () => {
+    expect(midPrice(100, 101)).toBe(100.5);
+    expect(midPrice(100, undefined)).toBe(100);
+    expect(midPrice(undefined, undefined)).toBeUndefined();
+  });
+});
+
+describe('ticketProblem: SL and TP switched on', () => {
+  it('refuses an order whose stop is on but could not be sized, instead of sending it without one', () => {
+    expect(ticketProblem({ ...base, stopOn: true, stopDistance: 0 })).toMatch(/stop loss/);
+    expect(ticketProblem({ ...base, targetOn: true, takeProfitDistance: 0 })).toMatch(/take profit/);
+    expect(ticketProblem({ ...base, stopOn: true, stopDistance: 1, targetOn: true, takeProfitDistance: 2 })).toBeNull();
   });
 });

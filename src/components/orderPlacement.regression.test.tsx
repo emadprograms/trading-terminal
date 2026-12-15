@@ -82,7 +82,7 @@ describe('guaranteed stop', () => {
     fireEvent.change(screen.getByLabelText(/Stop loss/), { target: { value: '' } });
 
     expect(useSettingsStore.getState().orderSettings.AAPL.guaranteedStop).toBe(false);
-    expect(screen.getByRole('checkbox')).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Guaranteed stop/ })).not.toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: /^Buy 1 at/ }));
     await act(async () => { await flush(); });
     expect(marketCalls()).toEqual([expect.objectContaining({ epic: 'AAPL', direction: 'BUY' })]);
@@ -214,13 +214,89 @@ describe('frozen quote after the price stream stops', () => {
   });
 });
 
-describe('No SL tag', () => {
-  it('shows on a symbol with no stop and hides once a stop is set', () => {
+describe('SL and TP toggles beside the one-click buttons', () => {
+  const defaults = { stopPercent: 0.5, rewardRisk: 2 };
+  beforeEach(() => { useSettingsStore.setState({ bracketDefaults: defaults } as any); });
+
+  it('shows No SL on a symbol with no stop and the stop once one is set', () => {
     quote({ AAPL: [100, 101] });
     render(<TradeControls ticker="AAPL" />);
-    expect(screen.getByText('No SL')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'No SL' })).toBeInTheDocument();
     act(() => { useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 1 }); });
     expect(screen.queryByText('No SL')).toBeNull();
+    expect(screen.getByRole('button', { name: 'SL 1.00' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('TP sits above SL', () => {
+    quote({ AAPL: [100, 101] });
+    render(<TradeControls ticker="AAPL" />);
+    const [first, second] = screen.getAllByRole('button').filter((b) => /SL|TP/.test(b.textContent ?? ''));
+    expect(first).toHaveTextContent('No TP');
+    expect(second).toHaveTextContent('No SL');
+  });
+
+  it('clicking No SL turns on a stop of 0.5% of price, sent with a one-click buy', async () => {
+    quote({ AAPL: [199.9, 200.1] });
+    render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(screen.getByRole('button', { name: 'No SL' }));
+    expect(screen.getByRole('button', { name: 'SL 1.00' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Buy 1 at/ }));
+    await act(async () => { await flush(); });
+    expect(marketCalls()[0]).toMatchObject({ epic: 'AAPL', direction: 'BUY', stopDistance: 1 });
+    expect(marketCalls()[0]).not.toHaveProperty('profitDistance');
+  });
+
+  it('clicking No TP turns on a target of 2x the stop, sent with a one-click sell', async () => {
+    quote({ AAPL: [199.9, 200.1] });
+    render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(screen.getByRole('button', { name: 'No SL' }));
+    fireEvent.click(screen.getByRole('button', { name: 'No TP' }));
+    expect(screen.getByRole('button', { name: 'TP 2.00' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Sell 1 at/ }));
+    await act(async () => { await flush(); });
+    expect(marketCalls()[0]).toMatchObject({ direction: 'SELL', stopDistance: 1, profitDistance: 2 });
+  });
+
+  it('clicking SL again turns the stop off, and the guaranteed stop with it', async () => {
+    quote({ AAPL: [199.9, 200.1] });
+    useSettingsStore.getState().updateOrderSettings('AAPL', { stopDistance: 3, guaranteedStop: true });
+    render(<TradeControls ticker="AAPL" />);
+    fireEvent.click(screen.getByRole('button', { name: 'SL 3.00' }));
+    expect(useSettingsStore.getState().orderSettings.AAPL).toMatchObject({ stopOn: false, guaranteedStop: false });
+    fireEvent.click(screen.getByRole('button', { name: /^Buy 1 at/ }));
+    await act(async () => { await flush(); });
+    expect(marketCalls()[0]).not.toHaveProperty('stopDistance');
+    // Turned back on, the saved 3 points come back.
+    fireEvent.click(screen.getByRole('button', { name: 'No SL' }));
+    expect(screen.getByRole('button', { name: 'SL 3.00' })).toBeInTheDocument();
+  });
+
+  it('each symbol keeps its own toggles', () => {
+    quote({ AAPL: [100, 101], MSFT: [400, 400.5] });
+    render(<><TradeControls ticker="AAPL" /><TradeControls ticker="MSFT" /></>);
+    fireEvent.click(screen.getAllByRole('button', { name: 'No SL' })[0]);
+    expect(useSettingsStore.getState().orderSettings.AAPL?.stopOn).toBe(true);
+    expect(useSettingsStore.getState().orderSettings.MSFT?.stopOn).toBeUndefined();
+  });
+
+  it('a changed percent resizes the automatic stop', () => {
+    quote({ AAPL: [99.9, 100.1] });
+    useSettingsStore.getState().updateOrderSettings('AAPL', { stopOn: true });
+    render(<TradeControls ticker="AAPL" />);
+    expect(screen.getByRole('button', { name: 'SL 0.50' })).toBeInTheDocument();
+    act(() => { useSettingsStore.getState().updateBracketDefaults({ stopPercent: 1 }); });
+    expect(screen.getByRole('button', { name: 'SL 1.00' })).toBeInTheDocument();
+  });
+
+  it('the order panel shows the same automatic stop and sends it', async () => {
+    quote({ AAPL: [199.9, 200.1] });
+    useSettingsStore.getState().updateOrderSettings('AAPL', { stopOn: true, targetOn: true });
+    render(<OrderPanel />);
+    expect(screen.getByText(/Stop at .*\(auto 0.5%\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Target at .*\(auto 2x stop\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Buy 1 AAPL MKT$/ }));
+    await act(async () => { await flush(); });
+    expect(marketCalls()[0]).toMatchObject({ stopDistance: 1, profitDistance: 2 });
   });
 });
 

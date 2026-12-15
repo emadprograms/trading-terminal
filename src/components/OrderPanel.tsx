@@ -6,7 +6,7 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
 import { useSelectedChartEpic } from '../hooks/useSelectedChartEpic';
-import { bracketPrices, buildOrderRequest, effectiveGuaranteedStop, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
+import { bracketPrices, buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, midPrice, resolveBrackets, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 import type { OrderType, Position } from '../types/trade';
 
 const NO_POSITIONS: Position[] = [];
@@ -47,11 +47,12 @@ export function OrderPanel() {
 function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => void }) {
   const settings = useSettingsStore((s) => (epic ? s.orderSettings[epic] : undefined));
   const updateSettings = useSettingsStore((s) => s.updateOrderSettings);
+  const bracketDefaults = { ...DEFAULT_BRACKET_DEFAULTS, ...useSettingsStore((s) => s.bracketDefaults) };
+  const updateBracketDefaults = useSettingsStore((s) => s.updateBracketDefaults);
   const size = settings?.tradeSize ?? 1;
-  const stopDistance = settings?.stopDistance ?? 0;
-  const takeProfitDistance = settings?.takeProfitDistance ?? 0;
-  // A guaranteed stop only counts while there is a stop.
-  const guaranteedStop = effectiveGuaranteedStop(settings);
+  // Points typed for this symbol; 0 means the automatic rule sizes it while its toggle is on.
+  const savedStop = settings?.stopDistance ?? 0;
+  const savedTarget = settings?.takeProfitDistance ?? 0;
   const save = (patch: Parameters<typeof updateSettings>[1]) => { if (epic) updateSettings(epic, patch); };
 
   const [side, setSide] = useState<Side>('BUY');
@@ -76,7 +77,17 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
   const totalPnl = symbolPositions.reduce((sum, p) => sum + (pnlOf(p) ?? 0), 0);
 
   const level = orderType === 'MARKET' ? undefined : Number(levelText) || undefined;
-  const ticket = { epic, direction: side, type: orderType, size, level, stopDistance, takeProfitDistance, guaranteedStop, bid, ask, quoteReceivedAt: price?.receivedAt };
+  // Same rule as the chart's buttons: a market order is sized from the mid, a working order from its level.
+  const brackets = resolveBrackets(settings, bracketDefaults, orderType === 'MARKET' ? midPrice(bid, ask) : level, precision);
+  const ticket = {
+    epic, direction: side, type: orderType, size, level,
+    stopDistance: brackets.stopDistance,
+    takeProfitDistance: brackets.takeProfitDistance,
+    guaranteedStop: brackets.guaranteedStop,
+    stopOn: brackets.stopOn,
+    targetOn: brackets.targetOn,
+    bid, ask, quoteReceivedAt: price?.receivedAt,
+  };
   const problem = ticketProblem(ticket);
   const { stopPrice, targetPrice } = bracketPrices(ticket);
 
@@ -170,34 +181,64 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
           </div>
         </div>
 
-        <label className="order-field">
-          <span>Stop loss (points)</span>
-          <input type="number" min={0} placeholder="Off" value={numberField(stopDistance)} onChange={(e) => {
+        <div className="order-field">
+          <div className="order-field-head">
+            <label htmlFor="order-stop">Stop loss (points)</label>
+            <label className="order-mini-toggle">
+              <input type="checkbox" aria-label="Use a stop" checked={brackets.stopOn} onChange={(e) => save(e.target.checked ? { stopOn: true } : { stopOn: false, guaranteedStop: false })} />
+              {brackets.stopOn ? 'On' : 'Off'}
+            </label>
+          </div>
+          <input id="order-stop" type="number" min={0} placeholder={brackets.stopOn ? `Auto ${bracketDefaults.stopPercent}%` : 'Off'} value={numberField(savedStop)} onChange={(e) => {
             const next = Number(e.target.value) || 0;
-            // Clearing the stop also turns the guaranteed stop off, so it can't stay stuck on.
-            save(next > 0 ? { stopDistance: next } : { stopDistance: 0, guaranteedStop: false });
+            // Typing points switches a stop that was turned off back on.
+            if (next > 0) { save(settings?.stopOn === false ? { stopDistance: next, stopOn: true } : { stopDistance: next }); return; }
+            // Cleared: an explicitly switched-on stop falls back to the automatic size; otherwise it
+            // goes off, and the guaranteed stop with it so it can't stay stuck on.
+            save(settings?.stopOn ? { stopDistance: 0 } : { stopDistance: 0, guaranteedStop: false });
           }} />
-          {stopPrice !== undefined && <small className="order-hint loss">Stop at {stopPrice.toFixed(precision)}</small>}
-        </label>
+          {stopPrice !== undefined && <small className="order-hint loss">Stop at {stopPrice.toFixed(precision)}{brackets.stopAuto ? ` (auto ${bracketDefaults.stopPercent}%)` : ''}</small>}
+        </div>
 
-        <label className="order-field">
-          <span>Take profit (points)</span>
-          <input type="number" min={0} placeholder="Off" value={numberField(takeProfitDistance)} onChange={(e) => save({ takeProfitDistance: Number(e.target.value) || 0 })} />
-          {targetPrice !== undefined && <small className="order-hint gain">Target at {targetPrice.toFixed(precision)}</small>}
-        </label>
+        <div className="order-field">
+          <div className="order-field-head">
+            <label htmlFor="order-target">Take profit (points)</label>
+            <label className="order-mini-toggle">
+              <input type="checkbox" aria-label="Use a target" checked={brackets.targetOn} onChange={(e) => save({ targetOn: e.target.checked })} />
+              {brackets.targetOn ? 'On' : 'Off'}
+            </label>
+          </div>
+          <input id="order-target" type="number" min={0} placeholder={brackets.targetOn ? `Auto ${bracketDefaults.rewardRisk}x stop` : 'Off'} value={numberField(savedTarget)} onChange={(e) => {
+            const next = Number(e.target.value) || 0;
+            save(next > 0 ? (settings?.targetOn === false ? { takeProfitDistance: next, targetOn: true } : { takeProfitDistance: next }) : { takeProfitDistance: 0 });
+          }} />
+          {targetPrice !== undefined && <small className="order-hint gain">Target at {targetPrice.toFixed(precision)}{brackets.targetAuto ? ` (auto ${bracketDefaults.rewardRisk}x stop)` : ''}</small>}
+        </div>
 
-        <label className={`order-toggle ${stopDistance > 0 ? '' : 'is-disabled'}`}>
-          <input type="checkbox" checked={guaranteedStop} disabled={!(stopDistance > 0)} onChange={(e) => save({ guaranteedStop: e.target.checked })} />
+        <label className={`order-toggle ${brackets.stopDistance > 0 ? '' : 'is-disabled'}`}>
+          <input type="checkbox" checked={brackets.guaranteedStop} disabled={!(brackets.stopDistance > 0)} onChange={(e) => save({ guaranteedStop: e.target.checked })} />
           <span className="order-toggle-track" aria-hidden="true"><span className="order-toggle-thumb" /></span>
           Guaranteed stop
         </label>
+
+        <div className="order-auto" role="group" aria-label="Automatic stop and target">
+          <span className="order-auto-title">When no points are typed (all symbols)</span>
+          <label className="order-field">
+            <span>Auto stop (% of price)</span>
+            <input type="number" min={0} step={0.05} value={bracketDefaults.stopPercent} onChange={(e) => updateBracketDefaults({ stopPercent: Math.max(0, Number(e.target.value) || 0) })} />
+          </label>
+          <label className="order-field">
+            <span>Auto target (x stop)</span>
+            <input type="number" min={0} step={0.5} value={bracketDefaults.rewardRisk} onChange={(e) => updateBracketDefaults({ rewardRisk: Math.max(0, Number(e.target.value) || 0) })} />
+          </label>
+        </div>
 
         {problem && <p className="order-problem" role="status">{problem}</p>}
 
         <button type="button" className={`order-submit ${side === 'BUY' ? 'buy' : 'sell'}`} disabled={!!problem || isPlacing} onClick={submit}>
           {isPlacing ? 'Placing...' : submitLabel(ticket)}
         </button>
-        <p className="order-note">The chart's sell and buy price buttons send a market order with this size, stop and target.</p>
+        <p className="order-note">The chart's sell and buy price buttons send a market order with this size, and the stop and target whose SL / TP toggles are on.</p>
 
         <div className="order-positions">
           <div className="order-positions-head">

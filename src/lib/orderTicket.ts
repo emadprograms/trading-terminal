@@ -14,6 +14,10 @@ export interface OrderTicketInput {
   /** Take profit distance in points; 0 or less means no target. */
   takeProfitDistance?: number;
   guaranteedStop?: boolean;
+  /** The trader turned the stop loss on: the order is refused rather than sent without one. */
+  stopOn?: boolean;
+  /** The trader turned the take profit on: the order is refused rather than sent without one. */
+  targetOn?: boolean;
   bid?: number;
   ask?: number;
   /** Local time the quote arrived (usePriceStore receivedAt); market orders refuse an old one. */
@@ -68,6 +72,8 @@ export function ticketProblem(input: OrderTicketInput): string | null {
       return `No price update for ${Math.round(age / 1000)}s: the price feed may have stopped. No order was sent.`;
     }
   }
+  if (input.stopOn && !(input.stopDistance && input.stopDistance > 0)) return 'Waiting for a price to size the stop loss. No order was sent.';
+  if (input.targetOn && !(input.takeProfitDistance && input.takeProfitDistance > 0)) return 'Waiting for a price to size the take profit. No order was sent.';
   if (input.guaranteedStop && !(input.stopDistance && input.stopDistance > 0)) return 'A guaranteed stop needs a stop loss.';
   return null;
 }
@@ -99,6 +105,94 @@ export function buildOrderRequest(input: OrderTicketInput) {
 /** A guaranteed stop only means something with a stop: off whenever there is no stop distance. */
 export const effectiveGuaranteedStop = (settings?: { stopDistance?: number; guaranteedStop?: boolean }): boolean =>
   !!settings?.guaranteedStop && (settings.stopDistance ?? 0) > 0;
+
+export interface BracketSettings {
+  stopDistance?: number;
+  takeProfitDistance?: number;
+  guaranteedStop?: boolean;
+  stopOn?: boolean;
+  targetOn?: boolean;
+}
+
+export interface BracketDefaultsInput {
+  /** Stop loss as a percent of price, e.g. 0.5. */
+  stopPercent: number;
+  /** Take profit as a multiple of the stop distance, e.g. 2. */
+  rewardRisk: number;
+}
+
+/** Automatic sizes until the trader changes them: stop 0.5% of price, target 2x the stop. */
+export const DEFAULT_BRACKET_DEFAULTS: BracketDefaultsInput = { stopPercent: 0.5, rewardRisk: 2 };
+
+export interface ResolvedBrackets {
+  stopOn: boolean;
+  targetOn: boolean;
+  /** Distance to send, in points; 0 when the stop is off or can't be sized yet. */
+  stopDistance: number;
+  /** Distance to send, in points; 0 when the target is off or can't be sized yet. */
+  takeProfitDistance: number;
+  /** True when the distance comes from the percent rule, not points typed for the symbol. */
+  stopAuto: boolean;
+  targetAuto: boolean;
+  guaranteedStop: boolean;
+}
+
+/** Whether a symbol's stop loss is on: its toggle, or, if never toggled, whether points are saved. */
+export const isStopOn = (settings?: BracketSettings): boolean =>
+  settings?.stopOn ?? ((settings?.stopDistance ?? 0) > 0);
+
+/** Whether a symbol's take profit is on: its toggle, or, if never toggled, whether points are saved. */
+export const isTargetOn = (settings?: BracketSettings): boolean =>
+  settings?.targetOn ?? ((settings?.takeProfitDistance ?? 0) > 0);
+
+const roundTo = (value: number, decimals: number) => {
+  const step = 10 ** -decimals;
+  const rounded = parseFloat(value.toFixed(decimals));
+  // Never let a tiny distance round away to nothing: keep at least one price step.
+  return value > 0 && rounded <= 0 ? step : rounded;
+};
+
+/**
+ * The stop loss and take profit an order should carry. Points saved for the symbol win. When
+ * the stop is on with no points saved, it is `stopPercent` of `refPrice`. When the target is on
+ * with no points saved, it is the stop distance (saved or automatic) times `rewardRisk`.
+ * `refPrice` is the price the order is sized from: the mid for a market order, the level for a
+ * working order. `decimals` rounds the automatic distances to the symbol's price steps.
+ */
+export function resolveBrackets(
+  settings: BracketSettings | undefined,
+  defaultsIn: Partial<BracketDefaultsInput> | undefined,
+  refPrice: number | undefined,
+  decimals = 5,
+): ResolvedBrackets {
+  const defaults = { ...DEFAULT_BRACKET_DEFAULTS, ...defaultsIn };
+  const stopOn = isStopOn(settings);
+  const targetOn = isTargetOn(settings);
+  const savedStop = settings?.stopDistance && settings.stopDistance > 0 ? settings.stopDistance : 0;
+  const savedTarget = settings?.takeProfitDistance && settings.takeProfitDistance > 0 ? settings.takeProfitDistance : 0;
+  const autoStop = refPrice && refPrice > 0 && defaults.stopPercent > 0
+    ? roundTo((refPrice * defaults.stopPercent) / 100, decimals)
+    : 0;
+  const stopBasis = savedStop || autoStop;
+  const autoTarget = stopBasis > 0 && defaults.rewardRisk > 0 ? roundTo(stopBasis * defaults.rewardRisk, decimals) : 0;
+  const stopDistance = stopOn ? stopBasis : 0;
+  const takeProfitDistance = targetOn ? (savedTarget || autoTarget) : 0;
+  return {
+    stopOn,
+    targetOn,
+    stopDistance,
+    takeProfitDistance,
+    stopAuto: stopOn && !savedStop,
+    targetAuto: targetOn && !savedTarget,
+    guaranteedStop: !!settings?.guaranteedStop && stopOn && stopDistance > 0,
+  };
+}
+
+/** The price a market order's automatic stop and target are sized from: the mid, or whichever side is known. */
+export function midPrice(bid?: number, ask?: number): number | undefined {
+  if (bid !== undefined && ask !== undefined) return (bid + ask) / 2;
+  return bid ?? ask;
+}
 
 const TYPE_WORD: Record<string, string> = { MARKET: 'MKT', LIMIT: 'LMT', STOP: 'STP' };
 
