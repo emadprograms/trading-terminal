@@ -25,7 +25,7 @@ export function seriesIndexRange(series: BarSeries | null | undefined): { first:
   if (typeof series.barsInLogicalRange === 'function') {
     const info = series.barsInLogicalRange({ from: 0, to: FAR } as any);
     if (!info) return null;
-    return { first: -info.barsBefore, last: FAR + info.barsAfter };
+    return { first: 0 - info.barsBefore, last: FAR + info.barsAfter };
   }
   if (typeof series.data !== 'function') return null;
   const length = series.data().length;
