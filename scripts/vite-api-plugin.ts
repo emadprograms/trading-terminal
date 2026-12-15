@@ -2,6 +2,7 @@ import path from 'node:path';
 import { createServer, loadEnv, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
 import { createApiMiddleware } from './api-middleware';
 import { withholdServerSecrets } from './client-env';
+import { parseTailnetHosts } from './tailnet';
 
 /**
  * Serves the Capital.com proxy handlers in `api/*.ts` from the Vite dev server
@@ -9,12 +10,15 @@ import { withholdServerSecrets } from './client-env';
  * locally with credentials from `.env.local`. Nothing is added to the client
  * bundle, and the VITE_-prefixed credential fallbacks are withheld from it.
  *
- * Only the app itself may call /api (request-guard.ts).
+ * Only the app itself may call /api (request-guard.ts); TAILNET_HOST adds
+ * this machine's Tailscale names (tailnet.ts).
  *
  * Handlers receive the raw Node req/res with the ORIGINAL url (e.g.
  * `/api/session/v1/session`); they strip `/api/<name>` themselves to build the
  * Capital.com path. The request body is left unread so handlers can stream it.
  */
+
+const tailnetHosts = () => parseTailnetHosts(process.env.TAILNET_HOST);
 
 const API_KEY_VARS = ['CAPITAL_API_KEY', 'CAPITAL_API_KEY_DEMO', 'CAPITAL_API_KEY_LIVE'];
 
@@ -89,6 +93,7 @@ export function apiPlugin(): Plugin {
           (file) => server.ssrLoadModule(file),
           server.config.logger,
           (err) => server.ssrFixStacktrace(err),
+          tailnetHosts,
         ),
       );
     },
@@ -116,6 +121,8 @@ export function apiPlugin(): Plugin {
             return (await loader).ssrLoadModule(file);
           },
           server.config.logger,
+          undefined,
+          tailnetHosts,
         ),
       );
     },

@@ -1,5 +1,6 @@
 import { useSessionStore } from '../store/useSessionStore';
 import { usePriceStore } from '../store/usePriceStore';
+import { newId } from './newId';
 
 // WebSocket readyState values (spelled out so test doubles without the static
 // constants still compare correctly).
@@ -283,7 +284,7 @@ class WebSocketManager {
     if (!cst || !securityToken) return;
     this.send({
       destination: 'ping',
-      correlationId: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(),
+      correlationId: newId(),
       cst,
       securityToken,
     });
@@ -407,7 +408,7 @@ class WebSocketManager {
       console.log(`[WSManager] Batch unsubscribing from: ${unsubscribes.join(', ')}`);
       this.send({
         destination: 'marketData.unsubscribe',
-        correlationId: crypto.randomUUID(),
+        correlationId: newId(),
         cst,
         securityToken,
         payload: { epics: unsubscribes }
@@ -417,7 +418,7 @@ class WebSocketManager {
       console.log(`[WSManager] Batch subscribing to: ${subscribes.join(', ')}`);
       this.send({
         destination: 'marketData.subscribe',
-        correlationId: crypto.randomUUID(),
+        correlationId: newId(),
         cst,
         securityToken,
         payload: { epics: subscribes }

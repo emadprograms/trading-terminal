@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { usePriceStore } from './usePriceStore';
 import { wsManager } from '../lib/ws-manager';
+import { newId } from '../lib/newId';
 
 /**
  * Price alerts.
@@ -130,11 +131,6 @@ interface AlertStore {
   chartEpics: Record<string, string>;
   setChartEpic: (chartId: string, epic: string | null) => void;
 }
-
-const newId = () =>
-  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-    ? crypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 const isPrice = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 

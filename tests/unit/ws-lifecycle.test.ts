@@ -236,6 +236,30 @@ describe('WebSocketManager lifecycle', () => {
     });
   });
 
+  describe('opened over plain http by a Tailscale name (no crypto.randomUUID)', () => {
+    it('still pings, subscribes and unsubscribes, with UUID-shaped correlation ids', () => {
+      const real = globalThis.crypto;
+      vi.stubGlobal('crypto', { getRandomValues: (b: Uint8Array) => real.getRandomValues(b) });
+      expect((globalThis as any).crypto.randomUUID).toBeUndefined();
+
+      wsManager.connect();
+      const s = FakeWebSocket.instances[0];
+      s.serverOpen();
+      wsManager.subscribe('SPY');
+      vi.advanceTimersByTime(200);
+      wsManager.unsubscribe('SPY');
+      vi.advanceTimersByTime(200);
+
+      const dests = s.sent.map(m => m.destination);
+      expect(dests).toContain('ping');
+      expect(dests).toContain('marketData.subscribe');
+      expect(dests).toContain('marketData.unsubscribe');
+      const ids = s.sent.map(m => m.correlationId);
+      ids.forEach(id => expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/));
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+  });
+
   describe('Reconnect backoff and streaming keep-alive', () => {
     it('backs off exponentially when the server opens then immediately closes', () => {
       wsManager.connect();

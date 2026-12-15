@@ -24,19 +24,20 @@ export function createApiMiddleware(
   loadModule: ModuleLoader,
   logger: Logger,
   onError?: (err: Error) => void,
+  tailnetHosts: () => readonly string[] = () => [],
 ): Connect.NextHandleFunction {
   return async (req, res, next) => {
     const url = req.url ?? '';
     if (!isApiPath(url)) return next();
 
-    const refused = rejectReason(req);
+    const refused = rejectReason(req, tailnetHosts());
     if (refused) {
       logger.warn(`[api] refused ${req.method} ${url.split('?', 1)[0]}: foreign ${refused} header`, {
         timestamp: true,
       });
       sendJson(res, 403, {
         errorCode: 'PROXY_FORBIDDEN_CALLER',
-        developerMessage: 'The local API only serves the app itself, opened on localhost or 127.0.0.1.',
+        developerMessage: 'The local API only serves the app itself, opened on localhost, 127.0.0.1 or a TAILNET_HOST name.',
       });
       return;
     }
