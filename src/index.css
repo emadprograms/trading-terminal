@@ -267,6 +267,8 @@ body {
 .grid-3 > div:nth-child(3), .grid-3b > div:nth-child(3), .grid-3l > div:nth-child(3), .grid-3r > div:nth-child(3) { grid-area: c; }
 
 .chart-card {
+  /* Holds the header, which floats over the chart's top edge. */
+  position: relative;
   /* The header compacts itself by the card's width (see "one line" below). */
   container: chart-card / inline-size;
   background: var(--bg-card);
@@ -317,7 +319,14 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 4px;
-  background: rgba(255, 255, 255, 0.025);
+  /* Floats over the top of the chart, a bit see-through, so the candles show under it. */
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: color-mix(in srgb, var(--bg-card) 55%, transparent);
+  backdrop-filter: blur(2px);
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
 

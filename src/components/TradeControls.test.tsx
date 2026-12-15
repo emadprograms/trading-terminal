@@ -176,7 +176,9 @@ describe('TradeControls (chart price buttons)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Increase size' }));
       expect(sizeButton()).toHaveTextContent('2');
       fireEvent.click(screen.getByRole('button', { name: 'Clear size' }));
-      expect(sizeButton()).toHaveTextContent('0');
+      expect(sizeButton()).toHaveTextContent(/^1$/);
+      fireEvent.click(screen.getByRole('button', { name: 'Decrease size' }));
+      expect(sizeButton()).toHaveTextContent(/^0$/);
       expect(sizeButton()).toHaveClass('is-empty');
       fireEvent.change(screen.getByLabelText('Size'), { target: { value: '7' } });
       expect(useSettingsStore.getState().orderSettings.AAPL.tradeSize).toBe(7);
