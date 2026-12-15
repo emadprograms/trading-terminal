@@ -33,6 +33,10 @@ function renderCanvas(ticker: string, priceSeriesRef: SeriesRef, chartRef: { cur
       isHydrated={true}
     />,
   );
+  // jsdom has no layout: give the chart a 400px wide box. With the default
+  // 50px price axis, the axis starts at x=350 and the '+' shows from x=286.
+  chartContainerRef.current!.getBoundingClientRect = () =>
+    ({ left: 0, top: 0, right: 400, bottom: 300, width: 400, height: 300, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
   return { ...utils, container: chartContainerRef };
 }
 
@@ -86,9 +90,9 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     const { container } = renderCanvas('EURUSD', ref);
     ref.current = makeSeries((y) => y2p(y));
 
-    fireEvent.mouseMove(container.current!, { clientX: 5, clientY: 40 });
+    fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 40 });
     fireEvent.click(button(container.current!));
-    fireEvent.mouseMove(container.current!, { clientX: 5, clientY: 80 });
+    fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 80 });
     fireEvent.click(button(container.current!));
 
     expect(useAlertStore.getState().alerts.map((a) => a.targetPrice)).toEqual([1.2, 1.1]);
@@ -134,7 +138,7 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     ref.current = series;
 
     // On the chart: the chart draws its own crosshair; we only note its time.
-    fireEvent.mouseMove(container.current!, { clientX: 100, clientY: 120 });
+    fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 120 });
     expect(chart.setCrosshairPosition).not.toHaveBeenCalled();
     act(() => handlers.forEach((h) => h({ time: 55 })));
 
@@ -162,7 +166,7 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     const series = { coordinateToPrice: vi.fn(() => 2), data: () => [{ time: 50 }, { time: 60 }] };
     const ref: SeriesRef = { current: series };
     const { container } = renderCanvas('EURUSD', ref, { current: chart });
-    fireEvent.mouseMove(container.current!, { clientX: 100, clientY: 10 });
+    fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 10 });
     fireEvent.mouseMove(button(container.current!), { clientX: 300, clientY: 10 });
     expect(chart.setCrosshairPosition).toHaveBeenLastCalledWith(2, 60, series);
   });
@@ -175,7 +179,7 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     refA.current = makeSeries(() => 1.1);
     refB.current = makeSeries(() => 5012.25);
 
-    fireEvent.mouseMove(b.container.current!, { clientX: 10, clientY: 50 });
+    fireEvent.mouseMove(b.container.current!, { clientX: 300, clientY: 50 });
     fireEvent.click(button(b.container.current!));
     const alerts = useAlertStore.getState().alerts;
     expect(alerts).toHaveLength(1);
@@ -192,18 +196,18 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     const second: SeriesRef = { current: null };
     const r2 = renderCanvas('US500', second);
     second.current = makeSeries(() => 20);
-    fireEvent.mouseMove(r2.container.current!, { clientX: 5, clientY: 5 });
+    fireEvent.mouseMove(r2.container.current!, { clientX: 300, clientY: 5 });
     expect(button(r2.container.current!).style.display).toBe('flex');
   });
 
   it('stays hidden when there is no price at the pointer and hides on mouse leave', () => {
     const ref: SeriesRef = { current: makeSeries(() => null) };
     const { container } = renderCanvas('EURUSD', ref);
-    fireEvent.mouseMove(container.current!, { clientX: 5, clientY: 400 });
+    fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 400 });
     expect(button(container.current!).style.display).toBe('none');
 
     ref.current = makeSeries(() => 1.2);
-    fireEvent.mouseMove(container.current!, { clientX: 5, clientY: 40 });
+    fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 40 });
     expect(button(container.current!).style.display).toBe('flex');
     fireEvent.mouseLeave(container.current!);
     expect(button(container.current!).style.display).toBe('none');
@@ -212,5 +216,81 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     // A click with no price under the pointer creates nothing.
     expect(useAlertStore.getState().alerts).toHaveLength(0);
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('stays hidden over most of the chart and shows only near or on the price axis', () => {
+    const ref: SeriesRef = { current: makeSeries(() => 1.1) };
+    const { container } = renderCanvas('EURUSD', ref);
+    const btn = button(container.current!);
+
+    fireEvent.mouseMove(container.current!, { clientX: 100, clientY: 120 });
+    expect(btn.style.display).toBe('none');
+    fireEvent.mouseMove(container.current!, { clientX: 285, clientY: 120 });
+    expect(btn.style.display).toBe('none');
+
+    // Just left of the axis, where the BID/ASK titles sit.
+    fireEvent.mouseMove(container.current!, { clientX: 290, clientY: 120 });
+    expect(btn.style.display).toBe('flex');
+    // On the axis itself.
+    fireEvent.mouseMove(container.current!, { clientX: 380, clientY: 130 });
+    expect(btn.style.display).toBe('flex');
+    expect(btn.style.top).toBe('130px');
+
+    // Back toward the middle of the chart: gone again, and a click does nothing.
+    fireEvent.mouseMove(container.current!, { clientX: 150, clientY: 130 });
+    expect(btn.style.display).toBe('none');
+    fireEvent.click(btn);
+    expect(useAlertStore.getState().alerts).toHaveLength(0);
+  });
+
+  it("follows the chart's real price axis width", () => {
+    const chart = {
+      priceScale: () => ({ width: () => 80 }),
+      subscribeCrosshairMove: vi.fn(),
+      unsubscribeCrosshairMove: vi.fn(),
+      setCrosshairPosition: vi.fn(),
+      clearCrosshairPosition: vi.fn(),
+    };
+    const ref: SeriesRef = { current: makeSeries(() => 1.1) };
+    const { container } = renderCanvas('EURUSD', ref, { current: chart });
+    const btn = button(container.current!);
+
+    // Axis starts at 320, so the '+' shows from 256.
+    fireEvent.mouseMove(container.current!, { clientX: 250, clientY: 50 });
+    expect(btn.style.display).toBe('none');
+    fireEvent.mouseMove(container.current!, { clientX: 260, clientY: 50 });
+    expect(btn.style.display).toBe('flex');
+    expect(btn.style.right).toBe('82px');
+  });
+
+  it('holds the crosshair at the pointer price while the pointer is on the axis', () => {
+    const chart = {
+      subscribeCrosshairMove: vi.fn(),
+      unsubscribeCrosshairMove: vi.fn(),
+      setCrosshairPosition: vi.fn(),
+      clearCrosshairPosition: vi.fn(),
+    };
+    const series = { coordinateToPrice: vi.fn(() => 1.25), data: () => [{ time: 60 }] };
+    const ref: SeriesRef = { current: series };
+    const { container } = renderCanvas('EURUSD', ref, { current: chart });
+
+    fireEvent.mouseMove(container.current!, { clientX: 300, clientY: 40 });
+    expect(chart.setCrosshairPosition).not.toHaveBeenCalled();
+    fireEvent.mouseMove(container.current!, { clientX: 370, clientY: 40 });
+    expect(chart.setCrosshairPosition).toHaveBeenLastCalledWith(1.25, 60, series);
+
+    // Moving away to the left hides the '+' and gives the crosshair back.
+    fireEvent.mouseMove(container.current!, { clientX: 100, clientY: 40 });
+    expect(chart.clearCrosshairPosition).toHaveBeenCalledTimes(1);
+  });
+
+  it('is a small orange circle', () => {
+    const ref: SeriesRef = { current: makeSeries(() => 1.1) };
+    const { container } = renderCanvas('EURUSD', ref);
+    const btn = button(container.current!);
+    expect(btn.style.width).toBe('18px');
+    expect(btn.style.height).toBe('18px');
+    expect(btn.style.borderRadius).toBe('50%');
+    expect(btn.style.backgroundColor).toBe('rgb(255, 152, 0)');
   });
 });
