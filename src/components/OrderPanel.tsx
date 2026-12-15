@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { ChevronRight, ChevronLeft, Minus, Plus } from 'lucide-react';
 import { usePriceStore } from '../store/usePriceStore';
@@ -124,6 +124,17 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
 
   const numberField = (value: number) => (value > 0 ? String(value) : '');
 
+  // Preset clicks in a row add up: 10, 10, 10 gives 30, and 10 then 5 gives 15.
+  // The first click of a run sets the size, so the run starts fresh after the size was typed,
+  // stepped or cleared, after an order or flatten on this symbol, and on another chart.
+  const presetRun = useRef<number | null>(null);
+  useEffect(() => { if (isPlacing) presetRun.current = null; }, [isPlacing]);
+  const addPreset = (n: number) => {
+    const next = presetRun.current !== null && presetRun.current === size ? +(size + n).toFixed(4) : n;
+    presetRun.current = next;
+    save({ tradeSize: next });
+  };
+
   return (
     <aside className="order-panel" aria-label="Order panel">
       <div className="order-panel-head">
@@ -175,8 +186,9 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
           </div>
           <div className="order-presets" role="group" aria-label="Size presets">
             {SIZE_PRESETS.map((n) => (
-              <button key={n} type="button" className={size === n ? 'active' : ''} onClick={() => save({ tradeSize: n })}>{n}</button>
+              <button key={n} type="button" className={size === n ? 'active' : ''} onClick={() => addPreset(n)}>{n}</button>
             ))}
+            <button type="button" className="order-presets-clear" aria-label="Clear size" onClick={() => { presetRun.current = null; save({ tradeSize: 0 }); }}>Clear</button>
           </div>
         </div>
 

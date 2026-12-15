@@ -153,6 +153,59 @@ describe('OrderPanel', () => {
       expect(submit()).toHaveTextContent('Buy 5 US500 MKT');
     });
 
+    const preset = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Size presets' })).getByRole('button', { name }));
+
+    it('adds up presets clicked in a row', () => {
+      render(<OrderPanel />);
+      preset('10');
+      expect(field(/^Size$/).value).toBe('10');
+      preset('10');
+      expect(field(/^Size$/).value).toBe('20');
+      preset('10');
+      expect(field(/^Size$/).value).toBe('30');
+    });
+
+    it('adds a different preset to the run', () => {
+      render(<OrderPanel />);
+      preset('10');
+      preset('5');
+      expect(field(/^Size$/).value).toBe('15');
+      expect(submit()).toHaveTextContent('Buy 15 US500 MKT');
+    });
+
+    it('starts a fresh run after the size is typed or stepped', () => {
+      render(<OrderPanel />);
+      preset('10');
+      fireEvent.change(field(/^Size$/), { target: { value: '3' } });
+      preset('5');
+      expect(field(/^Size$/).value).toBe('5');
+      preset('2');
+      fireEvent.click(screen.getByRole('button', { name: 'Increase size' }));
+      preset('1');
+      expect(field(/^Size$/).value).toBe('1');
+    });
+
+    it('clears the size so the next preset starts fresh', () => {
+      render(<OrderPanel />);
+      preset('10');
+      preset('10');
+      fireEvent.click(screen.getByRole('button', { name: 'Clear size' }));
+      expect(field(/^Size$/).value).toBe('0');
+      preset('5');
+      expect(field(/^Size$/).value).toBe('5');
+    });
+
+    it('starts a fresh run after an order is sent', () => {
+      const { rerender } = render(<OrderPanel />);
+      preset('10');
+      setTrade({ executingOperations: new Set(['placeOrder_US500']) });
+      rerender(<OrderPanel />);
+      setTrade();
+      rerender(<OrderPanel />);
+      preset('5');
+      expect(field(/^Size$/).value).toBe('5');
+    });
+
     it('takes a typed size', () => {
       render(<OrderPanel />);
       fireEvent.change(field(/^Size$/), { target: { value: '0.5' } });
