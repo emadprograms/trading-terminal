@@ -31,12 +31,35 @@ describe('ChartHeader', () => {
     render(<ChartHeader {...defaultProps} />);
     expect(screen.getByText('AAPL')).toBeInTheDocument();
     expect(screen.getByText('5m')).toBeInTheDocument();
-    expect(screen.getByText('Group')).toBeInTheDocument();
+    expect(screen.getByTitle('Group')).toBeInTheDocument();
+  });
+
+  it('shows the group as a dot only, with no Group word', () => {
+    const { container, rerender } = render(<ChartHeader {...defaultProps} />);
+    expect(screen.queryByText('Group')).toBeNull();
+    expect(container.querySelector('.group-select .group-dot.is-empty')).not.toBeNull();
+    rerender(<ChartHeader {...defaultProps} groupColor={'red' as GroupColor} />);
+    const dot = container.querySelector('.group-select .group-dot') as HTMLElement;
+    expect(dot.classList.contains('is-empty')).toBe(false);
+    expect(dot.style.backgroundColor).not.toBe('');
+    expect(screen.getByLabelText('Group: red')).toBeInTheDocument();
+  });
+
+  it('shows short TradingView-style timeframe labels', () => {
+    const { rerender } = render(<ChartHeader {...defaultProps} timeframe={'1D' as Timeframe} />);
+    expect(screen.getByText('D')).toBeInTheDocument();
+    rerender(<ChartHeader {...defaultProps} timeframe={'1H' as Timeframe} />);
+    expect(screen.getByText('1h')).toBeInTheDocument();
+  });
+
+  it('turns the gear orange while a drawing tool is on', () => {
+    render(<ChartHeader {...defaultProps} isDrawingMode />);
+    expect(screen.getByTitle('Settings & Tools').className).toContain('active-drawing');
   });
 
   it('opens group dropdown and selects a color', () => {
     render(<ChartHeader {...defaultProps} />);
-    const groupBtn = screen.getByText('Group');
+    const groupBtn = screen.getByTitle('Group');
     fireEvent.click(groupBtn);
 
     expect(screen.getByText('Red')).toBeInTheDocument();

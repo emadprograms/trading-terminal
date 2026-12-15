@@ -19,13 +19,13 @@ test.describe('Group Synchronization Propagation', () => {
       await expect(page.locator('.chart-card')).toHaveCount(2);
 
       // 2. Assign them to the same group ('red')
-      const chart1Group = page.locator('.chart-card').nth(0).locator('.chart-header .custom-select').filter({ hasText: 'Group' });
+      const chart1Group = page.locator('.chart-card').nth(0).locator('.chart-header .group-select');
       if (await chart1Group.isVisible()) {
         await chart1Group.click();
         await page.locator('.dropdown-item', { hasText: 'Red' }).first().click();
       }
 
-      const chart2Group = page.locator('.chart-card').nth(1).locator('.chart-header .custom-select').filter({ hasText: 'Group' });
+      const chart2Group = page.locator('.chart-card').nth(1).locator('.chart-header .group-select');
       if (await chart2Group.isVisible()) {
         await chart2Group.click();
         await page.locator('.dropdown-item', { hasText: 'Red' }).last().click();
@@ -61,7 +61,7 @@ test.describe('Group Synchronization Propagation', () => {
         await result.waitFor({ state: 'visible' });
         await result.click();
       }
-      const chart1Group = page.locator('.chart-card').nth(0).locator('.chart-header .custom-select').filter({ hasText: 'Group' });
+      const chart1Group = page.locator('.chart-card').nth(0).locator('.chart-header .group-select');
       if (await chart1Group.isVisible()) {
         await chart1Group.click();
         await page.locator('.dropdown-item', { hasText: 'Red' }).first().click();
@@ -76,7 +76,7 @@ test.describe('Group Synchronization Propagation', () => {
       await expect(page.locator('.chart-card')).toHaveCount(2);
 
       // 3. Assign it to the group
-      const chart2Group = page.locator('.chart-card').nth(1).locator('.chart-header .custom-select').filter({ hasText: 'Group' });
+      const chart2Group = page.locator('.chart-card').nth(1).locator('.chart-header .group-select');
       if (await chart2Group.isVisible()) {
         await chart2Group.click();
         await page.locator('.dropdown-item', { hasText: 'Red' }).last().click();

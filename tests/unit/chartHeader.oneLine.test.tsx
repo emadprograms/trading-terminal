@@ -71,15 +71,22 @@ describe('chart header stays on one line', () => {
     expect(declarations('.chart-card')[0]['container']).toBe('chart-card / inline-size');
   });
 
-  it('compacts in steps as the chart narrows', () => {
+  it('is a compact 32px bar of borderless 24px controls', () => {
+    expect(declarations('.chart-header')[0].height).toBe('32px');
+    const ctl = declarations('.chart-header .custom-select')[0];
+    expect(ctl.height).toBe('24px');
+    expect(ctl.background).toBe('transparent');
+    expect(ctl.border).toBe('1px solid transparent');
+    expect(declarations('.chart-header .custom-select.icon-only')[0].width).toBe('24px');
+    expect(declarations('.trade-btn').some(d => d.height === '24px')).toBe(true);
+  });
+
+  it('only tightens further when the chart is very narrow', () => {
     const blocks = containerBlocks();
-    expect(Object.keys(blocks).map(Number).sort((a, b) => b - a)).toEqual([620, 460, 340]);
-    // First the labels and extra icons go, then the chevrons and the spread, then everything tightens.
-    expect(declarations('.chart-header .header-group-label', blocks[620])[0].display).toBe('none');
-    expect(declarations('.chart-header .header-optional-icon', blocks[620])[0].display).toBe('none');
-    expect(declarations('.chart-header .header-chevron', blocks[460])[0].display).toBe('none');
+    expect(Object.keys(blocks).map(Number).sort((a, b) => b - a)).toEqual([460, 340]);
     expect(declarations('.trade-spread', blocks[460])[0].display).toBe('none');
     expect(declarations('.trade-btn', blocks[460])[0]['min-width']).toBe('0');
+    expect(declarations('.chart-header .header-divider', blocks[340])[0].display).toBe('none');
   });
 
   it('never hides the symbol, the timeframe, the prices or the maximize button', () => {
@@ -91,7 +98,7 @@ describe('chart header stays on one line', () => {
   });
 });
 
-describe('ChartHeader marks the parts that can be dropped when narrow', () => {
+describe('ChartHeader is compact by default', () => {
   const props = {
     ticker: 'US500', setTicker: vi.fn(), timeframe: '5min' as any, setTimeframe: vi.fn(),
     showEth: false, setShowEth: vi.fn(), showVP: false, setShowVP: vi.fn(),
@@ -99,17 +106,18 @@ describe('ChartHeader marks the parts that can be dropped when narrow', () => {
     groupColor: 'none' as any, onUpdateDrawings: vi.fn(), isMaximized: false, onToggleMaximize: vi.fn(),
   };
 
-  it('tags the optional icons, chevrons and Group word, and keeps the symbol tagged', () => {
+  it('has no extra icons, chevrons or Group word, and keeps the symbol tagged', () => {
     const { container } = render(<ChartHeader {...props} tradeControls={<span className="probe" />} />);
-    expect(container.querySelectorAll('.header-optional-icon')).toHaveLength(2);
-    expect(container.querySelectorAll('.header-chevron')).toHaveLength(4);
-    expect(container.querySelector('.header-group-label')).toHaveTextContent('Group');
+    expect(container.querySelectorAll('.header-optional-icon')).toHaveLength(0);
+    expect(container.querySelectorAll('.header-chevron')).toHaveLength(0);
+    expect(container.querySelector('.header-group-label')).toBeNull();
     expect(container.querySelector('.header-ticker')).toHaveTextContent('US500');
   });
 
-  it('keeps the Group picker named when its word is hidden', () => {
+  it('keeps the Group picker named for hover and screen readers', () => {
     const { container } = render(<ChartHeader {...props} />);
     expect(container.querySelector('.group-select')).toHaveAttribute('title', 'Group');
+    expect(container.querySelector('.group-select')).toHaveAttribute('aria-label', 'Group: none');
   });
 
   it('puts the trade buttons between the chart controls and the actions, all in one row', () => {
