@@ -15,10 +15,14 @@ const START_WITH: { value: DefaultBrackets; label: string }[] = [
   { value: 'none', label: 'None' },
 ];
 
-const THEMES: { value: 'oled' | 'dark'; label: string }[] = [
+const THEMES: { value: 'oled' | 'dark' | 'light'; label: string }[] = [
   { value: 'oled', label: 'Black' },
   { value: 'dark', label: 'Dark' },
+  { value: 'light', label: 'Light' },
 ];
+
+/** Price used for the worked example under the stop and target sizes. */
+const EXAMPLE_PRICE = 200;
 
 interface SettingsMenuProps {
   login: (params?: { environment: 'DEMO' | 'LIVE' }) => Promise<void>;
@@ -27,7 +31,8 @@ interface SettingsMenuProps {
 
 /**
  * Settings button at the right of the top bar. The button shows DEMO or LIVE so the mode is always
- * in sight; the menu holds the SL / TP default, demo or live, the account and the theme.
+ * in sight. The menu has three sections: Account (demo or live, which account), Appearance
+ * (theme) and Orders (which of SL and TP new charts start with, and how far away they sit).
  */
 export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }) => {
   const [open, setOpen] = useState(false);
@@ -40,8 +45,9 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
   const updateBracketDefaults = useSettingsStore((s) => s.updateBracketDefaults);
   const theme = useWorkspaceStore((s) => s.theme);
   const setTheme = useWorkspaceStore((s) => s.setTheme);
-  // 'light' has no style of its own and looks like Dark.
-  const shownTheme = theme === 'oled' ? 'oled' : 'dark';
+  const exampleStop = (EXAMPLE_PRICE * bracketDefaults.stopPercent) / 100;
+  const exampleTarget = exampleStop * bracketDefaults.rewardRisk;
+  const money = (n: number) => '$' + Number(n.toFixed(2));
 
   // The top bar clips anything taller than itself, so the menu is rendered on <body>.
   useLayoutEffect(() => {
@@ -96,9 +102,41 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
           aria-label="Settings"
           style={pos ? { top: pos.top, right: pos.right } : undefined}
         >
-          <section className="settings-section">
-            <h3>Stop loss and take profit</h3>
-            <span className="settings-label" id="settings-start-with">Every chart starts with</span>
+          <section className="settings-section" aria-labelledby="settings-account">
+            <h3 id="settings-account">Account</h3>
+            <span className="settings-label">Trading mode</span>
+            <div className="settings-env-toggle">
+              <EnvToggle login={login} isLoggingIn={isLoggingIn} />
+            </div>
+            <span className="settings-label">Account in {isLive ? 'Live' : 'Demo'}</span>
+            <AccountSelector />
+          </section>
+
+          <section className="settings-section" aria-labelledby="settings-appearance">
+            <h3 id="settings-appearance">Appearance</h3>
+            <span className="settings-label" id="settings-theme">Theme</span>
+            <div className="settings-seg" role="radiogroup" aria-labelledby="settings-theme">
+              {THEMES.map((t) => (
+                <button
+                  key={t.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={theme === t.value}
+                  className={theme === t.value ? 'active' : ''}
+                  onClick={() => setTheme(t.value)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="settings-section" aria-labelledby="settings-orders">
+            <h3 id="settings-orders">Orders: stop loss and take profit</h3>
+            <p className="settings-note">
+              The Buy and Sell buttons on each chart can add a stop loss (SL) and a take profit (TP) to every order.
+            </p>
+            <span className="settings-label" id="settings-start-with">Turned on for every chart</span>
             <div className="settings-seg" role="radiogroup" aria-labelledby="settings-start-with">
               {START_WITH.map((o) => (
                 <button
@@ -113,46 +151,23 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                 </button>
               ))}
             </div>
+            <p className="settings-note">You can still switch SL or TP on one chart with the buttons beside Buy and Sell.</p>
             <div className="settings-row">
               <label className="settings-field">
-                <span>Auto stop (% of price)</span>
+                <span>Stop loss distance (% of price)</span>
                 <input type="number" min={0} step={0.05} value={bracketDefaults.stopPercent}
                   onChange={(e) => updateBracketDefaults({ stopPercent: Math.max(0, Number(e.target.value) || 0) })} />
               </label>
               <label className="settings-field">
-                <span>Auto target (x stop)</span>
+                <span>Take profit distance (x the stop)</span>
                 <input type="number" min={0} step={0.5} value={bracketDefaults.rewardRisk}
                   onChange={(e) => updateBracketDefaults({ rewardRisk: Math.max(0, Number(e.target.value) || 0) })} />
               </label>
             </div>
-            <p className="settings-note">Points typed for a symbol in the order panel take priority over the auto sizes.</p>
-          </section>
-
-          <section className="settings-section">
-            <h3>Account</h3>
-            <span className="settings-label">Mode</span>
-            <EnvToggle login={login} isLoggingIn={isLoggingIn} />
-            <span className="settings-label">Account in this mode</span>
-            <AccountSelector />
-          </section>
-
-          <section className="settings-section">
-            <h3>Appearance</h3>
-            <span className="settings-label" id="settings-theme">Theme</span>
-            <div className="settings-seg" role="radiogroup" aria-labelledby="settings-theme">
-              {THEMES.map((t) => (
-                <button
-                  key={t.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={shownTheme === t.value}
-                  className={shownTheme === t.value ? 'active' : ''}
-                  onClick={() => setTheme(t.value)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            <p className="settings-note" data-testid="settings-example">
+              Example: on a {money(EXAMPLE_PRICE)} stock the stop sits {money(exampleStop)} away and the target {money(exampleTarget)} away.
+              Points typed for a symbol in the order panel are used instead.
+            </p>
           </section>
         </div>,
         document.body,
