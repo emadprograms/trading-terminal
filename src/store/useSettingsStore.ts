@@ -25,6 +25,9 @@ interface SettingsState {
   /** Whether the order panel on the right is expanded. */
   orderPanelOpen: boolean;
   setOrderPanelOpen: (open: boolean) => void;
+  /** Whether the watchlist panel on the right is expanded. Only one right panel is open at a time. */
+  watchlistPanelOpen: boolean;
+  setWatchlistPanelOpen: (open: boolean) => void;
 }
 
 const DEFAULT_ORDER_SETTINGS: OrderSettings = {
@@ -44,7 +47,9 @@ export const useSettingsStore = create<SettingsState>()(
       orderSettings: {},
       chartSettings: {},
       orderPanelOpen: true,
-      setOrderPanelOpen: (open) => set({ orderPanelOpen: open }),
+      setOrderPanelOpen: (open) => set(open ? { orderPanelOpen: true, watchlistPanelOpen: false } : { orderPanelOpen: false }),
+      watchlistPanelOpen: false,
+      setWatchlistPanelOpen: (open) => set(open ? { watchlistPanelOpen: true, orderPanelOpen: false } : { watchlistPanelOpen: false }),
       
       updateOrderSettings: (ticker, settings) => {
         set((state) => {

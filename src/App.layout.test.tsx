@@ -68,7 +68,7 @@ vi.mock('./components/AccountHeader', () => ({
     <div className="account-header" data-testid="account-figures">EQUITY MARGIN AVAILABLE MARGIN LVL PnL</div>
   ),
 }))
-vi.mock('./components/OrderPanel', () => ({ OrderPanel: () => <aside data-testid="order-panel" /> }))
+vi.mock('./components/OrderPanel', () => ({ OrderPanel: () => <aside className="order-panel" data-testid="order-panel" /> }))
 vi.mock('./components/OrderHistory', () => ({ OrderHistory: () => <div>order-history-body</div> }))
 vi.mock('./components/Watchlist', () => ({ Watchlist: () => <div>watchlist-body</div> }))
 vi.mock('./components/TradeLog', () => ({ TradeLog: () => <div>trade-log-body</div> }))
@@ -120,5 +120,18 @@ describe('App layout: top bar and bottom bar', () => {
     expect(drawer).not.toBeNull()
     expect(drawer.closest('.main-content')).not.toBeNull()
     expect(within(drawer).getByText('order-history-body')).toBeInTheDocument()
+  })
+
+  it('puts the watchlist on the right rail under Order, not in the bottom bar', () => {
+    renderApp()
+    const bottom = document.querySelector('.bottom-bar') as HTMLElement
+    expect(within(bottom).queryByTitle('Watchlist')).toBeNull()
+
+    const rail = document.querySelector('.right-rail') as HTMLElement
+    expect(within(rail).getAllByRole('button').map((b) => b.getAttribute('title'))).toEqual(['Order', 'Watchlist'])
+    // The right side comes after the chart column.
+    const app = document.querySelector('.app-container') as HTMLElement
+    const kids = Array.from(app.children)
+    expect(kids.indexOf(document.querySelector('.right-dock')!)).toBeGreaterThan(kids.indexOf(document.querySelector('.main-content')!))
   })
 })
