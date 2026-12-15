@@ -113,7 +113,7 @@ describe('WebSocketManager lifecycle', () => {
       expect(FakeWebSocket.instances.length).toBeLessThanOrEqual(2);
     });
 
-    it('processes each trade confirmation exactly once after the login sequence', () => {
+    it('processes each streamed message exactly once after the login sequence', () => {
       wsManager.connect();
       wsManager.syncEnvironment();
       FakeWebSocket.instances.forEach(s => s.readyState === FakeWebSocket.CONNECTING && s.serverOpen());
@@ -121,10 +121,19 @@ describe('WebSocketManager lifecycle', () => {
       // Open anything a stray reconnect may have created.
       FakeWebSocket.instances.forEach(s => s.readyState === FakeWebSocket.CONNECTING && s.serverOpen());
 
-      const confirm = { destination: 'confirms', payload: { dealReference: 'REF1', dealStatus: 'ACCEPTED' } };
-      FakeWebSocket.instances.forEach(s => s.serverMessage(confirm));
+      updatePrice.mockClear();
+      const quote = { destination: 'quote', payload: { epic: 'AAPL', bid: 100, ofr: 101, timestamp: 1 } };
+      FakeWebSocket.instances.forEach(s => s.serverMessage(quote));
 
-      expect(handleConfirmation).toHaveBeenCalledTimes(1);
+      expect(updatePrice).toHaveBeenCalledTimes(1);
+    });
+
+    it('never subscribes to trade confirmations (Capital.com does not stream them)', () => {
+      wsManager.connect();
+      const socket = FakeWebSocket.instances[0];
+      socket.serverOpen();
+      expect(socket.sent.some(m => m.destination === 'ping')).toBe(true); // the socket did send
+      expect(socket.sent.map(m => m.destination)).not.toContain('confirms.subscribe');
     });
 
     it('connect() is a no-op while the socket is OPEN or CONNECTING for the same token/env', () => {
@@ -263,9 +272,10 @@ describe('WebSocketManager lifecycle', () => {
       const pings = () => s.sent.filter(m => m.destination === 'ping').length;
       expect(pings()).toBe(1);
 
-      vi.advanceTimersByTime(5 * 60_000);
+      // Capital.com cuts a connection after 5 silent minutes: a ping must go out before that.
+      vi.advanceTimersByTime(4 * 60_000);
       expect(pings()).toBe(2);
-      vi.advanceTimersByTime(5 * 60_000);
+      vi.advanceTimersByTime(4 * 60_000);
       expect(pings()).toBe(3);
 
       wsManager.disconnect();

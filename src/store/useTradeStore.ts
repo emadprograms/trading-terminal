@@ -3,6 +3,9 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { toast } from 'sonner';
 import { Order, Position, OrderStatus, TradeConfirmation, Execution } from '../types/trade';
 import { tradeApi, MarketOrderParams, LimitOrderParams, type ClosePositionResult } from '../services/trade';
+// Static on purpose: `await import()` before a limit/stop POST yielded to a React render first
+// (~60 ms in the browser before the order left). usePriceStore imports nothing from here.
+import { usePriceStore } from './usePriceStore';
 import { blockCounterOrder } from '../services/counterOrderGuard';
 import {
   awaitDealConfirmation, deliverDealConfirmation, resetDealTracker,
@@ -106,12 +109,12 @@ let tradeGeneration = 0;
 
 const BUFFER_TTL = 30000; // 30 seconds
 /**
- * When to ask GET /confirms for a new order's verdict, in ms after the previous ask (the first
- * after the order POST answered). Capital.com's stream has no confirmations, so this poll is the
- * only way to learn ACCEPTED / REJECTED: ask almost at once, then back off.
+ * Waits between reads of GET /confirms for a new order's verdict, after the first read, which goes
+ * out as soon as the order POST is answered. Capital.com's stream has no confirmations, so this
+ * poll is the only way to learn ACCEPTED / REJECTED. On Demo the verdict was there on the first
+ * read every time; the back-off covers a slow broker.
  */
 export const ORDER_CONFIRM_POLL_DELAYS = [150, 350, 500, 1000, 2000, 4000];
-const BATCH_THROTTLE = 100; // 100ms between calls
 const PROCESSED_CONFIRMATION_TTL = 60 * 60 * 1000; // remember processed confirmations for 1h
 const UNKNOWN_OUTCOME_RECHECK_DELAY = 5000; // second reconcile pass after an unknown order outcome
 const SIZE_EPSILON = 0.0001;
@@ -167,10 +170,7 @@ function releaseDealClaims(set: TradeSet, dealIds: string[]): void {
 }
 
 async function recordExitExecution(get: TradeGet, position: Position, confirmedPrice?: number): Promise<void> {
-  const generation = tradeGeneration;
-  const priceStore = (await import('./usePriceStore')).usePriceStore;
-  if (generation !== tradeGeneration) return;
-  const currentPriceObj = priceStore.getState().prices[position.epic];
+  const currentPriceObj = usePriceStore.getState().prices[position.epic];
   const exitPrice = confirmedPrice || (currentPriceObj
       ? (position.direction === 'BUY' ? currentPriceObj.bid : currentPriceObj.ask)
       : position.currentPrice || position.entryPrice);
@@ -210,23 +210,22 @@ async function withOperation<T>(set: TradeSet, key: string, run: () => Promise<T
   }
 }
 
-/** One leg of a batch. `sent` resolves once its request is out; `done` once its fate is known. */
+/** One leg of a batch. `done` resolves once its fate is known. */
 interface Leg<T extends LegResult = LegResult> {
   /** Another action owns it: nothing was sent. */
   skipped?: boolean;
-  sent: Promise<void>;
   done: Promise<T>;
 }
 
-function startLeg<T extends LegResult>(run: (markSent: () => void) => Promise<T>): Leg<T> {
-  let markSent!: () => void;
-  const sent = new Promise<void>(resolve => { markSent = resolve; });
-  return { sent, done: run(markSent).finally(markSent) };
-}
-
 /**
- * Requests go out one at a time and throttled; their confirmations are awaited together. Once the
- * environment/account changes the rest are not sent: their ids belong to the previous one.
+ * All legs start at once and their confirmations are awaited together. Pacing is left to the
+ * broker rate limiter (services/rateLimiter): it holds a request back only when Capital.com's
+ * per-endpoint limit would be exceeded, and refuses to send a queued one once the
+ * environment/account has changed (its id belongs to the previous one).
+ *
+ * Previously each leg waited for the broker's answer to the one before plus a fixed 100 ms, so
+ * closing N positions took about N x 0.3 s before the last close was even sent. Capital.com
+ * processes closes on one account one after another anyway, so the answers still arrive in order.
  */
 async function runBatch<T>(targets: T[], label: (target: T) => string, start: (target: T) => Leg | null): Promise<LegResult[]> {
   const generation = tradeGeneration;
@@ -239,9 +238,6 @@ async function runBatch<T>(targets: T[], label: (target: T) => string, start: (t
     const leg = start(target);
     if (!leg) continue; // nothing left to do for it
     results.push(leg.done);
-    if (leg.skipped) continue;
-    await leg.sent;
-    await new Promise(resolve => setTimeout(resolve, BATCH_THROTTLE));
   }
   return Promise.all(results);
 }
@@ -346,9 +342,9 @@ function closeLeg(
   const label = positionLabel(position, dealId);
   if (!alreadyClaimed && !claimDealsForClose(get, set, [dealId])) {
     console.warn(`[TradeStore] ${dealId} is already being closed by another action; skipping duplicate close`);
-    return { skipped: true, sent: Promise.resolve(), done: Promise.resolve({ label, status: 'SKIPPED' }) };
+    return { skipped: true, done: Promise.resolve({ label, status: 'SKIPPED' }) };
   }
-  return startLeg(markSent => runClose(get, set, dealId, position, label, markSent));
+  return { done: runClose(get, set, dealId, position, label) };
 }
 
 async function runClose(
@@ -357,7 +353,6 @@ async function runClose(
   dealId: string,
   position: Position | undefined,
   label: string,
-  markSent: () => void,
 ): Promise<CloseResult> {
   const generation = tradeGeneration;
   const startedAt = Date.now();
@@ -367,12 +362,7 @@ async function runClose(
   let removeLocally = false;
   let rereadAfter = false;
   try {
-    let result: ClosePositionResult;
-    try {
-      result = await tradeApi.flattenPosition(dealId, position);
-    } finally {
-      markSent();
-    }
+    const result: ClosePositionResult = await tradeApi.flattenPosition(dealId, position);
     if (stale()) {
       blockCounterOrder(dealId); // received by the broker, verdict never read
       return sessionChanged;
@@ -560,10 +550,10 @@ function applyLateCancel(get: TradeGet, set: TradeSet, target: CancelTarget, lat
  * `done` never rejects.
  */
 function cancelLeg(get: TradeGet, set: TradeSet, target: CancelTarget): Leg<CancelResult> {
-  return startLeg(markSent => runCancel(get, set, target, markSent));
+  return { done: runCancel(get, set, target) };
 }
 
-async function runCancel(get: TradeGet, set: TradeSet, target: CancelTarget, markSent: () => void): Promise<CancelResult> {
+async function runCancel(get: TradeGet, set: TradeSet, target: CancelTarget): Promise<CancelResult> {
   const { apiOrderId, dealReference, label } = target;
   const generation = tradeGeneration;
   const startedAt = Date.now();
@@ -578,8 +568,6 @@ async function runCancel(get: TradeGet, set: TradeSet, target: CancelTarget, mar
       const notFound = isDealNotFoundError(error);
       if (!notFound && !isUnconfirmed(error)) throw error;
       return await reconcileCancel(get, set, target, errorText(error), notFound ? 'FAILED' : 'UNKNOWN');
-    } finally {
-      markSent();
     }
     if (stale()) return sessionChanged;
 
@@ -913,7 +901,7 @@ export const useTradeStore = create<TradeState>()(
 
           // Never silently change an explicit LIMIT/STOP choice: validate it against the live quote.
           if (isWorkingOrder) {
-            const priceStore = (await import('./usePriceStore')).usePriceStore;
+            const priceStore = usePriceStore;
             const live = priceStore.getState().prices[params.epic];
             const problem = validateWorkingOrder({
               epic: params.epic,
@@ -1020,13 +1008,9 @@ export const useTradeStore = create<TradeState>()(
           // Sent to a previous environment/account: do not register it in the current view.
           if (generation !== tradeGeneration) return dealReference;
 
+          // Reads the confirmation at once; positions are re-read as soon as it settles (the
+          // confirmation lacks the stop/limit levels).
           get().addPendingOrder(dealReference, { ...orderTemplate, dealReference });
-
-          // Sync positions after a short delay to get the real data from Capital.com
-          // (including the stopLevel that the confirmation response doesn't include)
-          setTimeout(() => {
-            get().syncPositions();
-          }, 3000);
 
           return dealReference;
         } finally {
@@ -1104,7 +1088,7 @@ export const useTradeStore = create<TradeState>()(
         const generation = tradeGeneration;
         let fallbackToFullFlatten = false;
         try {
-            const priceStore = (await import('./usePriceStore')).usePriceStore;
+            const priceStore = usePriceStore;
             const currentPriceObj = priceStore.getState().prices[epic];
 
             // Only legs in the net direction reduce exposure; closing an opposite (hedge) leg would
@@ -1114,7 +1098,6 @@ export const useTradeStore = create<TradeState>()(
                 .sort((a, b) => netDirection === 'BUY' ? b.entryPrice - a.entryPrice : a.entryPrice - b.entryPrice);
 
             let remainingToClose = halfSize;
-            let closedAnyLeg = false;
 
             // Step 1: fully close worst legs that fit inside the remaining amount. Never close a leg
             // larger than what is left - that would close more than half (it is trimmed in step 2).
@@ -1133,16 +1116,10 @@ export const useTradeStore = create<TradeState>()(
                     return;
                 }
                 remainingToClose -= pos.size;
-                closedAnyLeg = true;
             }
 
             // Step 2: trim the remainder with an opposite market order.
             if (remainingToClose > SIZE_EPSILON) {
-                if (closedAnyLeg) {
-                    // Small delay so Capital.com reflects the deletes before the counter-order
-                    await new Promise(r => setTimeout(r, 200));
-                }
-
                 // SAFETY: the local snapshot can be stale (SL/TP fills, closes elsewhere, pending
                 // orders that never filled). Never trim more than the broker confirms is still open
                 // in netDirection, otherwise the "trim" opens a reverse position.
@@ -1354,46 +1331,49 @@ export const useTradeStore = create<TradeState>()(
       },
 
       startWatchdog: (dealReference) => {
-        const { watchdogTimers } = get();
-        if (watchdogTimers[dealReference]) {
-          clearTimeout(watchdogTimers[dealReference]);
-        }
+        const existing = get().watchdogTimers[dealReference];
+        if (existing) clearTimeout(existing);
 
+        // Capital.com does not push confirmations, so the outcome is read from GET /confirms:
+        // at once (on Demo it was ready on the first read in every test), then on the
+        // ORDER_CONFIRM_POLL_DELAYS back-off while it is not there yet.
         const generation = tradeGeneration;
-        const forget = () => set(state => {
-          const newTimers = { ...state.watchdogTimers };
-          delete newTimers[dealReference];
-          return { watchdogTimers: newTimers };
-        });
-        const isPending = () => get().pendingOrders[dealReference]?.status === 'PENDING';
-
-        const schedule = (attempt: number) => {
-          const delay = ORDER_CONFIRM_POLL_DELAYS[attempt];
-          if (delay === undefined || generation !== tradeGeneration) {
-            if (generation === tradeGeneration) forget();
-            return;
-          }
-          const timer = setTimeout(async () => {
-            if (generation !== tradeGeneration) return;
-            if (!isPending()) { forget(); return; }
-            try {
-              const confirmation = await tradeApi.getConfirmation(dealReference);
-              // A late answer for a previous environment/account must not be buffered here.
-              if (generation !== tradeGeneration) return;
-              if (confirmation) {
-                get().handleConfirmation({ ...confirmation, dealReference: confirmation.dealReference || dealReference });
-              }
-            } catch (error) {
-              // Normal right after the order: the broker may not have the verdict yet.
-              console.warn(`[Watchdog] No verdict yet for ${dealReference}:`, error);
-            }
-            if (generation !== tradeGeneration) return;
-            if (isPending()) schedule(attempt + 1);
-            else forget();
-          }, delay);
+        const stillPending = () => get().pendingOrders[dealReference]?.status === 'PENDING';
+        const finish = (reread: boolean) => {
+          set(state => {
+            if (!(dealReference in state.watchdogTimers)) return {};
+            const timers = { ...state.watchdogTimers };
+            delete timers[dealReference];
+            return { watchdogTimers: timers };
+          });
+          // The confirmation has no stop/limit levels; the positions snapshot does (and it
+          // settles an order whose confirmation never came). Tested on Demo: the snapshot
+          // lists a position as soon as its confirmation is ACCEPTED.
+          if (reread) void get().syncPositions();
+        };
+        const schedule = (delay: number, attempt: number) => {
+          const timer = setTimeout(() => void poll(attempt), delay);
           set(state => ({ watchdogTimers: { ...state.watchdogTimers, [dealReference]: timer } }));
         };
-        schedule(0);
+        const poll = async (attempt: number) => {
+          if (generation !== tradeGeneration) return;
+          if (!stillPending()) return finish(false);
+          try {
+            const confirmation = await tradeApi.getConfirmation(dealReference);
+            // A late answer for a previous environment/account must not be applied here.
+            if (generation !== tradeGeneration) return;
+            get().handleConfirmation({ ...confirmation, dealReference: confirmation.dealReference || dealReference });
+          } catch (error) {
+            if (generation !== tradeGeneration) return;
+            // Normal if the broker has not filed the outcome yet: try again shortly.
+            console.warn(`[OrderConfirm] No confirmation for ${dealReference} yet (read ${attempt + 1}):`, error);
+          }
+          if (!stillPending()) return finish(true);
+          const delay = ORDER_CONFIRM_POLL_DELAYS[attempt];
+          if (delay === undefined) return finish(true); // out of reads: the snapshot decides
+          schedule(delay, attempt + 1);
+        };
+        schedule(0, 0);
       },
 
       updateOrderStatus: (dealReference, status, details) => 

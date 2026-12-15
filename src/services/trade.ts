@@ -1,7 +1,8 @@
 import { api } from './client';
 import { OrderDirection, OrderType } from '../types/trade';
 import { sanitizeErrorMessage } from '../lib/api-utils';
-import { CounterOrderError, TradeApiError, isUnknownStatus } from './tradeError';
+import { AccountNotConfirmedError, CounterOrderError, TradeApiError, isUnknownStatus } from './tradeError';
+import { brokerRateLimiter, endpointGroup } from './rateLimiter';
 import { blockCounterOrder, isCounterOrderBlocked } from './counterOrderGuard';
 import { useSessionStore } from '../store/useSessionStore';
 
@@ -80,6 +81,34 @@ function toLivePosition(raw: any): LivePosition {
 // letting the loser hit 404 on an already-closed deal.
 const inFlightCloses = new Map<string, Promise<ClosePositionResult>>();
 
+/**
+ * Waits after a 429 before the same request is sent again. A 429 means the broker refused it
+ * without acting, so re-sending is safe for reads, amendments (absolute levels) and closes of a
+ * named deal. New orders (POST) are never re-sent automatically: the caller reports the refusal.
+ */
+export const RATE_LIMITED_RETRY_DELAYS_MS = [250, 500, 1000];
+
+/** Sends once, after taking a rate-limit slot. Never sends to an account other than the caller's. */
+async function sendTradeRequest(method: 'get'|'post'|'put'|'delete', path: string, options: any): Promise<Response> {
+  const slot = brokerRateLimiter.acquire(endpointGroup(path));
+  try {
+    // A free slot is taken synchronously, so the request leaves in the caller's tick (no gap in
+    // which the session could change between the caller's checks and the send).
+    if (slot.wait) {
+      const intendedRoute = routedTo();
+      await slot.wait;
+      if (routedTo() !== intendedRoute) {
+        // Refused here, before sending: a definite failure, nothing reached the broker.
+        throw new AccountNotConfirmedError('Not sent: the account or environment changed while the request was waiting for the broker rate limit.');
+      }
+    }
+    return await api[method](path, options);
+  } finally {
+    // The broker counts a request as it handles it: the slot stays taken until the answer.
+    slot.release();
+  }
+}
+
 async function fetchTradeApi(method: 'get'|'post'|'put'|'delete', path: string, jsonParams?: any): Promise<any> {
   let response;
   try {
@@ -87,14 +116,20 @@ async function fetchTradeApi(method: 'get'|'post'|'put'|'delete', path: string, 
     if (jsonParams !== undefined && method !== 'get') {
       options.json = jsonParams;
     }
-    response = await api[method](path, options);
+    response = await sendTradeRequest(method, path, options);
+    for (const delay of method === 'post' ? [] : RATE_LIMITED_RETRY_DELAYS_MS) {
+      if (response.status !== 429) break;
+      console.warn(`[TradeAPI] ${method.toUpperCase()} ${path} rate-limited (429); retrying in ${delay} ms`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+      response = await sendTradeRequest(method, path, options);
+    }
   } catch (error: any) {
     // Raised on purpose by the client (e.g. a refused replay): already classified.
     if (error instanceof TradeApiError) throw error;
     // Network errors or blocked requests: no HTTP status, outcome unknown
     throw new TradeApiError(sanitizeErrorMessage(error));
   }
-  
+
   let textBody: string;
   try {
     textBody = await response.text();
@@ -315,6 +350,16 @@ async function closePositionOnce(dealId: string, position?: any): Promise<CloseP
     // execute, and anything read now could belong to another account: no re-verification
     // (it could report "already closed"), and certainly no counter-order.
     if (deleteError instanceof TradeApiError && deleteError.status === 401) throw deleteError;
+
+    // 429: the broker only said "too many requests" (the DELETE was already re-sent after
+    // backing off). The close did not execute and the position is still open, but this is no
+    // reason to trade: a counter-order would open a new, opposite position. Report it instead.
+    if (deleteError instanceof TradeApiError && deleteError.status === 429) {
+      throw new TradeApiError(
+        `Close was refused by Capital.com's request limit (${reason}). The position is still open and no counter-order was placed - please retry.`,
+        429
+      );
+    }
 
     if (isNotFound(deleteError)) {
       // The broker says this deal does not exist: it is already closed (SL/TP hit, closed

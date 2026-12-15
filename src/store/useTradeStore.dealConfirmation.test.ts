@@ -130,6 +130,10 @@ describe('evaluateDealAction', () => {
     ['cancel', { dealStatus: 'ACCEPTED', status: 'DELETED' }, 'ACCEPTED'],
     ['cancel', { status: 'DELETED' }, 'ACCEPTED'],
     ['cancel', { dealStatus: 'REJECTED' }, 'REJECTED'],
+    // Capital.com answers a cancel under the order's own reference: these are the raw reads of
+    // one LIMIT order on Demo, after placing it and after cancelling it.
+    ['cancel', { dealStatus: 'ACCEPTED', status: 'OPEN', dealId: 'D1', affectedDeals: [{ dealId: 'D1', status: 'OPENED' }] }, 'INCONCLUSIVE'],
+    ['cancel', { dealStatus: 'ACCEPTED', status: 'DELETED', dealId: 'D1', affectedDeals: [{ dealId: 'D1', status: 'DELETED' }] }, 'ACCEPTED'],
     ['amend', { dealStatus: 'ACCEPTED', status: 'OPEN', affectedDeals: [{ dealId: 'D1', status: 'AMENDED' }] }, 'ACCEPTED'],
     ['amend', { dealStatus: 'REJECTED' }, 'REJECTED'],
     ['amend', { status: 'OPEN' }, 'INCONCLUSIVE'],

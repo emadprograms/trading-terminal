@@ -2,6 +2,11 @@ import '@testing-library/jest-dom'
 import { vi, beforeAll, afterEach, afterAll } from 'vitest'
 import { setupServer } from 'msw/node'
 import { http, HttpResponse } from 'msw'
+import { setBrokerRateLimiter, unlimitedRateLimiter } from '../src/services/rateLimiter'
+
+// Pacing for Capital.com's request limit is covered by src/services/rateLimiter.test.ts. Other
+// tests fire many requests at one frozen fake-timer instant and are not about pacing.
+setBrokerRateLimiter(unlimitedRateLimiter)
 
 // Mock ResizeObserver
 class ResizeObserver {

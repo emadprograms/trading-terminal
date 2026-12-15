@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { tradeApi } from './trade';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { tradeApi, RATE_LIMITED_RETRY_DELAYS_MS } from './trade';
 import { api } from './client';
 
 /**
@@ -191,5 +191,53 @@ describe('tradeApi.closePosition - never opens a reverse position', () => {
 
     expect(mockApi.delete).toHaveBeenCalledTimes(1);
     expect(counterOrderCalls()).toHaveLength(0);
+  });
+});
+
+describe('tradeApi - HTTP 429 (Capital.com request limit)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    mockApi.post.mockResolvedValue(httpResponse(200, { dealReference: 'COUNTER-REF' }));
+    mockPositionsGet(livePositions([LONG_10]));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const tooMany = () => httpResponse(429, { errorCode: 'error.too-many.requests' });
+
+  it('a rate-limited close is re-sent after backing off and then succeeds, with no counter-order', async () => {
+    mockApi.delete
+      .mockResolvedValueOnce(tooMany())
+      .mockResolvedValueOnce(httpResponse(200, { dealReference: 'CLOSE-REF' }));
+
+    const closing = tradeApi.closePosition('DEAL-1', LONG_10);
+    await vi.advanceTimersByTimeAsync(RATE_LIMITED_RETRY_DELAYS_MS[0]);
+    const result = await closing;
+
+    expect(mockApi.delete).toHaveBeenCalledTimes(2);
+    expect(result).toEqual({ dealReference: 'CLOSE-REF', usedFallback: false });
+    expect(counterOrderCalls()).toHaveLength(0);
+  });
+
+  it('a close still rate-limited after every retry fails clearly and NEVER sends a counter-order', async () => {
+    mockApi.delete.mockResolvedValue(tooMany());
+
+    const closing = tradeApi.closePosition('DEAL-1', LONG_10);
+    const failure = expect(closing).rejects.toMatchObject({ status: 429, message: expect.stringMatching(/request limit.*no counter-order/) });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await failure;
+
+    expect(mockApi.delete).toHaveBeenCalledTimes(RATE_LIMITED_RETRY_DELAYS_MS.length + 1);
+    expect(counterOrderCalls()).toHaveLength(0);
+  });
+
+  it('a rate-limited NEW order is reported, never re-sent automatically', async () => {
+    mockApi.post.mockResolvedValue(tooMany());
+
+    await expect(tradeApi.placeMarketOrder({ epic: 'AAPL', size: 1, direction: 'BUY' })).rejects.toMatchObject({ status: 429 });
+    expect(mockApi.post).toHaveBeenCalledTimes(1);
   });
 });

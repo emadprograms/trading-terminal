@@ -115,7 +115,8 @@ describe('order confirmation speed', () => {
     vi.mocked(tradeApi.getConfirmation).mockRejectedValue(new Error('404 not found yet'));
     await useTradeStore.getState().placeOrder({ epic: 'AAPL', size: 1, direction: 'BUY', type: 'MARKET', bid: 100, ofr: 101 });
     await vi.advanceTimersByTimeAsync(ORDER_CONFIRM_POLL_DELAYS.reduce((a, b) => a + b, 0) + 1000);
-    expect(tradeApi.getConfirmation).toHaveBeenCalledTimes(ORDER_CONFIRM_POLL_DELAYS.length);
+    // One read as soon as the order is answered, then one after each back-off step.
+    expect(tradeApi.getConfirmation).toHaveBeenCalledTimes(ORDER_CONFIRM_POLL_DELAYS.length + 1);
     expect(useTradeStore.getState().watchdogTimers).toEqual({});
   });
 });
@@ -234,11 +235,14 @@ describe('checks that already held', () => {
     expect(marketCalls()[0]).not.toHaveProperty('stopDistance');
   });
 
-  it('a session change while the order is prepared never sends it', async () => {
+  it('a working order leaves in the same tick, on the account it was placed on, and a later session change keeps it out of the new view', async () => {
+    // Preparing an order awaits nothing, so no session change can slip in between the click and
+    // the send (an earlier `await import()` here opened that gap and delayed every limit/stop).
     quote({ AAPL: [100, 101] });
     const p = useTradeStore.getState().placeOrder({ epic: 'AAPL', size: 1, direction: 'BUY', type: 'LIMIT', level: 99 });
+    expect(tradeApi.placeLimitOrder).toHaveBeenCalledTimes(1);
     useTradeStore.getState().resetTradeState();
-    await expect(p).rejects.toThrow(/Session changed/);
-    expect(tradeApi.placeLimitOrder).not.toHaveBeenCalled();
+    const reference = await p;
+    expect(useTradeStore.getState().pendingOrders[reference]).toBeUndefined();
   });
 });
