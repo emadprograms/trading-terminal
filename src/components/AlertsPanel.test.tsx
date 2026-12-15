@@ -220,5 +220,17 @@ describe('AlertsPanel - layout', () => {
     expect((document.querySelector('input[name="alertPrice"]') as HTMLInputElement).value).toBe('');
     expect(screen.getByTestId('alert-target-epic')).toHaveTextContent('EURUSD');
   });
+
+  it('puts new alert, active and fired side by side in that order, with fired always shown', () => {
+    render(<AlertsPanel />);
+    const cols = Array.from(document.querySelectorAll('.alerts-panel > .alerts-col'));
+    expect(cols).toHaveLength(3);
+    expect(cols[0].tagName).toBe('FORM');
+    expect(cols[0]).toHaveTextContent('New alert');
+    expect(cols[1]).toHaveAttribute('aria-label', 'Active alerts');
+    expect(cols[2]).toHaveAttribute('aria-label', 'Fired alerts');
+    expect(cols[2]).toHaveTextContent('Fired (0)');
+    expect(cols[2]).toHaveTextContent('Alerts that have fired show here.');
+  });
 });
 

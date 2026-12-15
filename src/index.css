@@ -1947,23 +1947,38 @@ button.alert-side-tag:hover {
    Body text and numbers at 14px in the app font; numbers use tabular figures so
    columns line up (the mono font looked out of place next to the labels). */
 .alerts-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  padding: 12px 14px 16px;
+  display: grid;
+  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
   color: var(--text-primary);
   font-size: 14px;
-  flex: 1;
-  overflow-y: auto;
+}
+
+/* Each column scrolls on its own, with a divider between them. */
+.alerts-col {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 10px 14px 14px;
+}
+
+.alerts-col + .alerts-col {
+  border-left: 1px solid var(--border-color);
 }
 
 .alerts-new {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 10px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-color);
+}
+
+.alerts-new-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .alerts-new-label,
@@ -2075,7 +2090,6 @@ button.alert-side-tag:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  max-width: 860px;
 }
 
 .alerts-clear {
@@ -2099,7 +2113,6 @@ button.alert-side-tag:hover {
 
 .alerts-table {
   width: 100%;
-  max-width: 860px;
   border-collapse: collapse;
 }
 

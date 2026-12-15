@@ -164,9 +164,11 @@ export const AlertsPanel: React.FC = () => {
   };
 
   return (
+    // Three columns side by side, since the bottom panel is wide but short:
+    // new alert on the left, active alerts in the middle, fired alerts on the right.
     <div className="alerts-panel">
-      <form className="alerts-new" onSubmit={handleCreate}>
-        <span className="alerts-new-label">New alert</span>
+      <form className="alerts-col alerts-new" onSubmit={handleCreate}>
+        <div className="alerts-heading">New alert</div>
         <span className="alerts-target">
           <span data-testid="alert-target-epic" className="alerts-sym">
             {targetEpic || 'select a chart'}
@@ -185,6 +187,7 @@ export const AlertsPanel: React.FC = () => {
             </span>
           )}
         </span>
+        <div className="alerts-new-row">
         <input
           name="alertPrice"
           type="number"
@@ -209,21 +212,24 @@ export const AlertsPanel: React.FC = () => {
             </button>
           ))}
         </div>
-        <button type="submit" disabled={!canCreate} className="alerts-create">
-          Create Alert
-        </button>
-        {(price !== '' || draftEpic) && (
-          <button type="button" onClick={resetForm} className="btn-icon" title="Clear" aria-label="Cancel">
-            <X size={13} />
+        </div>
+        <div className="alerts-new-row">
+          <button type="submit" disabled={!canCreate} className="alerts-create">
+            Create Alert
           </button>
-        )}
+          {(price !== '' || draftEpic) && (
+            <button type="button" onClick={resetForm} className="btn-icon" title="Clear" aria-label="Cancel">
+              <X size={13} />
+            </button>
+          )}
+        </div>
       </form>
 
-      <section className="alerts-section">
+      <section className="alerts-col alerts-section" aria-label="Active alerts">
         <div className="alerts-heading">Active ({active.length})</div>
         {active.length === 0 ? (
           <div className="alerts-empty">
-            No active alerts. Click + next to a chart&apos;s price axis, or type a price above.
+            No active alerts. Click + next to a chart&apos;s price axis, or type a price on the left.
           </div>
         ) : (
           <table className="alerts-table">
@@ -242,14 +248,18 @@ export const AlertsPanel: React.FC = () => {
         )}
       </section>
 
-      {triggered.length > 0 && (
-        <section className="alerts-section">
-          <div className="alerts-heading">
-            <span>Fired ({triggered.length})</span>
+      <section className="alerts-col alerts-section" aria-label="Fired alerts">
+        <div className="alerts-heading">
+          <span>Fired ({triggered.length})</span>
+          {triggered.length > 0 && (
             <button type="button" className="alerts-clear" onClick={clearTriggered}>
               Clear
             </button>
-          </div>
+          )}
+        </div>
+        {triggered.length === 0 ? (
+          <div className="alerts-empty">Alerts that have fired show here.</div>
+        ) : (
           <table className="alerts-table">
             <thead>
               <tr>
@@ -263,8 +273,8 @@ export const AlertsPanel: React.FC = () => {
             </thead>
             <tbody>{triggered.map(renderTriggered)}</tbody>
           </table>
-        </section>
-      )}
+        )}
+      </section>
     </div>
   );
 };
