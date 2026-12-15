@@ -146,5 +146,13 @@ describe('Online dot on the right of the bottom bar', () => {
     const right = bar().lastElementChild as HTMLElement;
     expect(within(right).getByTestId('online-indicator')).toHaveClass('status-online');
     expect(within(right).getByRole('status', { name: 'Online' })).toHaveAttribute('title', 'Online');
+    expect(within(right).getByTestId('connection-label')).toHaveTextContent('Online');
+  });
+
+  it('carries the word Disconnected for the hover label when offline', () => {
+    useSessionStore.setState({ isAuthenticated: true, isWsConnected: false });
+    render(<BottomBar />);
+    const right = bar().lastElementChild as HTMLElement;
+    expect(within(right).getByTestId('connection-label')).toHaveTextContent('Disconnected');
   });
 });

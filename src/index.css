@@ -794,11 +794,44 @@ body {
 .connection-status {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 14px;
-  height: 14px;
-  margin-right: 8px;
+  gap: 0;
+  height: 20px;
+  padding: 0 4px;
+  margin-right: 4px;
+  border-radius: 4px;
   cursor: default;
+  outline: none;
+}
+
+/* The word is hidden until hover or focus, then shows at once to the left of the dot. */
+.connection-label {
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  white-space: nowrap;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.connection-status.online .connection-label {
+  color: var(--accent-green);
+}
+
+.connection-status.offline .connection-label {
+  color: var(--accent-red);
+}
+
+.connection-status:hover,
+.connection-status:focus-visible {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.connection-status:hover .connection-label,
+.connection-status:focus-visible .connection-label {
+  max-width: 120px;
+  opacity: 1;
+  margin-right: 6px;
 }
 
 .connection-dot {
