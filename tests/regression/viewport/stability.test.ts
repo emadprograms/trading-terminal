@@ -121,8 +121,10 @@ describe('Viewport Stability Regression Tests', () => {
     });
     rerender({ p: params });
     
-    // Should not scroll yet because isHydrated is false
-    expect(mockTimeScale.scrollToPosition).not.toHaveBeenCalled();
+    // Should not jump to the latest bar yet because isHydrated is false
+    // (syncViewport may move the view by right offset while keeping the zoom; what
+    // must wait for hydration is the jump to the latest bar (offset 15).)
+    expect(mockTimeScale.scrollToPosition).not.toHaveBeenCalledWith(15, false);
 
     // 2. Trigger hydration and wait for effect
     await act(async () => {
@@ -131,6 +133,6 @@ describe('Viewport Stability Regression Tests', () => {
       await new Promise(resolve => setTimeout(resolve, 50));
     });
 
-    expect(mockTimeScale.scrollToPosition).toHaveBeenCalled();
+    expect(mockTimeScale.scrollToPosition).toHaveBeenCalledWith(15, false);
   });
 });

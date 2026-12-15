@@ -93,14 +93,16 @@ describe('Viewport Stability Integration', () => {
       rerender({ chartData: [{ time: '2023-01-01 00:00', open: 100, high: 110, low: 90, close: 105, volume: 1000 }] });
     });
     
-    expect(mockTimeScale.scrollToPosition).not.toHaveBeenCalled();
+    // syncViewport may move the view by right offset while keeping the zoom; what
+    // must wait for hydration is the jump to the latest bar (offset 15).
+    expect(mockTimeScale.scrollToPosition).not.toHaveBeenCalledWith(15, false);
     
     await act(async () => {
       vi.advanceTimersByTime(16);
       await vi.advanceTimersByTimeAsync(250);
     });
     
-    expect(mockTimeScale.scrollToPosition).toHaveBeenCalled();
+    expect(mockTimeScale.scrollToPosition).toHaveBeenCalledWith(15, false);
     vi.useRealTimers();
   });
 });

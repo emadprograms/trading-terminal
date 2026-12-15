@@ -3,6 +3,7 @@ import { createChart, IChartApi, ISeriesApi, Time, TickMarkType } from 'lightwei
 import { priceFormatFor } from '../../lib/pricePrecision';
 import { BASE_CHART_OPTIONS, DARK_CANDLE_OPTIONS, DARK_CHART_OPTIONS } from '../../lib/chartTheme';
 import { usePricePrecision } from '../usePricePrecision';
+import { createZoomKeeper } from '../../lib/chartZoom';
 import type { Timeframe } from '../../types';
 
 interface UseChartInitParams {
@@ -114,11 +115,29 @@ export function useChartInit({
       },
     });
 
+    // A pane can be a few pixels wide while the layout settles on load (or when a
+    // divider is dragged nearly shut). The chart caps bar spacing at half its width
+    // and keeps the capped value when it grows again, so give the zoom back here.
+    const zoomKeeper = createZoomKeeper();
+    const barSpacingNow = () => {
+      const ts = chart.timeScale();
+      return typeof ts.options === 'function' ? ts.options().barSpacing : NaN;
+    };
+    const widthNow = () => {
+      const ts = chart.timeScale();
+      return typeof ts.width === 'function' ? ts.width() : 0;
+    };
+
     const resizeObserver = new ResizeObserver(entries => {
       if (entries.length === 0 || entries[0].target !== chartContainerRef.current) return;
       const newRect = entries[0].contentRect;
       console.log(`[useChartInit] Resize: ${newRect.width}x${newRect.height} for ${ticker}`);
+      zoomKeeper.beforeResize(widthNow(), barSpacingNow());
       chart.applyOptions({ width: newRect.width, height: newRect.height });
+      // The new width reaches the time scale on the next frame, before queued
+      // options, so the restored spacing is applied against the new width.
+      const restore = zoomKeeper.afterResize(newRect.width, barSpacingNow());
+      if (restore !== null) chart.timeScale().applyOptions({ barSpacing: restore });
     });
 
     if (chartContainerRef.current) {
