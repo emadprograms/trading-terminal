@@ -47,7 +47,14 @@ export function ChartCanvas({
   dimmed = false
 }: ChartCanvasProps) {
   const measuredBadgeScale = useBadgeScale(chartContainerRef);
-  const badgeScale = dimmed ? DIMMED_BADGE : measuredBadgeScale;
+  // Not the selected chart: markers only. They are drawn larger when the chart has room for a
+  // full-size badge, and stay small when it doesn't.
+  const badgeScale = React.useMemo<BadgeScale>(
+    () => dimmed
+      ? { scale: measuredBadgeScale.scale, compact: true, dimmed: true, largeMarker: !measuredBadgeScale.compact }
+      : measuredBadgeScale,
+    [dimmed, measuredBadgeScale]
+  );
   return (
     <div data-testid="chart-container" ref={chartContainerRef} style={{ flex: 1, position: 'relative', minHeight: 0, minWidth: 0, overflow: 'hidden', cursor: isDrawingMode ? 'crosshair' : 'default' }}>
       
@@ -97,8 +104,6 @@ export function ChartCanvas({
     </div>
   );
 }
-
-const DIMMED_BADGE: BadgeScale = { scale: 1, compact: true, dimmed: true };
 
 /** Badge size for this chart: smaller charts get smaller badges (see lib/badgeScale). */
 function useBadgeScale(containerRef: React.RefObject<HTMLDivElement | null>): BadgeScale {
@@ -190,6 +195,7 @@ function BadgeWrapper({
       scale={badgeScale.scale}
       compact={badgeScale.compact}
       dimmed={badgeScale.dimmed}
+      largeMarker={badgeScale.largeMarker}
     />
   );
 }

@@ -21,6 +21,8 @@ interface TradeBadgeProps {
   compact?: boolean;
   /** Not the selected chart: the compact markers are drawn faint. */
   dimmed?: boolean;
+  /** Compact marker on a chart with room: larger marker, scaled with the chart. */
+  largeMarker?: boolean;
 }
 
 export function TradeBadge({ 
@@ -36,7 +38,8 @@ export function TradeBadge({
   cursor,
   scale = 1,
   compact = false,
-  dimmed = false
+  dimmed = false,
+  largeMarker = false
 }: TradeBadgeProps) {
   const px = (n: number) => `${Math.round(n * scale * 10) / 10}px`;
   const currentPriceData = usePriceStore((state) => state.prices[marker.epic]);
@@ -105,8 +108,8 @@ export function TradeBadge({
     // No room for text: a small marker in the line's colour. It keeps the same pointer handlers,
     // so SL/TP can still be dragged and a position's SL/TP can still be pulled out of it.
     const dot = (color: string, dashed: boolean): React.CSSProperties => ({
-      width: '12px',
-      height: '7px',
+      width: largeMarker ? px(30) : '12px',
+      height: largeMarker ? px(14) : '7px',
       borderRadius: '2px',
       boxSizing: 'border-box',
       background: dashed ? '#ffffff' : color,

@@ -78,3 +78,19 @@ describe('Charts other than the selected one', () => {
     expect(container.textContent).toBe('');
   });
 });
+
+describe('Markers on unselected charts with room', () => {
+  const order: ChartMarker = { id: 'O9', epic: 'AAPL', price: 100, direction: 'BUY', size: 1, type: 'ORDER' };
+  it('are larger than the small markers and scale with the chart', () => {
+    const small = render(<TradeBadge marker={order} badgeRef={{ current: null }} compact dimmed />);
+    const smallEl = small.container.querySelector<HTMLElement>('.trade-badge-tv')!;
+    expect(smallEl.style.width).toBe('12px');
+    const big = render(<TradeBadge marker={order} badgeRef={{ current: null }} compact dimmed largeMarker scale={1} />);
+    const bigEl = big.container.querySelector<HTMLElement>('.trade-badge-tv')!;
+    expect(bigEl.style.width).toBe('30px');
+    expect(bigEl.style.height).toBe('14px');
+    expect(big.container.textContent).toBe('');
+    const mid = render(<TradeBadge marker={order} badgeRef={{ current: null }} compact dimmed largeMarker scale={0.8} />);
+    expect(mid.container.querySelector<HTMLElement>('.trade-badge-tv')!.style.width).toBe('24px');
+  });
+});

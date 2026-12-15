@@ -20,6 +20,8 @@ export interface BadgeScale {
   compact: boolean;
   /** Not the selected chart: the markers are also drawn faint. */
   dimmed?: boolean;
+  /** Marker only (no text), but the chart has room: draw it larger, scaled with the chart. */
+  largeMarker?: boolean;
 }
 
 export const FULL_SIZE_BADGE: BadgeScale = { scale: 1, compact: false };
