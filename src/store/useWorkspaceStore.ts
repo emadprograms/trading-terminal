@@ -2,6 +2,13 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { GroupColor } from '../types';
 
+/** Account figures that can be shown in the bottom bar. Chosen in Settings > Appearance > Bottom bar. */
+export type BottomBarFigure = 'equity' | 'margin' | 'available' | 'marginLevel' | 'pnl';
+export type BottomBarFigures = Record<BottomBarFigure, boolean>;
+export const DEFAULT_BOTTOM_BAR_FIGURES: BottomBarFigures = {
+  equity: true, margin: true, available: true, marginLevel: true, pnl: true,
+};
+
 interface WorkspaceState {
   selectedId: string | null;
   tickers: Record<string, string>; // chartId -> ticker
@@ -9,8 +16,8 @@ interface WorkspaceState {
   groupTickers: Record<string, string>; // group color -> ticker
   timeframes: Record<string, import('../types').Timeframe>; // chartId -> timeframe
   theme: 'light' | 'dark' | 'oled';
-  /** Whether the open profit and loss shows in the bottom bar. Set in Settings > Appearance. */
-  showPnl: boolean;
+  /** Which account figures show in the bottom bar. */
+  bottomBarFigures: BottomBarFigures;
 
   // Actions
   setSelectedId: (id: string) => void;
@@ -20,7 +27,7 @@ interface WorkspaceState {
   setTimeframe: (id: string, tf: import('../types').Timeframe) => void;
   cycleTheme: () => void;
   setTheme: (theme: 'light' | 'dark' | 'oled') => void;
-  setShowPnl: (show: boolean) => void;
+  setBottomBarFigure: (figure: BottomBarFigure, shown: boolean) => void;
 }
 
 const validateTicker = (ticker: string): string => {
@@ -43,7 +50,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       groupTickers: { red: 'SPY', blue: 'SPY', green: 'SPY', yellow: 'SPY' },
       timeframes: {},
       theme: 'oled',
-      showPnl: true,
+      bottomBarFigures: { ...DEFAULT_BOTTOM_BAR_FIGURES },
 
       setSelectedId: (id) => set({ selectedId: id }),
       
@@ -113,7 +120,8 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       
       setTheme: (theme) => set({ theme }),
 
-      setShowPnl: (showPnl) => set({ showPnl }),
+      setBottomBarFigure: (figure, shown) =>
+        set((state) => ({ bottomBarFigures: { ...state.bottomBarFigures, [figure]: shown } })),
 
       cycleTheme: () => {
         set((state) => {
@@ -125,7 +133,21 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'workspace-storage', // unique name for localStorage key
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, showPnl: state.showPnl }),
+      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, bottomBarFigures: state.bottomBarFigures }),
+      // Older saves kept only a PnL on/off (showPnl); carry it over and show every other figure.
+      merge: (persisted, current) => {
+        const saved = (persisted ?? {}) as Partial<WorkspaceState> & { showPnl?: boolean };
+        const { showPnl, ...rest } = saved;
+        return {
+          ...current,
+          ...rest,
+          bottomBarFigures: {
+            ...DEFAULT_BOTTOM_BAR_FIGURES,
+            ...(showPnl === false ? { pnl: false } : {}),
+            ...(saved.bottomBarFigures ?? {}),
+          },
+        };
+      },
     }
   )
 );

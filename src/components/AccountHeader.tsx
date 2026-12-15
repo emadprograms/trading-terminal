@@ -13,7 +13,7 @@ export const AccountHeader: React.FC = () => {
   const environment = useSessionStore(state => state.environment);
 
   // Turned on and off in Settings > Appearance.
-  const showPnl = useWorkspaceStore(state => state.showPnl);
+  const shown = useWorkspaceStore(state => state.bottomBarFigures);
 
   const { data, isLoading } = useQuery<AccountData | null>({
     queryKey: ['account', selectedAccountId, environment],
@@ -78,12 +78,11 @@ export const AccountHeader: React.FC = () => {
         ) : (
           <>
             {isLive && <span className="live-badge">LIVE</span>}
-            {renderMetric('EQUITY', money(data?.equity))}
-            {renderMetric('MARGIN', money(data?.margin))}
-            {renderMetric('AVAILABLE', money(data?.available))}
-            {renderMetric('MARGIN LVL', data?.marginLevel === undefined ? undefined : `${data.marginLevel.toFixed(2)}%`)}
-
-            {showPnl && renderMetric('PnL', pnlText(data?.profitLoss), 'pnl-value')}
+            {shown.equity && renderMetric('EQUITY', money(data?.equity))}
+            {shown.margin && renderMetric('MARGIN', money(data?.margin))}
+            {shown.available && renderMetric('AVAILABLE', money(data?.available))}
+            {shown.marginLevel && renderMetric('MARGIN LVL', data?.marginLevel === undefined ? undefined : `${data.marginLevel.toFixed(2)}%`)}
+            {shown.pnl && renderMetric('PnL', pnlText(data?.profitLoss), 'pnl-value')}
           </>
         )}
       </div>

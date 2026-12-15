@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Settings } from 'lucide-react';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { useSessionStore } from '../store/useSessionStore';
-import { useWorkspaceStore } from '../store/useWorkspaceStore';
+import { useWorkspaceStore, type BottomBarFigure } from '../store/useWorkspaceStore';
 import { DEFAULT_BRACKET_DEFAULTS, type DefaultBrackets } from '../lib/orderTicket';
 import { EnvToggle } from './EnvToggle';
 import { AccountSelector } from './AccountSelector';
@@ -13,6 +13,14 @@ const START_WITH: { value: DefaultBrackets; label: string }[] = [
   { value: 'sl', label: 'SL only' },
   { value: 'tp', label: 'TP only' },
   { value: 'none', label: 'None' },
+];
+
+const BOTTOM_BAR_FIGURES: { value: BottomBarFigure; label: string }[] = [
+  { value: 'equity', label: 'Equity' },
+  { value: 'margin', label: 'Margin' },
+  { value: 'available', label: 'Available' },
+  { value: 'marginLevel', label: 'Margin level' },
+  { value: 'pnl', label: 'PnL' },
 ];
 
 const THEMES: { value: 'oled' | 'dark' | 'light'; label: string }[] = [
@@ -34,7 +42,7 @@ interface SettingsMenuProps {
 /**
  * Settings button at the bottom of the left bar. The button shows DEMO or LIVE so the mode is always
  * in sight. The menu has three sections: Account (demo or live, which account), Appearance
- * (theme; bottom bar: profit and loss on or off) and Orders (for now one group: stop loss and take profit).
+ * (theme; which account figures the bottom bar shows) and Orders (for now one group: stop loss and take profit).
  */
 export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }) => {
   const [open, setOpen] = useState(false);
@@ -47,8 +55,8 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
   const updateBracketDefaults = useSettingsStore((s) => s.updateBracketDefaults);
   const theme = useWorkspaceStore((s) => s.theme);
   const setTheme = useWorkspaceStore((s) => s.setTheme);
-  const showPnl = useWorkspaceStore((s) => s.showPnl);
-  const setShowPnl = useWorkspaceStore((s) => s.setShowPnl);
+  const bottomBarFigures = useWorkspaceStore((s) => s.bottomBarFigures);
+  const setBottomBarFigure = useWorkspaceStore((s) => s.setBottomBarFigure);
   const exampleStop = (EXAMPLE_PRICE * bracketDefaults.stopPercent) / 100;
   const exampleFullStop = exampleStop + EXAMPLE_SPREAD;
   const exampleTarget = exampleFullStop * bracketDefaults.rewardRisk;
@@ -138,18 +146,20 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
             </div>
             <div className="settings-group" role="group" aria-labelledby="settings-bottom-bar">
               <span className="settings-group-title" id="settings-bottom-bar">Bottom bar</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={showPnl}
-                className="settings-switch"
-                onClick={() => setShowPnl(!showPnl)}
-              >
-                <span className="settings-switch-label">Show profit and loss</span>
-                <span className={`switch-track ${showPnl ? 'active' : ''}`} aria-hidden="true">
-                  <span className="switch-thumb" />
-                </span>
-              </button>
+              <span className="settings-label" id="settings-bottom-bar-figures">Figures shown (pick any)</span>
+              <div className="settings-multi" role="group" aria-labelledby="settings-bottom-bar-figures">
+                {BOTTOM_BAR_FIGURES.map((f) => (
+                  <button
+                    key={f.value}
+                    type="button"
+                    aria-pressed={bottomBarFigures[f.value]}
+                    className={bottomBarFigures[f.value] ? 'active' : ''}
+                    onClick={() => setBottomBarFigure(f.value, !bottomBarFigures[f.value])}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </section>
 
