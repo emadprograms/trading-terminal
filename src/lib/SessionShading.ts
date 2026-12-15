@@ -56,7 +56,7 @@ export interface ShadingSpan {
 export const SESSION_SHADING_STYLE = {
     PRE:   { rgb: '255, 200, 0',   top: 0.012, bottom: 0.11, strip: 0.6 },
     POST:  { rgb: '40, 140, 255',  top: 0.012, bottom: 0.11, strip: 0.6 },
-    OTHER: { rgb: '150, 160, 180', top: 0,     bottom: 0.05, strip: 0.22 },
+    OTHER: { rgb: '200, 206, 218', top: 0.045, bottom: 0.09, strip: 0.5 },
 } as const;
 const EDGE_FADE_PX = 18;
 const STRIP_PX = 2;
