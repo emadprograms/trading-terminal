@@ -210,18 +210,20 @@ describe('alerts panel', () => {
     quote('USDCHF', 0.88123, 0.88139, 1);
     quote('USDCHF', 0.882, 0.8822, 2);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Set Alert' }));
     fireEvent.change(document.querySelector('input[name="alertPrice"]')!, { target: { value: '0.9' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create Alert' }));
 
     expect(screen.getByTestId('alert-target-epic').parentElement).toHaveTextContent('bid 0.88200');
-    expect(screen.getByTestId('alert-row')).toHaveTextContent('USDCHF 0.90000');
+    const cells = Array.from(screen.getByTestId('alert-row').querySelectorAll('td')).map((td) => td.textContent);
+    expect(cells.slice(0, 2)).toEqual(['USDCHF', '0.90000']);
   });
 
   it('never rounds away decimals the user typed', () => {
     useAlertStore.getState().addAlert('AMZN', 180.1234, 175);
     render(<AlertsPanel />);
-    expect(screen.getByTestId('alert-row')).toHaveTextContent('AMZN 180.1234');
+    const cells = Array.from(screen.getByTestId('alert-row').querySelectorAll('td')).map((td) => td.textContent);
+    expect(cells.slice(0, 2)).toEqual(['AMZN', '180.1234']);
+    expect(screen.getByTestId('alert-to-go')).toHaveTextContent('↑ rise 5.1234');
   });
 });
 

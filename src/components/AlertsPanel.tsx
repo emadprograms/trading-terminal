@@ -6,19 +6,6 @@ import { usePriceStore } from '../store/usePriceStore';
 import { usePrecisionLookup } from '../hooks/usePricePrecision';
 import { formatLevel } from '../lib/pricePrecision';
 
-function describeAlert(a: Alert, precision: number): string {
-  if (a.triggered) {
-    const arrow = a.direction === 'down' ? '↓' : '↑';
-    const at = a.triggerPrice !== undefined ? ` at ${a.triggerPrice.toFixed(precision)}` : '';
-    const when = a.triggeredAt ? ` · ${new Date(a.triggeredAt).toLocaleTimeString()}` : '';
-    return `Triggered ${arrow}${at}${when}`;
-  }
-  if (a.lastPrice === null) return 'Crossing';
-  if (a.lastPrice < a.targetPrice) return 'Crossing ↑';
-  if (a.lastPrice > a.targetPrice) return 'Crossing ↓';
-  return 'Crossing';
-}
-
 const SIDES: PriceSide[] = ['bid', 'ask'];
 
 /**
@@ -68,13 +55,13 @@ export const AlertsPanel: React.FC = () => {
   const openRequestId = useAlertStore((s) => s.openRequestId);
   const defaultSide = useAlertStore((s) => s.defaultSide);
   const setDefaultSide = useAlertStore((s) => s.setDefaultSide);
+  const prices = usePriceStore((s) => s.prices);
 
   const chartId = useWorkspaceStore((s) => s.selectedId) ?? '0';
   const reportedEpic = useAlertStore((s) => s.chartEpics[chartId]);
   const workspaceEpic = useWorkspaceStore((s) => selectEffectiveTicker(s, chartId));
   const selectedChartEpic = reportedEpic || workspaceEpic || '';
 
-  const [isOpen, setIsOpen] = useState(false);
   const [price, setPrice] = useState('');
   const [draftEpic, setDraftEpic] = useState<string | null>(null);
 
@@ -84,13 +71,12 @@ export const AlertsPanel: React.FC = () => {
     if (prefilledPrice === null) return;
     setPrice(String(prefilledPrice));
     setDraftEpic(prefilledEpic);
-    setIsOpen(true);
     closePanel();
   }, [openRequestId]);
 
   const targetEpic = draftEpic || selectedChartEpic;
-  const liveBid = usePriceStore((s) => (targetEpic ? s.prices[targetEpic]?.bid : undefined));
-  const liveAsk = usePriceStore((s) => (targetEpic ? s.prices[targetEpic]?.ask : undefined));
+  const liveBid = targetEpic ? prices[targetEpic]?.bid : undefined;
+  const liveAsk = targetEpic ? prices[targetEpic]?.ask : undefined;
   const precisionFor = usePrecisionLookup([targetEpic, ...alerts.map((a) => a.epic)]);
   const level = parseFloat(price);
   const canCreate = !!targetEpic && Number.isFinite(level);
@@ -98,7 +84,6 @@ export const AlertsPanel: React.FC = () => {
   const resetForm = () => {
     setPrice('');
     setDraftEpic(null);
-    setIsOpen(false);
     useAlertStore.getState().closePanel();
   };
 
@@ -113,106 +98,161 @@ export const AlertsPanel: React.FC = () => {
   const active = alerts.filter((a) => !a.triggered);
   const triggered = alerts.filter((a) => a.triggered);
 
-  const renderRow = (a: Alert) => {
-    const precision = precisionFor(a.epic, a.triggerPrice ?? a.lastPrice ?? undefined);
-    const level = formatLevel(a.targetPrice, precision);
-    return (
-    <div
-      key={a.id}
-      data-testid="alert-row"
-      className="alert-row text-sm bg-gray-800 p-2 rounded text-gray-300"
-      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, opacity: a.triggered ? 0.6 : 1 }}
+  /** Live price on the alert's side, or the last one the engine saw. */
+  const nowOf = (a: Alert): number | undefined => {
+    const live = prices[a.epic]?.[alertSide(a)];
+    if (typeof live === 'number' && Number.isFinite(live)) return live;
+    return a.lastPrice ?? undefined;
+  };
+
+  const deleteButton = (a: Alert, levelText: string) => (
+    <button
+      type="button"
+      className="btn-icon alerts-delete"
+      data-testid="alert-delete"
+      aria-label={`Delete alert ${a.epic} ${levelText}`}
+      title="Delete alert"
+      onClick={() => removeAlert(a.id)}
     >
-      <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        <strong>{a.epic}</strong> {level} <SideTag alert={a} />
-        <span className={a.triggered ? 'text-green-500' : 'text-gray-400'}>{describeAlert(a, precision)}</span>
-      </span>
-      <button
-        type="button"
-        className="btn-icon"
-        data-testid="alert-delete"
-        aria-label={`Delete alert ${a.epic} ${level}`}
-        title="Delete alert"
-        onClick={() => removeAlert(a.id)}
-      >
-        <X size={14} />
-      </button>
-    </div>
+      <X size={13} />
+    </button>
+  );
+
+  const renderActive = (a: Alert) => {
+    const now = nowOf(a);
+    const precision = precisionFor(a.epic, now);
+    const levelText = formatLevel(a.targetPrice, precision);
+    const side = alertSide(a);
+    let toGo = '';
+    let toGoTitle = `Fires when the ${side} reaches ${levelText}`;
+    if (now !== undefined && now !== a.targetPrice) {
+      const verb = now < a.targetPrice ? 'rise' : 'fall';
+      // As many decimals as the level shows, so a typed 180.1234 isn't rounded away.
+      const gapPrecision = Math.max(precision, (levelText.split('.')[1] ?? '').length);
+      const gap = Math.abs(a.targetPrice - now).toFixed(gapPrecision);
+      toGo = `${now < a.targetPrice ? '↑' : '↓'} ${verb} ${gap}`;
+      toGoTitle = `The ${side} must ${verb} ${gap} to reach ${levelText}`;
+    }
+    return (
+      <tr key={a.id} data-testid="alert-row" className="alert-row">
+        <td className="alerts-sym">{a.epic}</td>
+        <td className="alerts-num">{levelText}</td>
+        <td><SideTag alert={a} /></td>
+        <td className="alerts-num alerts-dim">{now !== undefined ? now.toFixed(precision) : '—'}</td>
+        <td className="alerts-num alerts-dim" title={toGoTitle} data-testid="alert-to-go">{toGo || '—'}</td>
+        <td className="alerts-act">{deleteButton(a, levelText)}</td>
+      </tr>
+    );
+  };
+
+  const renderTriggered = (a: Alert) => {
+    const precision = precisionFor(a.epic, a.triggerPrice);
+    const levelText = formatLevel(a.targetPrice, precision);
+    const arrow = a.direction === 'down' ? '↓' : '↑';
+    return (
+      <tr key={a.id} data-testid="alert-row" className="alert-row is-fired">
+        <td className="alerts-sym">{a.epic}</td>
+        <td className="alerts-num">{levelText}</td>
+        <td><SideTag alert={a} /></td>
+        <td className="alerts-num">
+          {a.triggerPrice !== undefined ? `${arrow} ${a.triggerPrice.toFixed(precision)}` : arrow}
+        </td>
+        <td className="alerts-dim">{a.triggeredAt ? new Date(a.triggeredAt).toLocaleTimeString() : ''}</td>
+        <td className="alerts-act">{deleteButton(a, levelText)}</td>
+      </tr>
     );
   };
 
   return (
-    <div className="alerts-panel p-4 border-t border-gray-700">
-      <h2 className="text-lg font-bold mb-2 text-gray-200">Alerts</h2>
-
-      <div className="text-xs text-gray-400 mb-2">
-        Symbol:{' '}
-        <span data-testid="alert-target-epic" className="text-gray-200">
-          {targetEpic || 'select a chart'}
+    <div className="alerts-panel">
+      <form className="alerts-new" onSubmit={handleCreate}>
+        <span className="alerts-new-label">New alert</span>
+        <span className="alerts-target">
+          <span data-testid="alert-target-epic" className="alerts-sym">
+            {targetEpic || 'select a chart'}
+          </span>
+          {liveBid !== undefined && <span className="alerts-dim"> bid {liveBid.toFixed(precisionFor(targetEpic, liveBid))}</span>}
+          {liveAsk !== undefined && <span className="alerts-dim"> · ask {liveAsk.toFixed(precisionFor(targetEpic, liveAsk))}</span>}
         </span>
-        {liveBid !== undefined && <span> · bid {liveBid.toFixed(precisionFor(targetEpic, liveBid))}</span>}
-        {liveAsk !== undefined && <span> · ask {liveAsk.toFixed(precisionFor(targetEpic, liveAsk))}</span>}
-      </div>
-
-      {!isOpen ? (
-        <button
-          type="button"
-          onClick={() => setIsOpen(true)}
-          className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 rounded text-sm w-full"
-        >
-          Set Alert
+        <input
+          name="alertPrice"
+          type="number"
+          step="any"
+          value={price}
+          onChange={(e) => setPrice(e.target.value)}
+          className="alerts-price-input"
+          placeholder="Price"
+          aria-label="Alert price"
+        />
+        <div className="alert-side-switch" role="group" aria-label="Price the alert watches">
+          {SIDES.map((side) => (
+            <button
+              key={side}
+              type="button"
+              className={`alert-side-option${defaultSide === side ? ' is-active' : ''}`}
+              aria-pressed={defaultSide === side}
+              title={`Fire when the ${side} reaches the price`}
+              onClick={() => setDefaultSide(side)}
+            >
+              {side === 'bid' ? 'Bid' : 'Ask'}
+            </button>
+          ))}
+        </div>
+        <button type="submit" disabled={!canCreate} className="alerts-create">
+          Create Alert
         </button>
-      ) : (
-        <form className="flex gap-2" onSubmit={handleCreate}>
-          <input
-            name="alertPrice"
-            type="number"
-            step="any"
-            value={price}
-            onChange={(e) => setPrice(e.target.value)}
-            className="bg-gray-800 text-white px-2 py-1 rounded flex-1 text-sm border border-gray-600"
-            placeholder="Price"
-            autoFocus
-          />
-          <div className="alert-side-switch" role="group" aria-label="Price the alert watches">
-            {SIDES.map((side) => (
-              <button
-                key={side}
-                type="button"
-                className={`alert-side-option${defaultSide === side ? ' is-active' : ''}`}
-                aria-pressed={defaultSide === side}
-                title={`Fire when the ${side} reaches the price`}
-                onClick={() => setDefaultSide(side)}
-              >
-                {side === 'bid' ? 'Bid' : 'Ask'}
-              </button>
-            ))}
-          </div>
-          <button
-            type="submit"
-            disabled={!canCreate}
-            className="bg-green-600 hover:bg-green-700 text-white px-3 py-1 rounded text-sm"
-          >
-            Create Alert
+        {(price !== '' || draftEpic) && (
+          <button type="button" onClick={resetForm} className="btn-icon" title="Clear" aria-label="Cancel">
+            <X size={13} />
           </button>
-          <button type="button" onClick={resetForm} className="btn-icon" title="Cancel" aria-label="Cancel">
-            <X size={14} />
-          </button>
-        </form>
-      )}
+        )}
+      </form>
 
-      <div className="active-alerts-list mt-4 space-y-2">{active.map(renderRow)}</div>
+      <section className="alerts-section">
+        <div className="alerts-heading">Active ({active.length})</div>
+        {active.length === 0 ? (
+          <div className="alerts-empty">
+            No active alerts. Click + next to a chart&apos;s price axis, or type a price above.
+          </div>
+        ) : (
+          <table className="alerts-table">
+            <thead>
+              <tr>
+                <th>Symbol</th>
+                <th>Level</th>
+                <th title="Which price fires the alert. Click a tag to switch.">Watches</th>
+                <th>Now</th>
+                <th>To trigger</th>
+                <th aria-label="Delete" />
+              </tr>
+            </thead>
+            <tbody>{active.map(renderActive)}</tbody>
+          </table>
+        )}
+      </section>
 
       {triggered.length > 0 && (
-        <div className="triggered-alerts-list mt-4 space-y-2">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className="text-xs text-gray-400">Triggered</span>
-            <button type="button" className="text-xs text-gray-400" onClick={clearTriggered}>
+        <section className="alerts-section">
+          <div className="alerts-heading">
+            <span>Fired ({triggered.length})</span>
+            <button type="button" className="alerts-clear" onClick={clearTriggered}>
               Clear
             </button>
           </div>
-          {triggered.map(renderRow)}
-        </div>
+          <table className="alerts-table">
+            <thead>
+              <tr>
+                <th>Symbol</th>
+                <th>Level</th>
+                <th>Watched</th>
+                <th>Fired at</th>
+                <th>Time</th>
+                <th aria-label="Delete" />
+              </tr>
+            </thead>
+            <tbody>{triggered.map(renderTriggered)}</tbody>
+          </table>
+        </section>
       )}
     </div>
   );
