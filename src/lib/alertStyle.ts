@@ -10,9 +10,13 @@ import { BASE_CHART_OPTIONS } from './chartTheme';
 export const ALERT_COLOR = '#b06d2a';
 /** Icons on the tabs. */
 export const ALERT_ICON_COLOR = '#0b0f17';
-/** Alert lines: thin and dashed (lightweight-charts LineStyle 2 = Dashed). */
-export const ALERT_LINE_WIDTH = 1;
-export const ALERT_LINE_STYLE = 2;
+/**
+ * Alert lines: 2px with long dashes (lightweight-charts LineStyle 3 =
+ * LargeDashed: dashes and gaps 6x the line width, so 12px). At 1px, the plain
+ * Dashed style (2x the width) read as a thin dotted line.
+ */
+export const ALERT_LINE_WIDTH = 2;
+export const ALERT_LINE_STYLE = 3;
 
 /**
  * Both tabs share one size and shape: a half circle on the chart side and a

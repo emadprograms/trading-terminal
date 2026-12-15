@@ -39,12 +39,12 @@ describe('useChartAlerts', () => {
     useAlertStore.setState({ alerts: [alert({})] });
     renderHook(() => useChartAlerts({ ticker: 'AAPL', priceSeriesRef }));
 
-    // Dull orange, thin and dashed, so the line doesn't pop out.
+    // Dull orange, 2px with long dashes (LargeDashed), not a thin dotted line.
     expect(mockSeries.createPriceLine).toHaveBeenCalledWith(expect.objectContaining({
       price: 150,
       color: '#b06d2a',
-      lineWidth: 1,
-      lineStyle: 2,
+      lineWidth: 2,
+      lineStyle: 3,
     }));
   });
 
