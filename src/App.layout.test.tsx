@@ -88,7 +88,8 @@ describe('App layout: top bar and bottom bar', () => {
     const main = document.querySelector('.main-content') as HTMLElement
     const kids = Array.from(main.children) as HTMLElement[]
     expect(kids[0]).toHaveClass('top-bar')
-    expect(kids[kids.length - 1]).toHaveClass('bottom-bar')
+    expect(kids[kids.length - 1]).toHaveClass('bottom-panel')
+    expect(kids[kids.length - 1].querySelector('.bottom-bar')).not.toBeNull()
   })
 
   it('shows the account figures and session controls in the top bar, without the clock', () => {
@@ -109,17 +110,38 @@ describe('App layout: top bar and bottom bar', () => {
     expect(within(bottom).queryByTestId('account-figures')).toBeNull()
   })
 
-  it('opens the panels from the bottom bar, not from the left sidebar', () => {
+  it('has no left sidebar: the charts start at the left edge', () => {
     renderApp()
-    const side = document.querySelector('.sidebar') as HTMLElement
-    expect(within(side).queryByTitle('Order History')).toBeNull()
+    expect(document.querySelector('.sidebar')).toBeNull()
+    const app = document.querySelector('.app-container') as HTMLElement
+    expect(app.firstElementChild).toHaveClass('main-content')
+  })
 
+  it('puts the chart layout choice in the top bar', () => {
+    renderApp()
+    const top = document.querySelector('.top-bar') as HTMLElement
+    fireEvent.click(within(top).getByRole('button', { name: 'Chart layout' }))
+    expect(within(top).getByTitle('Layout 1')).toBeInTheDocument()
+    expect(within(top).getByTitle('Layout 4')).toBeInTheDocument()
+  })
+
+  it('puts the Online dot on the right of the bottom bar, not in the top bar', () => {
+    renderApp()
+    const top = document.querySelector('.top-bar') as HTMLElement
+    expect(within(top).queryByTestId('online-indicator')).toBeNull()
+    const bottom = document.querySelector('.bottom-bar') as HTMLElement
+    expect(bottom.lastElementChild!.querySelector('[data-testid="online-indicator"]')).not.toBeNull()
+  })
+
+  it('opens the panel full width under the charts, inside the chart column', () => {
+    renderApp()
     const bottom = document.querySelector('.bottom-bar') as HTMLElement
     fireEvent.click(within(bottom).getByTitle('Order History'))
-    const drawer = document.querySelector('.bottom-drawer') as HTMLElement
-    expect(drawer).not.toBeNull()
-    expect(drawer.closest('.main-content')).not.toBeNull()
-    expect(within(drawer).getByText('order-history-body')).toBeInTheDocument()
+    const panel = document.querySelector('.bottom-panel.open') as HTMLElement
+    expect(panel).not.toBeNull()
+    expect(panel.parentElement).toHaveClass('main-content')
+    expect(panel.previousElementSibling).not.toBeNull()
+    expect(within(panel).getByRole('region', { name: 'Order History' })).toHaveTextContent('order-history-body')
   })
 
   it('puts the watchlist on the right rail under Order, not in the bottom bar', () => {

@@ -39,37 +39,6 @@ body {
               radial-gradient(circle at bottom left, rgba(239, 83, 80, 0.05), transparent);
 }
 
-/* --- Sidebar (Icon Dock) --- */
-.sidebar {
-  width: 48px;
-  flex-shrink: 0;
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: var(--glass-blur);
-  border-right: 1px solid var(--border-color);
-  display: flex;
-  flex-direction: column;
-  padding: 16px 0;
-  align-items: center;
-  gap: 20px;
-  z-index: 100;
-  overflow: hidden;
-}
-
-.logo {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-}
-
-.sidebar-section {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-}
-
 .upload-zone {
   border: 1px dashed var(--border-color);
   border-radius: 8px;
@@ -822,36 +791,26 @@ body {
   color: var(--text-primary);
 }
 
-.status-indicator {
-  display: flex;
+.connection-status {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 20px;
-  border: 1px solid var(--border-color);
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  margin-right: 8px;
+  cursor: default;
 }
 
-.status-indicator .dot {
-  width: 8px;
-  height: 8px;
+.connection-dot {
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--text-secondary);
+  background: var(--accent-red);
 }
 
-.status-indicator .dot.status-online {
+.connection-dot.status-online {
   background: var(--accent-green);
-  box-shadow: 0 0 8px var(--accent-green);
-}
-
-.status-indicator .status-text {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.status-indicator .dot.status-online + .status-text {
-  color: var(--text-primary);
+  box-shadow: 0 0 6px var(--accent-green);
 }
 
 select:focus, input:focus {
@@ -901,13 +860,13 @@ select:focus, input:focus {
   background: rgba(38, 166, 154, 0.15);
 }
 
-.layout-icon div {
+.layout-icon > span {
   background: var(--border-color);
   border-radius: 1px;
   transition: background 0.2s ease;
 }
 
-.layout-icon.active div {
+.layout-icon.active > span {
   background: var(--accent-green);
 }
 .layout-icon.l1 { grid-template-columns: 1fr; }
@@ -921,11 +880,70 @@ select:focus, input:focus {
 .layout-icon.l3h { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr 1fr; }
 .layout-icon.l3v { grid-template-columns: 1fr 1fr 1fr; grid-template-rows: 1fr; }
 
-.layout-icon.l3 div:nth-child(1), .layout-icon.l3b div:nth-child(1), .layout-icon.l3l div:nth-child(1), .layout-icon.l3r div:nth-child(1) { grid-area: a; }
-.layout-icon.l3 div:nth-child(2), .layout-icon.l3b div:nth-child(2), .layout-icon.l3l div:nth-child(2), .layout-icon.l3r div:nth-child(2) { grid-area: b; }
-.layout-icon.l3 div:nth-child(3), .layout-icon.l3b div:nth-child(3), .layout-icon.l3l div:nth-child(3), .layout-icon.l3r div:nth-child(3) { grid-area: c; }
+.layout-icon.l3 > span:nth-child(1), .layout-icon.l3b > span:nth-child(1), .layout-icon.l3l > span:nth-child(1), .layout-icon.l3r > span:nth-child(1) { grid-area: a; }
+.layout-icon.l3 > span:nth-child(2), .layout-icon.l3b > span:nth-child(2), .layout-icon.l3l > span:nth-child(2), .layout-icon.l3r > span:nth-child(2) { grid-area: b; }
+.layout-icon.l3 > span:nth-child(3), .layout-icon.l3b > span:nth-child(3), .layout-icon.l3l > span:nth-child(3), .layout-icon.l3r > span:nth-child(3) { grid-area: c; }
 
 .layout-icon.l4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+
+/* --- Chart layout picker (top bar): one button with the current grid, opening the list --- */
+.layout-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.layout-picker-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.layout-picker-button:hover,
+.layout-picker-button.open {
+  border-color: var(--border-color);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+}
+
+.layout-picker-button .layout-icon {
+  width: 22px;
+  height: 16px;
+  padding: 1px;
+  gap: 1px;
+  cursor: inherit;
+}
+
+.layout-picker-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  grid-template-columns: repeat(5, auto);
+  gap: 6px;
+  margin: 0;
+  padding: 8px;
+  background: rgba(10, 12, 16, 0.98);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 10001;
+}
+
+.layout-choice {
+  display: flex;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
 
 .playback-controls {
   display: flex;
@@ -1604,26 +1622,61 @@ select:focus, input:focus {
   flex-shrink: 0;
 }
 
-/* Panels rise from the bottom bar over the bottom-left of the charts. */
-.bottom-drawer {
-  position: absolute;
-  left: 0;
-  bottom: 32px;
-  width: 360px;
-  max-width: 100%;
-  height: min(55%, 520px);
+/* The panel: closed it is only the bar; open it takes a fixed height at the bottom of the chart
+   column, full width, and the charts above shrink to make room (it never covers them). */
+.bottom-panel {
+  position: relative;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
+  min-height: 0;
   background: rgba(0, 0, 0, 0.92);
-  backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--border-color);
-  border-left: none;
-  border-bottom: none;
-  border-top-right-radius: 6px;
-  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
   z-index: 900;
 }
 
+.bottom-panel.open {
+  border-top: 1px solid var(--border-color);
+}
+
+.bottom-panel.open .bottom-bar {
+  border-top: none;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.bottom-panel-resize {
+  position: absolute;
+  top: -3px;
+  left: 0;
+  right: 0;
+  height: 6px;
+  cursor: ns-resize;
+  z-index: 1001;
+}
+
+.bottom-panel-resize:hover,
+.bottom-panel.resizing .bottom-panel-resize {
+  background: rgba(38, 166, 154, 0.4);
+}
+
+.bottom-panel.resizing {
+  user-select: none;
+}
+
+.bottom-panel-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.bottom-panel-close {
+  width: 24px;
+  height: 24px;
+  margin-right: 8px;
+}
+
+/* WatchlistPanel still uses these header styles. */
 .bottom-drawer-head {
   display: flex;
   align-items: center;
@@ -1673,14 +1726,6 @@ select:focus, input:focus {
   align-items: center;
   gap: 2px;
   margin-right: 4px;
-}
-
-.bottom-drawer-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
 }
 
 /* --- Price alert pop-ups: float over the charts, never take a column of the layout --- */

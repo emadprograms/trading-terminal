@@ -52,12 +52,19 @@ describe('top bar and bottom bar stay on one line', () => {
     expect(ws.height).toBeUndefined();
   });
 
-  it('the panels open upward from the bottom bar', () => {
-    const bar = merged('.bottom-bar');
-    const drawer = merged('.bottom-drawer');
-    expect(drawer.position).toBe('absolute');
-    expect(drawer.left).toBe('0');
-    expect(drawer.bottom).toBe(bar.height);
+  it('the open panel takes its own space under the charts instead of covering them', () => {
+    const panel = merged('.bottom-panel');
+    expect(panel.position).not.toBe('absolute');
+    expect(panel.position).not.toBe('fixed');
+    expect(panel['flex-shrink']).toBe('0');
+    expect(declarations('.bottom-drawer')).toHaveLength(0);
+    const body = merged('.bottom-panel-body');
+    expect(body.flex).toBe('1');
+    expect(body['min-height']).toBe('0');
+  });
+
+  it('has no left sidebar styles left', () => {
+    expect(declarations('.sidebar')).toHaveLength(0);
   });
 });
 

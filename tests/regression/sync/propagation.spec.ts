@@ -10,10 +10,9 @@ test.describe('Group Synchronization Propagation', () => {
     const chartCard = page.locator('.chart-card').first();
     if (await chartCard.isVisible({ timeout: 5000 }).catch(() => false)) {
       // 1. Create two charts by setting layout to 2 vertical
-      const layoutBtn = page.locator('.layout-icon.l2v');
-      if (await layoutBtn.isVisible()) {
-        await layoutBtn.click();
-      }
+      // The layout choices sit behind the Chart layout button in the top bar.
+      await page.getByRole('button', { name: 'Chart layout' }).click();
+      await page.locator('.layout-selector [title="Layout 2V"]').click();
       
       // Wait for 2 charts
       await expect(page.locator('.chart-card')).toHaveCount(2);
@@ -68,10 +67,9 @@ test.describe('Group Synchronization Propagation', () => {
       }
 
       // 2. Add a new chart
-      const layoutBtn = page.locator('.layout-icon.l2v');
-      if (await layoutBtn.isVisible()) {
-        await layoutBtn.click();
-      }
+      // The layout choices sit behind the Chart layout button in the top bar.
+      await page.getByRole('button', { name: 'Chart layout' }).click();
+      await page.locator('.layout-selector [title="Layout 2V"]').click();
       
       await expect(page.locator('.chart-card')).toHaveCount(2);
 

@@ -25,7 +25,7 @@ test.describe('Watchlist Sync Bug', () => {
     await page.goto('/');
 
     // Wait for the app to load
-    await page.waitForSelector('.sidebar');
+    await page.waitForSelector('.right-rail');
 
     // Open the watchlist in sidebar
     const watchlistBtn = page.locator('button[title="Watchlist"]');

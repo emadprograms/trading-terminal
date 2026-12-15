@@ -10,16 +10,18 @@ vi.mock('./OrderHistory', () => ({ OrderHistory: () => <div>order-history-body</
 vi.mock('./AlertsPanel', () => ({ AlertsPanel: () => <div>alerts-body</div> }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-import { BottomBar } from './BottomBar';
-import { Sidebar } from './Sidebar';
+import { BottomBar, DEFAULT_PANEL_HEIGHT, MIN_PANEL_HEIGHT, clampPanelHeight } from './BottomBar';
 import { useAlertStore } from '../store/useAlertStore';
+import { useSessionStore } from '../store/useSessionStore';
 
 const bar = () => document.querySelector('.bottom-bar') as HTMLElement;
-const drawer = () => document.querySelector('.bottom-drawer') as HTMLElement | null;
+const panel = () => document.querySelector('.bottom-panel') as HTMLElement;
+const body = () => document.querySelector('.bottom-panel-body') as HTMLElement | null;
 
 describe('BottomBar', () => {
   beforeEach(() => {
     cleanup();
+    window.localStorage.clear();
     useAlertStore.setState({ alerts: [], prefilledPrice: null, prefilledEpic: null, chartEpics: {} });
   });
 
@@ -37,9 +39,11 @@ describe('BottomBar', () => {
     expect(within(right).getByTestId('clock')).toHaveTextContent(/BH$/);
   });
 
-  it('opens no panel until a tab is clicked', () => {
+  it('opens no panel until a tab is clicked: closed, it is only the bar', () => {
     render(<BottomBar />);
-    expect(drawer()).toBeNull();
+    expect(panel()).not.toHaveClass('open');
+    expect(panel().style.height).toBe('');
+    expect(body()).toBeNull();
     expect(screen.queryByText('order-history-body')).toBeNull();
   });
 
@@ -47,39 +51,68 @@ describe('BottomBar', () => {
     ['Order History', 'order-history-body', 'Order History'],
     ['Alerts', 'alerts-body', 'Price Alerts'],
     ['Trade Log', 'trade-log-body', 'Execution Log'],
-  ])('the %s tab opens its panel above the bar', (title, body, heading) => {
+  ])('the %s tab opens the full panel on that tab', (title, content, region) => {
     render(<BottomBar />);
     fireEvent.click(screen.getByTitle(title));
-    expect(drawer()).not.toBeNull();
-    expect(within(drawer()!).getByText(body)).toBeInTheDocument();
-    expect(within(drawer()!).getByRole('heading', { name: heading })).toBeInTheDocument();
+    expect(panel()).toHaveClass('open');
+    expect(panel().style.height).toBe(`${DEFAULT_PANEL_HEIGHT}px`);
+    expect(screen.getByRole('region', { name: region })).toHaveTextContent(content);
     expect(screen.getByTitle(title)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps the tab bar at the top of the open panel, above its content', () => {
+    render(<BottomBar />);
+    fireEvent.click(screen.getByTitle('Order History'));
+    const kids = Array.from(panel().children);
+    expect(kids.indexOf(bar())).toBeLessThan(kids.indexOf(body()!));
   });
 
   it('clicking the open tab again closes the panel', () => {
     render(<BottomBar />);
     fireEvent.click(screen.getByTitle('Order History'));
-    expect(drawer()).not.toBeNull();
     fireEvent.click(screen.getByTitle('Order History'));
-    expect(drawer()).toBeNull();
+    expect(body()).toBeNull();
+    expect(panel()).not.toHaveClass('open');
     expect(screen.getByTitle('Order History')).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('the close arrow closes the panel', () => {
+  it('the close arrow closes the panel, and only shows while it is open', () => {
     render(<BottomBar />);
+    expect(screen.queryByRole('button', { name: 'Close panel' })).toBeNull();
     fireEvent.click(screen.getByTitle('Alerts'));
     fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
-    expect(drawer()).toBeNull();
+    expect(body()).toBeNull();
   });
 
-  it('shows one panel at a time when switching tabs', () => {
+  it('switches tabs inside the open panel, one at a time', () => {
     render(<BottomBar />);
     fireEvent.click(screen.getByTitle('Order History'));
     fireEvent.click(screen.getByTitle('Alerts'));
-    expect(document.querySelectorAll('.bottom-drawer')).toHaveLength(1);
+    expect(document.querySelectorAll('.bottom-panel-body')).toHaveLength(1);
     expect(screen.queryByText('order-history-body')).toBeNull();
     expect(screen.getByText('alerts-body')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1);
+  });
+
+  it('dragging the top edge up makes the panel taller and is remembered', () => {
+    render(<BottomBar />);
+    fireEvent.click(screen.getByTitle('Trade Log'));
+    const handle = screen.getByRole('separator', { name: 'Resize panel' });
+    fireEvent.pointerDown(handle, { clientY: 500, pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientY: 450, pointerId: 1 });
+    fireEvent.pointerUp(handle, { clientY: 450, pointerId: 1 });
+    expect(panel().style.height).toBe(`${DEFAULT_PANEL_HEIGHT + 50}px`);
+    expect(window.localStorage.getItem('bottomPanelHeight')).toBe(String(DEFAULT_PANEL_HEIGHT + 50));
+
+    cleanup();
+    render(<BottomBar />);
+    fireEvent.click(screen.getByTitle('Trade Log'));
+    expect(panel().style.height).toBe(`${DEFAULT_PANEL_HEIGHT + 50}px`);
+  });
+
+  it('never lets the panel get too small or squeeze out the charts', () => {
+    expect(clampPanelHeight(10)).toBe(MIN_PANEL_HEIGHT);
+    expect(clampPanelHeight(100000)).toBeLessThan(window.innerHeight);
   });
 
   it('has no Watchlist tab: the watchlist is on the right rail', () => {
@@ -96,14 +129,22 @@ describe('BottomBar', () => {
   });
 });
 
-describe('left sidebar', () => {
+describe('Online dot on the right of the bottom bar', () => {
   beforeEach(() => cleanup());
 
-  it('no longer holds the watchlist, order history, alerts or trade log', () => {
-    render(<Sidebar dbStatus="" isDbLoaded handleFileUpload={() => {}} layoutMode="1" setLayoutMode={() => {}} />);
-    for (const title of ['Watchlist', 'Order History', 'Alerts', 'Trade Log']) {
-      expect(screen.queryByTitle(title)).toBeNull();
-    }
-    expect(screen.getByTitle('Layout 1')).toBeInTheDocument();
+  it('is dark and says Disconnected without a live session', () => {
+    useSessionStore.setState({ isAuthenticated: false, isWsConnected: false });
+    render(<BottomBar />);
+    const right = bar().lastElementChild as HTMLElement;
+    expect(within(right).getByTestId('online-indicator')).not.toHaveClass('status-online');
+    expect(within(right).getByRole('status', { name: 'Disconnected' })).toBeInTheDocument();
+  });
+
+  it('lights up and says Online when the session and price stream are up', () => {
+    useSessionStore.setState({ isAuthenticated: true, isWsConnected: true });
+    render(<BottomBar />);
+    const right = bar().lastElementChild as HTMLElement;
+    expect(within(right).getByTestId('online-indicator')).toHaveClass('status-online');
+    expect(within(right).getByRole('status', { name: 'Online' })).toHaveAttribute('title', 'Online');
   });
 });
