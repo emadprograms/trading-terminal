@@ -91,6 +91,8 @@ export const AccountHeader: React.FC = () => {
         .account-header {
           display: flex;
           align-items: center;
+          flex-wrap: nowrap;
+          white-space: nowrap;
           gap: 24px;
           padding: 0 16px;
           color: #ccc;
@@ -128,6 +130,7 @@ export const AccountHeader: React.FC = () => {
         .metrics {
           display: flex;
           align-items: center;
+          flex-wrap: nowrap;
           gap: 20px;
         }
         .metric {

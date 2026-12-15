@@ -80,10 +80,13 @@ export const AlertToast: React.FC = () => {
 
   if (toasts.length === 0) return null;
 
+  // Styled in index.css (.alert-toast-stack): fixed over the charts, so it never takes a
+  // column in the app's flex row. The project has no Tailwind; utility class names do nothing here.
+
   return (
-    <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+    <div className="alert-toast-stack" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} role="status" className="alert-toast bg-green-600 text-white px-4 py-2 rounded shadow-lg">
+        <div key={t.id} role="status" className="alert-toast">
           {t.message}
         </div>
       ))}
