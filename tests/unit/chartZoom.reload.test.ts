@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useChartViewport } from '../../src/hooks/chart/useChartViewport';
-import { createZoomKeeper, isUsableRange, rightOffsetFor } from '../../src/lib/chartZoom';
+import { createRightOffsetKeeper, createZoomKeeper, isUsableRange, maxRightOffset, rightOffsetFor } from '../../src/lib/chartZoom';
 
 /**
  * A small model of lightweight-charts' time scale, close enough to reproduce the
  * "only the last two candles after a reload" bug:
  *  - bar spacing is capped at half the width (so the tightest zoom shows 2 bars)
  *    and never below 0.5;
+ *  - the right offset is capped at the width in bars minus 2 (minus the bar count
+ *    when there are fewer), so at width 0 the last two bars are past the right edge;
  *  - the visible range is derived from width, bar spacing and right offset;
  *  - new bars added on the right keep the same logical range on screen
  *    (shiftVisibleRangeOnNewBar: false), unless the pane has zero width;
@@ -30,6 +32,7 @@ class FakeTimeScale {
 
   private clamp() {
     this.barSpacing = Math.max(0.5, Math.min(this.barSpacing, this.width * 0.5));
+    this.rightOffset = Math.min(this.rightOffset, this.width / this.barSpacing - Math.min(2, this.barCount));
   }
 
   private get baseIndex() {
@@ -47,6 +50,7 @@ class FakeTimeScale {
     const added = count - this.barCount;
     if (added > 0 && this.width / this.barSpacing >= 1) this.rightOffset -= added;
     this.barCount = count;
+    this.clamp();
   }
 
   setVisibleLogicalRange(range: { from: number; to: number }) {
@@ -54,13 +58,20 @@ class FakeTimeScale {
       this.barSpacing = this.width / (range.to - range.from + 1);
       this.clamp();
       this.rightOffset = range.to - this.baseIndex;
+      this.clamp();
     });
   }
 
   scrollToPosition(position: number) {
     this.queue.push(() => {
       this.rightOffset = position;
+      this.clamp();
     });
+  }
+
+  /** The current right offset, as timeScale().scrollPosition() reports it. */
+  scrollPosition() {
+    return this.rightOffset;
   }
 
   applyOptions(opts: { barSpacing?: number }) {
@@ -181,15 +192,85 @@ describe('chart view after a page reload', () => {
   });
 });
 
-describe('zoom after a pane is squeezed and grows back', () => {
-  /** Mirrors the ResizeObserver handler in useChartInit. */
-  function resizeWithKeeper(ts: FakeTimeScale, keeper: ReturnType<typeof createZoomKeeper>, width: number) {
-    keeper.beforeResize(ts.width, ts.barSpacing);
-    ts.resize(width);
-    const restore = keeper.afterResize(width, ts.barSpacing);
-    if (restore !== null) ts.applyOptions({ barSpacing: restore });
+/** Mirrors the ResizeObserver handler in useChartInit. */
+function resizeWithKeepers(
+  ts: FakeTimeScale,
+  keeper: ReturnType<typeof createZoomKeeper>,
+  width: number,
+  offsetKeeper = createRightOffsetKeeper(),
+) {
+  keeper.beforeResize(ts.width, ts.barSpacing);
+  offsetKeeper.beforeResize(ts.width, ts.barSpacing, ts.scrollPosition(), ts.barCount);
+  ts.resize(width);
+  const restore = keeper.afterResize(width, ts.barSpacing);
+  if (restore !== null) ts.applyOptions({ barSpacing: restore });
+  const offset = offsetKeeper.afterResize(width, restore ?? ts.barSpacing, ts.scrollPosition(), ts.barCount);
+  if (offset !== null) ts.scrollToPosition(offset);
+  ts.flush();
+}
+const resizeWithKeeper = resizeWithKeepers;
+
+describe('latest candle after a pane is squeezed and grows back', () => {
+  it('shows the latest candles when the data lands while the pane is 0 wide', () => {
+    // A 100px-wide window: the chart panes are 0 wide when the candles arrive.
+    const ts = new FakeTimeScale(0);
+    const { syncViewport } = setup(ts);
+    const zoom = createZoomKeeper();
+    const offset = createRightOffsetKeeper();
+
+    ts.setBars(235);
+    syncViewport(false, bars(235), 0);
     ts.flush();
-  }
+    expect(ts.rightOffset).toBe(-2); // the library's cap at width 0: last two bars off screen
+
+    resizeWithKeepers(ts, zoom, 537, offset);
+
+    expect(ts.lastBarVisible).toBe(true);
+    expect(ts.rightOffset).toBe(15);
+    expect(ts.barSpacing).toBe(6);
+  });
+
+  it('gives back the gap after the latest candle when a divider is dragged nearly shut and reopened', () => {
+    const ts = new FakeTimeScale(800);
+    ts.barCount = 1000;
+    const zoom = createZoomKeeper();
+    const offset = createRightOffsetKeeper();
+
+    resizeWithKeepers(ts, zoom, 10, offset);
+    expect(ts.rightOffset).toBe(0);
+    resizeWithKeepers(ts, zoom, 900, offset);
+
+    expect(ts.rightOffset).toBe(15);
+    expect(ts.barSpacing).toBe(6);
+  });
+
+  it('keeps a scrolled-back view where it was through a squeeze', () => {
+    const ts = new FakeTimeScale(800);
+    ts.barCount = 1000;
+    ts.rightOffset = -300;
+    const zoom = createZoomKeeper();
+    const offset = createRightOffsetKeeper();
+
+    resizeWithKeepers(ts, zoom, 10, offset);
+    resizeWithKeepers(ts, zoom, 900, offset);
+
+    expect(ts.rightOffset).toBe(-300);
+  });
+
+  it('leaves the gap alone when a pane only shrinks a little', () => {
+    const ts = new FakeTimeScale(800);
+    ts.barCount = 1000;
+    ts.rightOffset = 40;
+    const zoom = createZoomKeeper();
+    const offset = createRightOffsetKeeper();
+
+    resizeWithKeepers(ts, zoom, 700, offset);
+
+    expect(ts.rightOffset).toBe(40);
+  });
+});
+
+describe('zoom after a pane is squeezed and grows back', () => {
 
   it('gives back the normal zoom when the chart was created in a 4px pane', () => {
     const ts = new FakeTimeScale(4); // spacing capped to 2px by the tiny width
@@ -230,6 +311,12 @@ describe('chartZoom helpers', () => {
     expect(isUsableRange({ from: 10, to: 11 })).toBe(false);
     expect(isUsableRange({ from: 11, to: 10 })).toBe(false); // zero-width pane
     expect(isUsableRange({ from: 0, to: 100 })).toBe(true);
+  });
+
+  it('knows the largest right offset the library allows', () => {
+    expect(maxRightOffset(0, 6, 235)).toBe(-2);
+    expect(maxRightOffset(600, 6, 235)).toBe(98);
+    expect(maxRightOffset(600, 6, 1)).toBe(99);
   });
 
   it('turns a right-edge index into a right offset', () => {

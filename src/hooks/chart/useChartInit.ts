@@ -3,7 +3,7 @@ import { createChart, IChartApi, ISeriesApi, Time, TickMarkType } from 'lightwei
 import { priceFormatFor } from '../../lib/pricePrecision';
 import { BASE_CHART_OPTIONS, DARK_CANDLE_OPTIONS, DARK_CHART_OPTIONS } from '../../lib/chartTheme';
 import { usePricePrecision } from '../usePricePrecision';
-import { createZoomKeeper } from '../../lib/chartZoom';
+import { createRightOffsetKeeper, createZoomKeeper, LIVE_EDGE_RIGHT_OFFSET } from '../../lib/chartZoom';
 import type { Timeframe } from '../../types';
 
 interface UseChartInitParams {
@@ -48,7 +48,7 @@ export function useChartInit({
         timeVisible: true,
         secondsVisible: false,
         shiftVisibleRangeOnNewBar: false,
-        rightOffset: 15,
+        rightOffset: LIVE_EDGE_RIGHT_OFFSET,
         tickMarkFormatter: (time: Time, tickMarkType: TickMarkType) => {
           const date = new Date((time as number) * 1000);
           if (tickMarkType <= 2) return date.toLocaleString('en-US', { month: 'short', day: 'numeric' });
@@ -128,16 +128,32 @@ export function useChartInit({
       return typeof ts.width === 'function' ? ts.width() : 0;
     };
 
+    // The same squeeze caps the gap after the last bar (right offset): at width 0 the
+    // chart pushes the last two bars off the right edge, and the gap does not come
+    // back when the pane grows. Give it back too. Until a resize sees an uncapped
+    // gap, the wanted gap is the one the chart opens with (the live edge).
+    const offsetKeeper = createRightOffsetKeeper(LIVE_EDGE_RIGHT_OFFSET);
+    const rightOffsetNow = () => {
+      const ts = chart.timeScale();
+      return typeof ts.scrollPosition === 'function' ? ts.scrollPosition() : NaN;
+    };
+    const barCountNow = () => (typeof priceSeries.data === 'function' ? priceSeries.data().length : 0);
+
     const resizeObserver = new ResizeObserver(entries => {
       if (entries.length === 0 || entries[0].target !== chartContainerRef.current) return;
       const newRect = entries[0].contentRect;
       console.log(`[useChartInit] Resize: ${newRect.width}x${newRect.height} for ${ticker}`);
+      const bars = barCountNow();
       zoomKeeper.beforeResize(widthNow(), barSpacingNow());
+      offsetKeeper.beforeResize(widthNow(), barSpacingNow(), rightOffsetNow(), bars);
       chart.applyOptions({ width: newRect.width, height: newRect.height });
       // The new width reaches the time scale on the next frame, before queued
-      // options, so the restored spacing is applied against the new width.
+      // options, so the restored spacing and offset are applied against the new
+      // width, in this order (the offset's limit depends on the spacing).
       const restore = zoomKeeper.afterResize(newRect.width, barSpacingNow());
       if (restore !== null) chart.timeScale().applyOptions({ barSpacing: restore });
+      const offset = offsetKeeper.afterResize(newRect.width, restore ?? barSpacingNow(), rightOffsetNow(), bars);
+      if (offset !== null) chart.timeScale().scrollToPosition(offset, false);
     });
 
     if (chartContainerRef.current) {
