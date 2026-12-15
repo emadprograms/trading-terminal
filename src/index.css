@@ -125,8 +125,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 0 16px;
   flex-shrink: 0;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow: hidden;
   z-index: 1000;
 }
 
@@ -179,7 +183,8 @@ body {
   position: relative;
   flex: 1;
   width: 100%;
-  height: calc(100dvh - 40px);
+  /* Fills the space between the top bar and the bottom bar (main-content is a flex column). */
+  min-height: 0;
   padding: 2px;
   display: grid;
   gap: 2px;
@@ -1438,4 +1443,244 @@ select:focus, input:focus {
   .chart-header .custom-select { padding: 0 5px; font-size: 0.72rem; }
   .chart-header .btn-icon { padding: 4px; }
   .trade-btn-price { font-size: 0.68rem; }
+}
+
+/* --- Top bar: account figures, theme, account and DEMO/LIVE (one line) --- */
+.top-bar .account-header {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.top-bar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+
+/* --- Bottom bar: panel tabs on the left, clock on the right --- */
+.bottom-bar {
+  height: 32px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 12px;
+  padding: 0 8px;
+  background: rgba(0, 0, 0, 0.8);
+  backdrop-filter: var(--glass-blur);
+  border-top: 1px solid var(--border-color);
+  white-space: nowrap;
+  overflow: hidden;
+  z-index: 1000;
+}
+
+.bottom-bar-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.bottom-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+
+.bottom-tab:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.bottom-tab.active {
+  color: var(--accent-green);
+  background: rgba(38, 166, 154, 0.1);
+  border-color: rgba(38, 166, 154, 0.3);
+}
+
+.bottom-bar-clock {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+/* Panels rise from the bottom bar over the bottom-left of the charts. */
+.bottom-drawer {
+  position: absolute;
+  left: 0;
+  bottom: 32px;
+  width: 360px;
+  max-width: 100%;
+  height: min(55%, 520px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.92);
+  backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--border-color);
+  border-left: none;
+  border-bottom: none;
+  border-top-right-radius: 6px;
+  box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.5);
+  z-index: 900;
+}
+
+.bottom-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.bottom-drawer-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bottom-drawer-title h3 {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.bottom-drawer-select {
+  background: var(--bg-dark);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 2px 4px;
+  font-size: 12px;
+  max-width: 160px;
+  outline: none;
+}
+
+.bottom-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.bottom-drawer-synced {
+  font-size: 10px;
+  color: var(--accent-green);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: 4px;
+}
+
+.bottom-drawer-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+/* --- Price alert pop-ups: float over the charts, never take a column of the layout --- */
+.alert-toast-stack {
+  position: fixed;
+  top: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  z-index: 3000;
+}
+
+.alert-toast {
+  max-width: min(480px, 90vw);
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: rgba(38, 166, 154, 0.95);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+
+/* --- Right side: rail with Order and Watchlist; the open panel sits beside it --- */
+.right-dock {
+  display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
+  min-height: 0;
+}
+
+.right-rail {
+  width: 36px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  padding-top: 10px;
+  border-left: 1px solid var(--border-color);
+  background: rgba(10, 12, 16, 0.92);
+}
+
+.right-rail-tab {
+  writing-mode: vertical-rl;
+  padding: 8px 0;
+  width: 28px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #8b95a7;
+  font-size: 0.66rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.right-rail-tab:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.right-rail-tab.active {
+  color: var(--accent-green);
+  background: rgba(38, 166, 154, 0.1);
+  border-color: rgba(38, 166, 154, 0.3);
+}
+
+.watchlist-side-panel .order-panel-title {
+  gap: 4px;
+}
+
+.watchlist-side-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }

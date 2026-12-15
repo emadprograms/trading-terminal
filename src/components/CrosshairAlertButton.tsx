@@ -18,6 +18,31 @@ interface CrosshairAlertButtonProps {
  * Crosshair prices are raw floats: round to the instrument's precision, or keep
  * 6 significant digits (1.08123, 5012.25, 151.234) while that is unknown.
  */
+/** Fallback price axis width until the chart reports it. */
+const DEFAULT_AXIS_WIDTH = 50;
+/**
+ * How far left of the price axis the '+' starts to show: the strip where the
+ * BID/ASK titles sit, with the button itself. Anywhere further left it stays hidden.
+ */
+export const REVEAL_ZONE = 64;
+/**
+ * The '+' is a small tab: a half circle on the left, flat where it meets the
+ * price axis. Its height is the half circle's diameter.
+ */
+const TAB_HEIGHT = 14;
+const TAB_WIDTH = 16;
+/** Gap between the '+' and the price axis: none, it sits on the axis. */
+const AXIS_GAP = 0;
+
+const axisWidth = (chart: IChartApi | null | undefined): number => {
+  try {
+    const w = chart?.priceScale('right').width();
+    return typeof w === 'number' && Number.isFinite(w) && w > 0 ? w : DEFAULT_AXIS_WIDTH;
+  } catch {
+    return DEFAULT_AXIS_WIDTH; // chart already removed
+  }
+};
+
 export const roundAlertPrice = (price: number, precision?: number): number =>
   Number(precision === undefined ? price.toPrecision(6) : price.toFixed(precision));
 
@@ -111,8 +136,19 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
         hide();
         return;
       }
+      // The '+' only shows when the pointer heads for it: on the price axis or
+      // in the strip just left of it, where the BID/ASK titles sit.
+      const rect = container.getBoundingClientRect();
+      const axis = axisWidth(chartRef?.current);
+      const paneRight = rect.width - axis;
+      const x = e.clientX - rect.left;
+      const onButton = !!target && btn.contains(target);
+      if (!onButton && x < paneRight - REVEAL_ZONE) {
+        hide();
+        return;
+      }
       const series = priceSeriesRef.current;
-      const y = e.clientY - container.getBoundingClientRect().top;
+      const y = e.clientY - rect.top;
       const raw = series ? series.coordinateToPrice(y) : null;
       if (raw === null || raw === undefined || !Number.isFinite(raw as number)) {
         hide();
@@ -121,8 +157,11 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
       priceRef.current = raw as number;
       btn.style.display = 'flex';
       btn.style.top = `${y}px`;
+      btn.style.right = `${axis + AXIS_GAP}px`;
       watchCrosshair();
-      if (target && btn.contains(target)) {
+      // On the '+' or on the axis the chart drops its own crosshair, so we
+      // hold it at the pointer's price to keep that price readable.
+      if (onButton || x >= paneRight) {
         holdCrosshair(raw as number);
       } else {
         // Back on the chart: it draws its own crosshair again.
@@ -165,15 +204,16 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
       style={{
         display: 'none',
         position: 'absolute',
-        right: '50px', // Right before the Y-axis
+        right: `${DEFAULT_AXIS_WIDTH + AXIS_GAP}px`, // just left of the price axis
         top: 0,
         transform: 'translateY(-50%)',
-        width: '24px',
-        height: '24px',
-        padding: '2px',
+        width: `${TAB_WIDTH}px`,
+        height: `${TAB_HEIGHT}px`,
+        padding: 0,
         backgroundColor: '#ff9800', // same orange as the alert line and its marker
         color: '#000',
-        borderRadius: '4px 0 0 4px',
+        // Half circle on the left, square corners against the axis.
+        borderRadius: `${TAB_HEIGHT / 2}px 0 0 ${TAB_HEIGHT / 2}px`,
         zIndex: 50,
         alignItems: 'center',
         justifyContent: 'center',
@@ -182,7 +222,7 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
       }}
       title={`Set alert on ${ticker} at this price`}
     >
-      <Plus size={16} />
+      <Plus size={14} strokeWidth={3.5} style={{ flexShrink: 0 }} />
     </button>
   );
 };
