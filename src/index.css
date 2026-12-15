@@ -352,8 +352,10 @@ body {
 }
 
 .chart-header {
-  padding: 6px 8px;
-  min-height: 42px;
+  /* Compact, TradingView-style: one 32px line of borderless controls. */
+  padding: 0 4px;
+  height: 32px;
+  flex-shrink: 0;
   display: flex;
   /* Always one line: parts shrink and compact, never wrap to a second row. */
   flex-wrap: nowrap;
@@ -361,7 +363,7 @@ body {
   min-width: 0;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px;
   background: rgba(255, 255, 255, 0.025);
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
 }
@@ -394,7 +396,7 @@ body {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   flex-shrink: 0;
 }
 
@@ -402,7 +404,7 @@ body {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
+  gap: 2px;
   flex-shrink: 0;
 }
 
@@ -456,6 +458,98 @@ body {
   min-width: 40px;
   justify-content: center;
   padding: 0 6px;
+}
+
+/* --- Chart header controls: borderless, small, lit only on hover --- */
+.chart-header .custom-select {
+  height: 24px;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
+.chart-header .custom-select:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: transparent;
+}
+
+.chart-header .custom-select.active {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: transparent;
+}
+
+.chart-header .custom-select.icon-only {
+  width: 24px;
+  min-width: 24px;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.chart-header .custom-select.icon-only:hover,
+.chart-header .custom-select.icon-only.active {
+  color: var(--text-primary);
+}
+
+/* Drawing tool on: the gear turns orange. */
+.chart-header .custom-select.active-drawing {
+  color: #fb8c00;
+  background: rgba(251, 140, 0, 0.12);
+  border-color: transparent;
+}
+
+.chart-header .custom-select.group-active {
+  background: transparent;
+  border-color: transparent;
+}
+
+.chart-header .custom-select.group-active:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.chart-header .header-ticker {
+  font-weight: 700;
+  font-size: 0.82rem;
+  letter-spacing: 0.01em;
+}
+
+.chart-header .header-timeframe {
+  font-weight: 600;
+}
+
+.chart-header .header-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+}
+
+/* Group: just a coloured dot, or a hollow grey ring when not grouped. */
+.chart-header .group-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.chart-header .group-dot.is-empty {
+  background: transparent;
+  border: 1.5px solid #6b7280;
+}
+
+.chart-header .btn-icon {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 4px;
+}
+
+.chart-header .dropdown-menu {
+  top: calc(100% + 4px);
 }
 
 /* Dropdown Floating Menus */
@@ -1041,9 +1135,9 @@ select:focus, input:focus {
   min-width: 0;
   display: flex;
   justify-content: flex-end;
-  padding-right: 8px;
+  padding-right: 4px;
   margin-right: 2px;
-  border-right: 1px solid rgba(255, 255, 255, 0.07);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .trade-controls {
@@ -1074,9 +1168,9 @@ select:focus, input:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-width: 84px;
-  height: 28px;
-  padding: 0 10px;
+  min-width: 64px;
+  height: 24px;
+  padding: 0 8px;
   border: 1px solid transparent;
   color: #fff;
   cursor: pointer;
@@ -1098,8 +1192,8 @@ select:focus, input:focus {
 }
 
 .trade-btn.sell {
-  padding-right: 16px;
-  border-radius: 7px 3px 3px 7px;
+  padding-right: 12px;
+  border-radius: 4px 2px 2px 4px;
   background: var(--sell-dull);
   border-color: var(--sell-dull-border);
   color: #f1f5f9;
@@ -1113,8 +1207,8 @@ select:focus, input:focus {
 }
 
 .trade-btn.buy {
-  padding-left: 16px;
-  border-radius: 3px 7px 7px 3px;
+  padding-left: 12px;
+  border-radius: 2px 4px 4px 2px;
   background: var(--buy-dull);
   border-color: var(--buy-dull-border);
   color: #f1f5f9;
@@ -1130,7 +1224,7 @@ select:focus, input:focus {
 .trade-btn-price {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 0.82rem;
+  font-size: 0.76rem;
   font-weight: 700;
 }
 
@@ -1402,33 +1496,23 @@ select:focus, input:focus {
 .theme-light .order-panel { background: #f8fafc; color: #0f172a; }
 .theme-light .order-side-price, .theme-light .order-panel-symbol { color: #0f172a; }
 
-/* --- Chart header stays on one line: compact it as the chart gets narrower --- */
-@container chart-card (max-width: 620px) {
-  .chart-header { gap: 6px; padding: 6px; }
-  .chart-controls, .chart-actions { gap: 4px; }
-  .chart-header .custom-select { min-width: 0; padding: 0 7px; gap: 4px; }
-  .chart-header .header-optional-icon { display: none; }
-  .chart-header .header-group-label { display: none; }
-  .chart-trade { padding-right: 6px; }
-  .trade-btn { min-width: 70px; padding: 0 8px; }
-  .trade-btn.sell { padding-right: 12px; }
-  .trade-btn.buy { padding-left: 12px; }
-}
-
+/* --- Chart header stays on one line: it is compact already, so only tighten when very narrow --- */
 @container chart-card (max-width: 460px) {
-  .chart-header .header-chevron { display: none; }
-  .chart-header .custom-select.icon-only { min-width: 0; }
   .chart-trade { border-right: none; padding-right: 0; margin-right: 0; }
   .trade-spread { display: none; }
   .trade-btn { min-width: 0; padding: 0 6px; }
   .trade-btn.sell, .trade-btn.buy { padding: 0 6px; }
-  .trade-btn-price { font-size: 0.74rem; }
+  .trade-btn-price { font-size: 0.72rem; }
 }
 
 @container chart-card (max-width: 340px) {
-  .chart-header { gap: 4px; padding: 4px; }
-  .chart-header .custom-select { padding: 0 5px; font-size: 0.72rem; }
-  .chart-header .btn-icon { padding: 4px; }
+  .chart-header { gap: 2px; padding: 0 2px; }
+  .chart-header .header-divider { display: none; }
+  .chart-header .custom-select { padding: 0 4px; font-size: 0.72rem; }
+  .chart-header .custom-select.icon-only { width: 22px; min-width: 22px; padding: 0; }
+  .chart-header .btn-icon { width: 22px; height: 22px; }
+  .trade-btn { padding: 0 4px; }
+  .trade-btn.sell, .trade-btn.buy { padding: 0 4px; }
   .trade-btn-price { font-size: 0.68rem; }
 }
 
