@@ -260,7 +260,7 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     expect(btn.style.display).toBe('none');
     fireEvent.mouseMove(container.current!, { clientX: 260, clientY: 50 });
     expect(btn.style.display).toBe('flex');
-    expect(btn.style.right).toBe('82px');
+    expect(btn.style.right).toBe('80px');
   });
 
   it('holds the crosshair at the pointer price while the pointer is on the axis', () => {
@@ -284,13 +284,15 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     expect(chart.clearCrosshairPosition).toHaveBeenCalledTimes(1);
   });
 
-  it('is a small orange circle', () => {
+  it('is a small orange tab: half circle on the left, flat against the axis, with a large +', () => {
     const ref: SeriesRef = { current: makeSeries(() => 1.1) };
     const { container } = renderCanvas('EURUSD', ref);
     const btn = button(container.current!);
-    expect(btn.style.width).toBe('18px');
-    expect(btn.style.height).toBe('18px');
-    expect(btn.style.borderRadius).toBe('50%');
+    expect(btn.style.width).toBe('16px');
+    expect(btn.style.height).toBe('14px');
+    expect(btn.style.borderRadius).toBe('7px 0 0 7px');
+    const icon = btn.querySelector('svg')!;
+    expect(icon.getAttribute('width')).toBe('14');
     expect(btn.style.backgroundColor).toBe('rgb(255, 152, 0)');
   });
 });
