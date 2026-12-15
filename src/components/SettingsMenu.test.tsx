@@ -28,7 +28,7 @@ describe('SettingsMenu', () => {
   beforeEach(() => {
     useSettingsStore.setState({ orderSettings: {}, bracketDefaults: { startWith: 'both', stopPercent: 0.5, rewardRisk: 2 } } as any)
     useSessionStore.getState().setEnvironment('DEMO')
-    useWorkspaceStore.setState({ theme: 'oled' } as any)
+    useWorkspaceStore.setState({ theme: 'oled', showPnl: true } as any)
   })
 
   it('shows the mode on the button', () => {
@@ -70,6 +70,19 @@ describe('SettingsMenu', () => {
     fireEvent.change(screen.getByLabelText('Take profit distance (x the stop)'), { target: { value: '3' } })
     expect(useSettingsStore.getState().bracketDefaults).toMatchObject({ stopPercent: 0.8, rewardRisk: 3, startWith: 'both' })
     expect(screen.getByTestId('settings-example')).toHaveTextContent('on a $200 stock the stop sits $1.6 away and the target $4.8 away')
+  })
+
+  it('turns the profit and loss in the top bar on and off under Appearance', () => {
+    renderMenu()
+    open()
+    const appearance = screen.getByRole('region', { name: 'Appearance' })
+    const group = within(appearance).getByRole('radiogroup', { name: 'Profit and loss in the top bar' })
+    expect(within(group).getByRole('radio', { name: 'Show' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(group).getByRole('radio', { name: 'Hide' }))
+    expect(useWorkspaceStore.getState().showPnl).toBe(false)
+    expect(within(group).getByRole('radio', { name: 'Hide' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(within(group).getByRole('radio', { name: 'Show' }))
+    expect(useWorkspaceStore.getState().showPnl).toBe(true)
   })
 
   it('lists the sections in order: Account, Appearance, Orders', () => {
