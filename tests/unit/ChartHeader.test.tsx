@@ -57,16 +57,20 @@ describe('ChartHeader', () => {
     expect(screen.getByTitle('Settings & Tools').className).toContain('active-drawing');
   });
 
-  it('opens group dropdown and selects a color', () => {
-    render(<ChartHeader {...defaultProps} />);
-    const groupBtn = screen.getByTitle('Group');
-    fireEvent.click(groupBtn);
-
-    expect(screen.getByText('Red')).toBeInTheDocument();
-    expect(screen.getByText('Blue')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByText('Red'));
-    expect(defaultProps.onGroupChange).toHaveBeenCalledWith('red');
+  it('steps the group color on each click with no pop-up', () => {
+    const onGroupChange = vi.fn();
+    const { rerender } = render(<ChartHeader {...defaultProps} onGroupChange={onGroupChange} />);
+    const order: GroupColor[] = ['none', 'red', 'blue', 'green', 'yellow', 'none'];
+    for (let i = 0; i < order.length - 1; i++) {
+      rerender(<ChartHeader {...defaultProps} groupColor={order[i]} onGroupChange={onGroupChange} />);
+      fireEvent.click(screen.getByTitle('Group'));
+      expect(onGroupChange).toHaveBeenLastCalledWith(order[i + 1]);
+      // No color list opens.
+      expect(screen.queryByText('Red')).toBeNull();
+      expect(screen.queryByText('None')).toBeNull();
+      expect(document.querySelector('.dropdown-menu')).toBeNull();
+    }
+    expect(onGroupChange).toHaveBeenCalledTimes(5);
   });
 
   it('opens settings dropdown when clicking Settings button', () => {

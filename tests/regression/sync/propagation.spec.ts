@@ -20,14 +20,12 @@ test.describe('Group Synchronization Propagation', () => {
       // 2. Assign them to the same group ('red')
       const chart1Group = page.locator('.chart-card').nth(0).locator('.chart-header .group-select');
       if (await chart1Group.isVisible()) {
-        await chart1Group.click();
-        await page.locator('.dropdown-item', { hasText: 'Red' }).first().click();
+        await chart1Group.click(); // one click: none -> red
       }
 
       const chart2Group = page.locator('.chart-card').nth(1).locator('.chart-header .group-select');
       if (await chart2Group.isVisible()) {
-        await chart2Group.click();
-        await page.locator('.dropdown-item', { hasText: 'Red' }).last().click();
+        await chart2Group.click(); // one click: none -> red
       }
 
       // 3. Change ticker in Chart 1
@@ -62,8 +60,7 @@ test.describe('Group Synchronization Propagation', () => {
       }
       const chart1Group = page.locator('.chart-card').nth(0).locator('.chart-header .group-select');
       if (await chart1Group.isVisible()) {
-        await chart1Group.click();
-        await page.locator('.dropdown-item', { hasText: 'Red' }).first().click();
+        await chart1Group.click(); // one click: none -> red
       }
 
       // 2. Add a new chart
@@ -76,8 +73,7 @@ test.describe('Group Synchronization Propagation', () => {
       // 3. Assign it to the group
       const chart2Group = page.locator('.chart-card').nth(1).locator('.chart-header .group-select');
       if (await chart2Group.isVisible()) {
-        await chart2Group.click();
-        await page.locator('.dropdown-item', { hasText: 'Red' }).last().click();
+        await chart2Group.click(); // one click: none -> red
       }
 
       // 4. Verify the new chart adopts 'SOL'

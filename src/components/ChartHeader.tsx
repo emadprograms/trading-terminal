@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Maximize2, Minimize2, Minus, Square, Trash2, Settings } from 'lucide-react';
-import { BORDER_COLORS, DrawType, GroupColor, Timeframe } from '../types';
+import { BORDER_COLORS, DrawType, GroupColor, Timeframe, nextGroupColor } from '../types';
 import { useTradeStore } from '../store/useTradeStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
 import { useSettingsStore } from '../store/useSettingsStore';
@@ -44,7 +44,6 @@ export function ChartHeader({
 }: ChartHeaderProps) {
   const [isTickerOpen, setIsTickerOpen] = useState(false);
   const [isTfOpen, setIsTfOpen] = useState(false);
-  const [isGroupOpen, setIsGroupOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [tickerSearch, setTickerSearch] = useState('');
   const historyLookbackDays = useTradeStore((state) => state.historyLookbackDays);
@@ -55,7 +54,6 @@ export function ChartHeader({
 
   const tickerRef = useRef<HTMLDivElement>(null);
   const tfRef = useRef<HTMLDivElement>(null);
-  const groupRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -63,7 +61,6 @@ export function ChartHeader({
       const target = e.target as Node;
       if (tickerRef.current && !tickerRef.current.contains(target)) setIsTickerOpen(false);
       if (tfRef.current && !tfRef.current.contains(target)) setIsTfOpen(false);
-      if (groupRef.current && !groupRef.current.contains(target)) setIsGroupOpen(false);
       if (settingsRef.current && !settingsRef.current.contains(target)) setIsSettingsOpen(false);
     };
     window.addEventListener('mousedown', handleClick);
@@ -321,14 +318,15 @@ export function ChartHeader({
 
       {/* ZONE C: WINDOW & ACTION CONTROLS */}
       <div className="chart-actions">
-        {/* REFACTORED GROUP PICKER (DROPDOWN) - MOVED TO RIGHT */}
-        <div className="custom-dropdown-container" ref={groupRef}>
-          <div 
-            className={`custom-select icon-only group-select ${isGroupOpen ? 'active' : ''} ${groupColor !== 'none' ? 'group-active' : ''}`}
+        {/* GROUP: one click moves to the next color (none, red, blue, green, yellow, none). No pop-up. */}
+        <div className="custom-dropdown-container">
+          <div
+            className={`custom-select icon-only group-select ${groupColor !== 'none' ? 'group-active' : ''}`}
             title="Group"
+            role="button"
             aria-label={groupColor !== 'none' ? `Group: ${groupColor}` : 'Group: none'}
             onClick={() => {
-              setIsGroupOpen(!isGroupOpen);
+              onGroupChange && onGroupChange(nextGroupColor(groupColor));
             }}
           >
             <span
@@ -336,35 +334,6 @@ export function ChartHeader({
               style={groupColor !== 'none' ? { backgroundColor: BORDER_COLORS[groupColor] } : undefined}
             />
           </div>
-
-          {isGroupOpen && (
-            <div className="dropdown-menu" style={{minWidth: '120px', left: 'auto', right: 0}}>
-              <div className="dropdown-items">
-                {(['red', 'blue', 'green', 'yellow', 'none'] as GroupColor[]).map(color => (
-                  <div 
-                    key={color} 
-                    className={`dropdown-item ${color === groupColor ? 'selected' : ''}`}
-                    onClick={() => {
-                      onGroupChange && onGroupChange(color);
-                      setIsGroupOpen(false);
-                    }}
-                  >
-                    <div style={{display: 'flex', alignItems: 'center', gap: '10px'}}>
-                      <div 
-                        style={{ 
-                          width: '10px', 
-                          height: '10px', 
-                          borderRadius: '50%', 
-                          backgroundColor: color === 'none' ? '#555' : BORDER_COLORS[color as Exclude<GroupColor, 'none'>] 
-                        }} 
-                      />
-                      <span>{color.charAt(0).toUpperCase() + color.slice(1)}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
         <button className="btn-icon" onClick={onToggleMaximize} title={isMaximized ? "Minimize" : "Maximize"}>
