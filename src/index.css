@@ -2365,6 +2365,20 @@ button.alert-side-tag:hover {
 .settings-section + .settings-section { padding-top: 12px; border-top: 1px solid var(--border-color); }
 .settings-section h3 { margin: 0; font-size: 0.72rem; font-weight: 700; color: var(--text-primary); }
 .settings-label { font-size: 0.64rem; color: #94a3b8; }
+.settings-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+}
+.settings-switch .switch-track { display: block; flex-shrink: 0; }
+.settings-switch .switch-thumb { display: block; }
 .settings-note { margin: 0; font-size: 0.62rem; color: #64748b; line-height: 1.4; }
 .settings-group { display: flex; flex-direction: column; gap: 6px; }
 .settings-group-title { font-size: 0.68rem; font-weight: 600; color: #cbd5e1; }
