@@ -1,9 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Maximize2, Minimize2, Search, ChevronDown, Clock, Minus, Square, Trash2, Settings } from 'lucide-react';
+import { Maximize2, Minimize2, Minus, Square, Trash2, Settings } from 'lucide-react';
 import { BORDER_COLORS, DrawType, GroupColor, Timeframe } from '../types';
 import { useTradeStore } from '../store/useTradeStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
 import { useSettingsStore } from '../store/useSettingsStore';
+
+/** Short TradingView-style label for a timeframe: 1m, 5m, 1h, D. */
+export function timeframeLabel(tf: Timeframe): string {
+  if (tf === '1D') return 'D';
+  if (tf === '1H') return '1h';
+  return tf.replace('min', 'm');
+}
 
 interface ChartHeaderProps {
   ticker: string;
@@ -65,13 +72,6 @@ export function ChartHeader({
 
   const filteredTickers = watchlistSymbols.filter(t => t.toLowerCase().includes(tickerSearch.toLowerCase()));
 
-  const GROUP_RGB: Record<Exclude<GroupColor, 'none'>, string> = {
-    red: '239, 83, 80',
-    blue: '66, 165, 245',
-    green: '38, 166, 154',
-    yellow: '255, 202, 40'
-  };
-
   return (
     <div className="chart-header" onClick={() => onSelect?.()}>
       <div className="chart-controls">
@@ -80,13 +80,12 @@ export function ChartHeader({
         <div className="custom-dropdown-container" ref={tickerRef}>
           <div 
             className={`custom-select ${isTickerOpen ? 'active' : ''}`} 
+            title="Symbol"
             onClick={() => {
               setIsTickerOpen(!isTickerOpen);
             }}
           >
-            <Search size={14} className="text-secondary header-optional-icon" />
-            <span className="header-ticker" style={{fontWeight: '700'}}>{ticker}</span>
-            <ChevronDown size={14} className="text-secondary header-chevron" />
+            <span className="header-ticker">{ticker}</span>
           </div>
           
           {isTickerOpen && (
@@ -132,13 +131,12 @@ export function ChartHeader({
         <div className="custom-dropdown-container" ref={tfRef}>
           <div 
             className={`custom-select ${isTfOpen ? 'active' : ''}`} 
+            title="Timeframe"
             onClick={() => {
               setIsTfOpen(!isTfOpen);
             }}
           >
-            <Clock size={14} className="text-secondary header-optional-icon" />
-            <span>{timeframe.replace('min', 'm')}</span>
-            <ChevronDown size={14} className="text-secondary header-chevron" />
+            <span className="header-timeframe">{timeframeLabel(timeframe)}</span>
           </div>
           
           {isTfOpen && (
@@ -153,13 +151,15 @@ export function ChartHeader({
                       setIsTfOpen(false);
                     }}
                   >
-                    {tf.replace('min', 'm')}
+                    {timeframeLabel(tf)}
                   </div>
                 ))}
               </div>
             </div>
           )}
         </div>
+
+        <span className="header-divider" aria-hidden="true" />
 
         {/* ZONE B: SETTINGS DROPDOWN (ICON ONLY) */}
         <div className="custom-dropdown-container" ref={settingsRef}>
@@ -170,8 +170,7 @@ export function ChartHeader({
             }}
             title="Settings & Tools"
           >
-            <Settings size={16} className={isSettingsOpen || isDrawingMode ? 'text-primary' : 'text-secondary'} />
-            <ChevronDown size={12} className="text-secondary header-chevron" style={{marginLeft: '-2px'}} />
+            <Settings size={15} />
           </div>
 
           {isSettingsOpen && (
@@ -325,28 +324,17 @@ export function ChartHeader({
         {/* REFACTORED GROUP PICKER (DROPDOWN) - MOVED TO RIGHT */}
         <div className="custom-dropdown-container" ref={groupRef}>
           <div 
-            className={`custom-select group-select ${isGroupOpen ? 'active' : ''} ${groupColor !== 'none' ? 'group-active' : ''}`}
+            className={`custom-select icon-only group-select ${isGroupOpen ? 'active' : ''} ${groupColor !== 'none' ? 'group-active' : ''}`}
             title="Group"
+            aria-label={groupColor !== 'none' ? `Group: ${groupColor}` : 'Group: none'}
             onClick={() => {
               setIsGroupOpen(!isGroupOpen);
             }}
-            style={{
-              // @ts-ignore
-              '--group-color': groupColor !== 'none' ? BORDER_COLORS[groupColor] : 'transparent',
-              // @ts-ignore
-              '--group-rgb': groupColor !== 'none' ? GROUP_RGB[groupColor] : '0,0,0'
-            }}
           >
-            <div 
-              style={{ 
-                width: '8px', 
-                height: '8px', 
-                borderRadius: '50%', 
-                backgroundColor: groupColor !== 'none' ? BORDER_COLORS[groupColor] : '#555' 
-              }} 
+            <span
+              className={`group-dot ${groupColor === 'none' ? 'is-empty' : ''}`}
+              style={groupColor !== 'none' ? { backgroundColor: BORDER_COLORS[groupColor] } : undefined}
             />
-            <span className="header-group-label" style={{fontWeight: '600'}}>Group</span>
-            <ChevronDown size={14} className="text-secondary header-chevron" />
           </div>
 
           {isGroupOpen && (
@@ -379,9 +367,9 @@ export function ChartHeader({
           )}
         </div>
 
-         <button className="btn-icon" onClick={onToggleMaximize} title={isMaximized ? "Minimize" : "Maximize"}>
-           {isMaximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-         </button>
+        <button className="btn-icon" onClick={onToggleMaximize} title={isMaximized ? "Minimize" : "Maximize"}>
+          {isMaximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+        </button>
       </div>
     </div>
 
