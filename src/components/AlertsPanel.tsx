@@ -1,12 +1,100 @@
 import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
-import { useAlertStore, Alert, alertSide, type PriceSide } from '../store/useAlertStore';
+import {
+  useAlertStore,
+  Alert,
+  alertSide,
+  alertRepeat,
+  alertCrossing,
+  type PriceSide,
+  type AlertRepeat,
+  type AlertCrossing,
+} from '../store/useAlertStore';
 import { useWorkspaceStore, selectEffectiveTicker } from '../store/useWorkspaceStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { usePrecisionLookup } from '../hooks/usePricePrecision';
 import { formatLevel } from '../lib/pricePrecision';
 
 const SIDES: PriceSide[] = ['bid', 'ask'];
+
+const REPEATS: { value: AlertRepeat; label: string; tip: string }[] = [
+  { value: 'once', label: 'Once', tip: 'Fire on the first cross, then move to Fired' },
+  { value: 'every', label: 'Every time', tip: 'Fire on every cross (at most once a minute) and stay active' },
+];
+
+const CROSSINGS: { value: AlertCrossing; label: string; tip: string }[] = [
+  { value: 'both', label: 'Both', tip: 'Fire when the price crosses the level either way' },
+  { value: 'up', label: '↑ Up', tip: 'Fire only when the price crosses the level going up' },
+  { value: 'down', label: '↓ Down', tip: 'Fire only when the price crosses the level going down' },
+];
+
+const nextOf = <T,>(list: T[], v: T): T => list[(list.indexOf(v) + 1) % list.length];
+
+/**
+ * Fires and Direction tags on an active alert row. Each click moves to the next
+ * choice (Once -> Every; Both -> Up -> Down). Changing them never fires the alert.
+ */
+const RuleTags: React.FC<{ alert: Alert }> = ({ alert }) => {
+  const setAlertRepeat = useAlertStore((s) => s.setAlertRepeat);
+  const setAlertCrossing = useAlertStore((s) => s.setAlertCrossing);
+  const repeat = alertRepeat(alert);
+  const crossing = alertCrossing(alert);
+  const r = REPEATS.find((x) => x.value === repeat)!;
+  const c = CROSSINGS.find((x) => x.value === crossing)!;
+  const count = alert.fireCount ?? 0;
+  return (
+    <span className="alert-rule-tags">
+      <button
+        type="button"
+        className={`alert-rule-tag${repeat === 'every' ? ' is-on' : ''}`}
+        data-testid="alert-repeat"
+        title={`${r.tip}. Click to change.`}
+        aria-label={`Alert ${alert.epic} fires ${r.label.toLowerCase()}; change`}
+        onClick={() => setAlertRepeat(alert.id, nextOf(REPEATS.map((x) => x.value), repeat))}
+      >
+        {repeat === 'every' ? `Every${count > 0 ? ` · ${count}×` : ''}` : 'Once'}
+      </button>
+      <button
+        type="button"
+        className={`alert-rule-tag${crossing !== 'both' ? ' is-on' : ''}`}
+        data-testid="alert-crossing"
+        title={`${c.tip}. Click to change.`}
+        aria-label={`Alert ${alert.epic} direction ${crossing}; change`}
+        onClick={() => setAlertCrossing(alert.id, nextOf(CROSSINGS.map((x) => x.value), crossing))}
+      >
+        {crossing === 'both' ? '↕ Both' : c.label}
+      </button>
+    </span>
+  );
+};
+
+/** A row of buttons where one is picked (Bid | Ask, Once | Every time, ...). */
+function Segmented<T extends string>(props: {
+  label: string;
+  options: { value: T; label: string; tip: string }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="alerts-new-field">
+      <span className="alerts-field-label">{props.label}</span>
+      <div className="alert-side-switch" role="group" aria-label={props.label}>
+        {props.options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            className={`alert-side-option${props.value === o.value ? ' is-active' : ''}`}
+            aria-pressed={props.value === o.value}
+            title={o.tip}
+            onClick={() => props.onChange(o.value)}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /**
  * BID or ASK tag on an alert row: which price the alert watches. On an active
@@ -55,6 +143,10 @@ export const AlertsPanel: React.FC = () => {
   const openRequestId = useAlertStore((s) => s.openRequestId);
   const defaultSide = useAlertStore((s) => s.defaultSide);
   const setDefaultSide = useAlertStore((s) => s.setDefaultSide);
+  const defaultRepeat = useAlertStore((s) => s.defaultRepeat);
+  const setDefaultRepeat = useAlertStore((s) => s.setDefaultRepeat);
+  const defaultCrossing = useAlertStore((s) => s.defaultCrossing);
+  const setDefaultCrossing = useAlertStore((s) => s.setDefaultCrossing);
   const prices = usePriceStore((s) => s.prices);
 
   const chartId = useWorkspaceStore((s) => s.selectedId) ?? '0';
@@ -91,7 +183,7 @@ export const AlertsPanel: React.FC = () => {
     e?.preventDefault();
     if (!canCreate) return;
     // Watches the side picked on the Bid | Ask switch; the reference is that side's live price.
-    addAlert(targetEpic, level, undefined, defaultSide);
+    addAlert(targetEpic, level, undefined, defaultSide, { repeat: defaultRepeat, crossing: defaultCrossing });
     resetForm();
   };
 
@@ -125,7 +217,14 @@ export const AlertsPanel: React.FC = () => {
     const side = alertSide(a);
     let toGo = '';
     let toGoTitle = `Fires when the ${side} reaches ${levelText}`;
-    if (now !== undefined && now !== a.targetPrice) {
+    const crossing = alertCrossing(a);
+    if (now !== undefined && crossing === 'up' && now >= a.targetPrice) {
+      toGo = '↓ dip below first';
+      toGoTitle = `Up only: the ${side} must go below ${levelText}, then cross it going up`;
+    } else if (now !== undefined && crossing === 'down' && now <= a.targetPrice) {
+      toGo = '↑ rise above first';
+      toGoTitle = `Down only: the ${side} must go above ${levelText}, then cross it going down`;
+    } else if (now !== undefined && now !== a.targetPrice) {
       const verb = now < a.targetPrice ? 'rise' : 'fall';
       // As many decimals as the level shows, so a typed 180.1234 isn't rounded away.
       const gapPrecision = Math.max(precision, (levelText.split('.')[1] ?? '').length);
@@ -138,6 +237,7 @@ export const AlertsPanel: React.FC = () => {
         <td className="alerts-sym">{a.epic}</td>
         <td className="alerts-num">{levelText}</td>
         <td><SideTag alert={a} /></td>
+        <td><RuleTags alert={a} /></td>
         <td className="alerts-num alerts-dim">{now !== undefined ? now.toFixed(precision) : '—'}</td>
         <td className="alerts-num alerts-dim" title={toGoTitle} data-testid="alert-to-go">{toGo || '—'}</td>
         <td className="alerts-act">{deleteButton(a, levelText)}</td>
@@ -151,7 +251,14 @@ export const AlertsPanel: React.FC = () => {
     const arrow = a.direction === 'down' ? '↓' : '↑';
     return (
       <tr key={a.id} data-testid="alert-row" className="alert-row is-fired">
-        <td className="alerts-sym">{a.epic}</td>
+        <td className="alerts-sym">
+          {a.epic}
+          {a.sourceId && (
+            <span className="alerts-repeat-mark" title="From an alert that fires every time (still active)">
+              {' '}↻
+            </span>
+          )}
+        </td>
         <td className="alerts-num">{levelText}</td>
         <td><SideTag alert={a} /></td>
         <td className="alerts-num">
@@ -213,6 +320,8 @@ export const AlertsPanel: React.FC = () => {
           ))}
         </div>
         </div>
+        <Segmented label="Fires" options={REPEATS} value={defaultRepeat} onChange={setDefaultRepeat} />
+        <Segmented label="Direction" options={CROSSINGS} value={defaultCrossing} onChange={setDefaultCrossing} />
         <div className="alerts-new-row">
           <button type="submit" disabled={!canCreate} className="alerts-create">
             Create Alert
@@ -238,6 +347,7 @@ export const AlertsPanel: React.FC = () => {
                 <th>Symbol</th>
                 <th>Level</th>
                 <th title="Which price fires the alert. Click a tag to switch.">Watches</th>
+                <th title="How often and which way. Click a tag to change it.">Fires</th>
                 <th>Now</th>
                 <th>To trigger</th>
                 <th aria-label="Delete" />

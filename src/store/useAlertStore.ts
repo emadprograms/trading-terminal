@@ -18,6 +18,16 @@ import { wsManager } from '../lib/ws-manager';
  * alert, or switching its side, never fires it. A reference exactly at the
  * level is not a side, so nothing fires until the price has been seen on one
  * side and then reaches the other.
+ *
+ * FIRES: 'once' (default) marks the alert triggered on its first matching cross.
+ * 'every' keeps it active: each matching cross adds a fired record (its own row
+ * in the Fired list) and alerts again, but not within ALERT_REPEAT_COOLDOWN_MS of
+ * the last time, so a price wobbling on the line doesn't flood the user.
+ *
+ * DIRECTION: 'both' (default) fires on any cross. 'up' fires only when the price
+ * crosses from below the level to at or above it, 'down' only from above to at
+ * or below. A cross the other way just moves the reference, so the alert stays
+ * armed for the next cross in its direction.
  */
 
 export type PriceSide = 'bid' | 'ask';
@@ -26,6 +36,23 @@ export type PriceSide = 'bid' | 'ask';
 export const alertSide = (a: { side?: PriceSide }): PriceSide => (a.side === 'ask' ? 'ask' : 'bid');
 
 export type CrossDirection = 'up' | 'down';
+
+/** How often an alert fires: on the first cross, or on every cross. */
+export type AlertRepeat = 'once' | 'every';
+/** Which crosses fire an alert. */
+export type AlertCrossing = 'both' | 'up' | 'down';
+
+/** Minimum time between two alerts from one 'every' alert. */
+export const ALERT_REPEAT_COOLDOWN_MS = 60_000;
+/** Fired records kept per 'every' alert; older ones are dropped. */
+export const ALERT_REPEAT_HISTORY = 50;
+
+export const alertRepeat = (a: { repeat?: AlertRepeat }): AlertRepeat => (a.repeat === 'every' ? 'every' : 'once');
+export const alertCrossing = (a: { crossing?: AlertCrossing }): AlertCrossing =>
+  a.crossing === 'up' || a.crossing === 'down' ? a.crossing : 'both';
+
+const isRepeat = (v: unknown): v is AlertRepeat => v === 'once' || v === 'every';
+const isCrossing = (v: unknown): v is AlertCrossing => v === 'both' || v === 'up' || v === 'down';
 
 export interface Alert {
   id: string;
@@ -40,6 +67,15 @@ export interface Alert {
   triggeredAt?: number;
   triggerPrice?: number;
   direction?: CrossDirection;
+  /** Fires once (default, also when missing) or on every cross. */
+  repeat?: AlertRepeat;
+  /** Which crosses fire it; missing means both. */
+  crossing?: AlertCrossing;
+  /** 'every' alerts: when it last fired, and how many times. */
+  lastFiredAt?: number;
+  fireCount?: number;
+  /** Fired record of an 'every' alert: the id of the alert that is still active. */
+  sourceId?: string;
 }
 
 export interface AlertTriggeredDetail {
@@ -54,7 +90,22 @@ interface AlertStore {
   alerts: Alert[];
   /** Returns the created alert, or null when epic/level are invalid. Never fires.
    *  `side` defaults to `defaultSide`; `referencePrice` is a price on that side. */
-  addAlert: (epic: string, targetPrice: number, referencePrice?: number | null, side?: PriceSide) => Alert | null;
+  addAlert: (
+    epic: string,
+    targetPrice: number,
+    referencePrice?: number | null,
+    side?: PriceSide,
+    options?: { repeat?: AlertRepeat; crossing?: AlertCrossing },
+  ) => Alert | null;
+  /** Change how often an active alert fires. Never fires it. */
+  setAlertRepeat: (id: string, repeat: AlertRepeat) => void;
+  /** Change which crosses fire an active alert. Never fires it. */
+  setAlertCrossing: (id: string, crossing: AlertCrossing) => void;
+  /** Fires and Direction for new alerts: the ones picked last in the form. Persisted. */
+  defaultRepeat: AlertRepeat;
+  defaultCrossing: AlertCrossing;
+  setDefaultRepeat: (repeat: AlertRepeat) => void;
+  setDefaultCrossing: (crossing: AlertCrossing) => void;
   /** Switch an active alert between bid and ask. Never fires it. Also becomes the default. */
   setAlertSide: (id: string, side: PriceSide) => void;
   /** Side new alerts watch: the one the user picked last. Persisted. */
@@ -97,6 +148,8 @@ export const useAlertStore = create<AlertStore>()(
     (set, get) => ({
       alerts: [],
       defaultSide: 'bid',
+      defaultRepeat: 'once',
+      defaultCrossing: 'both',
       prefilledPrice: null,
       prefilledEpic: null,
       openRequestId: 0,
@@ -132,6 +185,32 @@ export const useAlertStore = create<AlertStore>()(
         if (get().defaultSide !== side) set({ defaultSide: side });
       },
 
+      setDefaultRepeat: (repeat) => {
+        if (!isRepeat(repeat)) return;
+        if (get().defaultRepeat !== repeat) set({ defaultRepeat: repeat });
+      },
+
+      setDefaultCrossing: (crossing) => {
+        if (!isCrossing(crossing)) return;
+        if (get().defaultCrossing !== crossing) set({ defaultCrossing: crossing });
+      },
+
+      setAlertRepeat: (id, repeat) => {
+        if (!isRepeat(repeat)) return;
+        set((state) => ({
+          alerts: state.alerts.map((a) => (a.id === id && !a.triggered && alertRepeat(a) !== repeat ? { ...a, repeat } : a)),
+        }));
+      },
+
+      setAlertCrossing: (id, crossing) => {
+        if (!isCrossing(crossing)) return;
+        set((state) => ({
+          alerts: state.alerts.map((a) =>
+            a.id === id && !a.triggered && alertCrossing(a) !== crossing ? { ...a, crossing } : a,
+          ),
+        }));
+      },
+
       setAlertSide: (id, side) => {
         if (side !== 'bid' && side !== 'ask') return;
         set((state) => ({
@@ -144,7 +223,7 @@ export const useAlertStore = create<AlertStore>()(
         }));
       },
 
-      addAlert: (epic, targetPrice, referencePrice, side) => {
+      addAlert: (epic, targetPrice, referencePrice, side, options) => {
         const symbol = (epic || '').trim();
         if (!symbol || !isPrice(targetPrice)) return null;
 
@@ -156,6 +235,8 @@ export const useAlertStore = create<AlertStore>()(
           epic: symbol,
           targetPrice,
           side: alertSideValue,
+          repeat: isRepeat(options?.repeat) ? options!.repeat : get().defaultRepeat,
+          crossing: isCrossing(options?.crossing) ? options!.crossing : get().defaultCrossing,
           createdAt: Date.now(),
           lastPrice: reference,
           triggered: false,
@@ -175,6 +256,7 @@ export const useAlertStore = create<AlertStore>()(
       evaluatePrice: (epic, bid, ask) => {
         const fired: Alert[] = [];
         let changed = false;
+        const now = Date.now();
 
         const next = get().alerts.map((alert) => {
           if (alert.triggered || alert.epic !== epic) return alert;
@@ -186,17 +268,47 @@ export const useAlertStore = create<AlertStore>()(
             const prevSide = Math.sign(prev - alert.targetPrice);
             const currSide = Math.sign(price - alert.targetPrice);
             if (prevSide !== 0 && currSide !== prevSide) {
-              const triggered: Alert = {
-                ...alert,
-                lastPrice: price,
-                triggered: true,
-                triggeredAt: Date.now(),
-                triggerPrice: price,
-                direction: prevSide < 0 ? 'up' : 'down',
-              };
-              fired.push(triggered);
-              changed = true;
-              return triggered;
+              const direction: CrossDirection = prevSide < 0 ? 'up' : 'down';
+              const crossing = alertCrossing(alert);
+              const wanted = crossing === 'both' || crossing === direction;
+              const cooling =
+                alertRepeat(alert) === 'every' &&
+                alert.lastFiredAt !== undefined &&
+                now - alert.lastFiredAt < ALERT_REPEAT_COOLDOWN_MS;
+
+              if (wanted && !cooling) {
+                changed = true;
+                if (alertRepeat(alert) === 'once') {
+                  const triggered: Alert = {
+                    ...alert,
+                    lastPrice: price,
+                    triggered: true,
+                    triggeredAt: now,
+                    triggerPrice: price,
+                    direction,
+                  };
+                  fired.push(triggered);
+                  return triggered;
+                }
+                // 'every': stays active; the firing gets its own record in the Fired list.
+                const still: Alert = {
+                  ...alert,
+                  lastPrice: price,
+                  lastFiredAt: now,
+                  fireCount: (alert.fireCount ?? 0) + 1,
+                  triggerPrice: price,
+                  direction,
+                };
+                fired.push({
+                  ...still,
+                  id: newId(),
+                  sourceId: alert.id,
+                  triggered: true,
+                  triggeredAt: now,
+                });
+                return still;
+              }
+              // Wrong direction, or too soon after the last alert: just move the reference.
             }
           }
 
@@ -207,8 +319,19 @@ export const useAlertStore = create<AlertStore>()(
 
         if (!changed) return;
 
+        const records = fired.filter((a) => a.sourceId);
+        let alerts = records.length ? [...next, ...records] : next;
+        // Keep the newest ALERT_REPEAT_HISTORY fired records per repeating alert.
+        for (const sourceId of new Set(records.map((r) => r.sourceId!))) {
+          const mine = alerts.filter((a) => a.sourceId === sourceId);
+          if (mine.length > ALERT_REPEAT_HISTORY) {
+            const drop = new Set(mine.slice(0, mine.length - ALERT_REPEAT_HISTORY).map((a) => a.id));
+            alerts = alerts.filter((a) => !drop.has(a.id));
+          }
+        }
+
         // State first, so listeners of the event observe the triggered alert.
-        set({ alerts: next });
+        set({ alerts });
 
         if (typeof window !== 'undefined') {
           for (const alert of fired) {
@@ -220,13 +343,21 @@ export const useAlertStore = create<AlertStore>()(
     }),
     {
       name: 'price-alerts',
-      version: 2,
+      version: 3,
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ alerts: state.alerts, defaultSide: state.defaultSide }),
+      partialize: (state) => ({
+        alerts: state.alerts,
+        defaultSide: state.defaultSide,
+        defaultRepeat: state.defaultRepeat,
+        defaultCrossing: state.defaultCrossing,
+      }),
       // v1 had no sides: its alerts keep watching the bid (alertSide), and new ones start on bid.
+      // v2 had no Fires or Direction: old alerts fire once on any cross (alertRepeat, alertCrossing).
       migrate: (persisted: any) => ({
         alerts: Array.isArray(persisted?.alerts) ? persisted.alerts : [],
         defaultSide: persisted?.defaultSide === 'ask' ? 'ask' : 'bid',
+        defaultRepeat: isRepeat(persisted?.defaultRepeat) ? persisted.defaultRepeat : 'once',
+        defaultCrossing: isCrossing(persisted?.defaultCrossing) ? persisted.defaultCrossing : 'both',
       }),
     },
   ),

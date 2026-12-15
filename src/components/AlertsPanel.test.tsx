@@ -183,12 +183,13 @@ describe('AlertsPanel - layout', () => {
     useAlertStore.getState().addAlert('EURUSD', 1.1, undefined, 'ask');
     render(<AlertsPanel />);
     const headers = Array.from(document.querySelectorAll('.alerts-table th')).map((th) => th.textContent);
-    expect(headers.slice(0, 5)).toEqual(['Symbol', 'Level', 'Watches', 'Now', 'To trigger']);
+    expect(headers.slice(0, 6)).toEqual(['Symbol', 'Level', 'Watches', 'Fires', 'Now', 'To trigger']);
     const cells = Array.from(screen.getByTestId('alert-row').querySelectorAll('td')).map((td) => td.textContent);
     expect(cells[0]).toBe('EURUSD');
     expect(cells[2]).toBe('ASK');
-    expect(cells[3]).toMatch(/^1\.0952/); // the ask, since this alert watches the ask
-    expect(cells[4]).toMatch(/^↑ rise 0\.0048/);
+    expect(cells[3]).toBe('Once↕ Both');
+    expect(cells[4]).toMatch(/^1\.0952/); // the ask, since this alert watches the ask
+    expect(cells[5]).toMatch(/^↑ rise 0\.0048/);
   });
 
   it('a level below the price says it has to fall', () => {
@@ -234,3 +235,73 @@ describe('AlertsPanel - layout', () => {
   });
 });
 
+
+describe('AlertsPanel - Fires and Direction', () => {
+  beforeEach(() => {
+    cleanup();
+    useAlertStore.setState({
+      alerts: [],
+      defaultSide: 'bid',
+      defaultRepeat: 'once',
+      defaultCrossing: 'both',
+      prefilledPrice: null,
+      prefilledEpic: null,
+      chartEpics: { '0': 'EURUSD' },
+    });
+    usePriceStore.setState({ prices: {} });
+    usePriceStore.getState().updatePrice('EURUSD', 1.095, 1.0952, 1);
+  });
+
+  it('new alerts default to Once and Both', () => {
+    render(<AlertsPanel />);
+    const fires = screen.getByRole('group', { name: 'Fires' });
+    const direction = screen.getByRole('group', { name: 'Direction' });
+    expect(within(fires).getByRole('button', { name: 'Once' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(direction).getByRole('button', { name: 'Both' })).toHaveAttribute('aria-pressed', 'true');
+    createAt('1.1');
+    expect(useAlertStore.getState().alerts[0]).toMatchObject({ repeat: 'once', crossing: 'both' });
+  });
+
+  it('the form switches set Fires and Direction on the new alert and are remembered', () => {
+    render(<AlertsPanel />);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Fires' })).getByRole('button', { name: 'Every time' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Direction' })).getByRole('button', { name: '↓ Down' }));
+    createAt('1.09');
+    expect(useAlertStore.getState().alerts[0]).toMatchObject({ repeat: 'every', crossing: 'down' });
+    expect(useAlertStore.getState()).toMatchObject({ defaultRepeat: 'every', defaultCrossing: 'down' });
+  });
+
+  it('row tags change an active alert: Once -> Every, Both -> Up -> Down -> Both', () => {
+    useAlertStore.getState().addAlert('EURUSD', 1.1);
+    render(<AlertsPanel />);
+    const repeat = screen.getByTestId('alert-repeat');
+    const crossing = screen.getByTestId('alert-crossing');
+    fireEvent.click(repeat);
+    expect(useAlertStore.getState().alerts[0].repeat).toBe('every');
+    expect(screen.getByTestId('alert-repeat').textContent).toBe('Every');
+    fireEvent.click(crossing);
+    expect(useAlertStore.getState().alerts[0].crossing).toBe('up');
+    fireEvent.click(screen.getByTestId('alert-crossing'));
+    expect(useAlertStore.getState().alerts[0].crossing).toBe('down');
+    fireEvent.click(screen.getByTestId('alert-crossing'));
+    expect(useAlertStore.getState().alerts[0].crossing).toBe('both');
+  });
+
+  it('says the price has to go the other side first when the direction needs it', () => {
+    useAlertStore.getState().addAlert('EURUSD', 1.09, undefined, 'bid', { crossing: 'up' });
+    render(<AlertsPanel />);
+    expect(screen.getByTestId('alert-to-go').textContent).toBe('↓ dip below first');
+  });
+
+  it('a repeating alert stays active, shows its count and lists each firing under Fired', () => {
+    useAlertStore.getState().addAlert('EURUSD', 1.1, 1.09, 'bid', { repeat: 'every' });
+    act(() => useAlertStore.getState().evaluatePrice('EURUSD', 1.101));
+    render(<AlertsPanel />);
+    const active = screen.getByRole('region', { name: 'Active alerts' });
+    const fired = screen.getByRole('region', { name: 'Fired alerts' });
+    expect(within(active).getAllByTestId('alert-row')).toHaveLength(1);
+    expect(within(active).getByTestId('alert-repeat').textContent).toBe('Every · 1×');
+    expect(within(fired).getAllByTestId('alert-row')).toHaveLength(1);
+    expect(within(fired).getByText('↻')).toBeInTheDocument();
+  });
+});
