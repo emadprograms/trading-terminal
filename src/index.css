@@ -1196,11 +1196,27 @@ select:focus, input:focus {
   color: #fff;
   font-family: 'Inter', system-ui, sans-serif;
   transition: opacity 0.15s ease;
-  /* Near solid behind the order controls only, so SL, TP, prices and size read clearly over the candles. */
-  height: 28px;
-  padding: 0 4px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
+  position: relative;
+  isolation: isolate;
+}
+
+/* The bar darkens smoothly toward the order controls and fades back after them, still see-through
+   (about 80% at the middle with the bar's own 55%), so TP, SL, prices and size read over candles. */
+.trade-controls::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: -56px;
+  right: -20px;
+  height: 32px;
+  transform: translateY(-50%);
+  background: linear-gradient(to right,
+    transparent 0%,
+    color-mix(in srgb, var(--bg-card) 55%, transparent) 35%,
+    color-mix(in srgb, var(--bg-card) 55%, transparent) 82%,
+    transparent 100%);
+  pointer-events: none;
 }
 
 .trade-controls.is-executing .trade-ticket {
