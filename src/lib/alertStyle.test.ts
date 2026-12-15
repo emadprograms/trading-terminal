@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { priceLabelBox } from './alertStyle';
+import { priceLabelBox, ALERT_COLOR, ALERT_LINE_COLOR, ALERT_LINE_OPACITY } from './alertStyle';
 
 // Expected boxes worked out from lightweight-charts 4.2 PriceAxisViewRenderer
 // with the chart's 11px font.
@@ -20,3 +20,13 @@ describe('priceLabelBox (where the price axis label is drawn)', () => {
     expect(box.top * 1.5).toBeCloseTo(139, 9);
   });
 });
+
+describe('alert line colour', () => {
+  it('is the alert orange at the line opacity', () => {
+    const hex = ALERT_COLOR.slice(1);
+    const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    expect(ALERT_LINE_COLOR).toBe(`rgba(${r}, ${g}, ${b}, ${ALERT_LINE_OPACITY})`);
+    expect(ALERT_LINE_OPACITY).toBeLessThan(1);
+  });
+});
+

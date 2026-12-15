@@ -39,10 +39,11 @@ describe('useChartAlerts', () => {
     useAlertStore.setState({ alerts: [alert({})] });
     renderHook(() => useChartAlerts({ ticker: 'AAPL', priceSeriesRef }));
 
-    // Dull orange, 2px with long dashes (LargeDashed), not a thin dotted line.
+    // Dull orange at half opacity, 2px with long dashes (LargeDashed); solid axis label.
     expect(mockSeries.createPriceLine).toHaveBeenCalledWith(expect.objectContaining({
       price: 150,
-      color: '#b06d2a',
+      color: 'rgba(176, 109, 42, 0.5)',
+      axisLabelColor: '#b06d2a',
       lineWidth: 2,
       lineStyle: 3,
     }));
