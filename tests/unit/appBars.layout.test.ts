@@ -68,6 +68,17 @@ describe('top bar and bottom bar stay on one line', () => {
     expect(merged('.layout-picker-menu').position).toBe('fixed');
   });
 
+  it('the Online dot shows its word on hover, inside the bar (a pop-up above it would be clipped)', () => {
+    expect(merged('.bottom-bar').overflow).toBe('hidden');
+    const hidden = merged('.connection-label');
+    expect(hidden['max-width']).toBe('0');
+    expect(hidden.opacity).toBe('0');
+    const shown = merged('.connection-status:hover .connection-label');
+    expect(shown.opacity).toBe('1');
+    expect(shown['max-width']).not.toBe('0');
+    expect(shown.position).toBeUndefined();
+  });
+
   it('has no left sidebar styles left', () => {
     expect(declarations('.sidebar')).toHaveLength(0);
   });
