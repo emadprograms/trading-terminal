@@ -211,7 +211,7 @@ describe('alerts panel', () => {
     quote('USDCHF', 0.882, 0.8822, 2);
 
     fireEvent.change(document.querySelector('input[name="alertPrice"]')!, { target: { value: '0.9' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create Alert' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
 
     expect(screen.getByTestId('alert-target-epic').parentElement).toHaveTextContent('bid 0.88200');
     const cells = Array.from(screen.getByTestId('alert-row').querySelectorAll('td')).map((td) => td.textContent);

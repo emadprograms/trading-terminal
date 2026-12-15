@@ -64,7 +64,7 @@ test.describe('Real-Time Alerting System', () => {
 
     await page.locator('button', { hasText: 'Set Alert' }).click({ timeout: 5000 });
     await page.fill('input[name="alertPrice"]', '150');
-    await page.click('button:has-text("Create Alert")');
+    await page.click('button:has-text("Create alert")');
 
     const activeRows = page.locator('.active-alerts-list [data-testid="alert-row"]');
     await expect(activeRows).toHaveCount(1);
