@@ -54,7 +54,9 @@ describe('ChartAlertCloseButtons (bell tab on the alert line, X on hover)', () =
     const chips = markers(root);
     expect(chips).toHaveLength(2);
     expect(closeButtons(root)).toHaveLength(2);
-    expect(chips.map((c) => c.style.top)).toEqual(['500px', '400px']);
+    // Same box as each line's price label on the axis (17px tall at 1x, from y-8).
+    expect(chips.map((c) => c.style.top)).toEqual(['492px', '392px']);
+    expect(chips.map((c) => c.style.height)).toEqual(['17px', '17px']);
     expect(chips.every((c) => c.style.display === 'flex')).toBe(true);
     // One button showing a bell, no text label, flush against the 64px price axis.
     const parts = Array.from(chips[0].children);
@@ -135,7 +137,7 @@ describe('ChartAlertCloseButtons (bell tab on the alert line, X on hover)', () =
     });
     const chips = markers(root);
     expect(chips).toHaveLength(1);
-    expect(chips[0].style.top).toBe('550px');
+    expect(chips[0].style.top).toBe('542px');
     expect(chips[0].style.display).toBe('flex');
   });
 
@@ -166,8 +168,8 @@ describe('ChartAlertCloseButtons (bell tab on the alert line, X on hover)', () =
     const { root } = renderButtons('EURUSD');
     const btn = closeButtons(root)[0];
     expect(btn.style.width).toBe('22px');
-    expect(btn.style.height).toBe('16px');
-    expect(btn.style.borderRadius).toBe('8px 0 0 8px');
+    expect(btn.style.height).toBe('100%'); // of its marker, sized to the price label
+    expect(btn.style.borderRadius).toBe('9999px 0 0 9999px');
     expect(btn.style.borderWidth).toBe('1px 0px 1px 1px');
     expect(btn.style.backgroundColor).toBe('rgb(176, 109, 42)');
   });

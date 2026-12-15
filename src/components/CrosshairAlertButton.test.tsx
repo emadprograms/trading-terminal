@@ -60,7 +60,9 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
 
     const btn = button(container.current!);
     expect(btn.style.display).toBe('flex');
-    expect(btn.style.top).toBe('120px');
+    // Same box as the crosshair's price label: 17px tall at 1x, from y-8.
+    expect(btn.style.top).toBe('112px');
+    expect(btn.style.height).toBe('17px');
     expect(priceSeriesRef.current.coordinateToPrice).toHaveBeenCalledWith(120);
   });
 
@@ -234,7 +236,7 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     // On the axis itself.
     fireEvent.mouseMove(container.current!, { clientX: 380, clientY: 130 });
     expect(btn.style.display).toBe('flex');
-    expect(btn.style.top).toBe('130px');
+    expect(btn.style.top).toBe('122px');
 
     // Back toward the middle of the chart: gone again, and a click does nothing.
     fireEvent.mouseMove(container.current!, { clientX: 150, clientY: 130 });
@@ -289,11 +291,13 @@ describe('CrosshairAlertButton (A1: listeners in production, A2: own chart ticke
     const { container } = renderCanvas('EURUSD', ref);
     const btn = button(container.current!);
     expect(btn.style.width).toBe('22px');
-    expect(btn.style.height).toBe('16px'); // height of the price axis label
-    expect(btn.style.borderRadius).toBe('8px 0 0 8px');
+    expect(btn.style.borderRadius).toBe('9999px 0 0 9999px'); // half circle at any height
     // Outline in the crosshair price label's grey, none on the axis side.
     expect(btn.style.borderColor).toBe('rgb(30, 41, 59)'); // #1e293b
     expect(btn.style.borderWidth).toBe('1px 0px 1px 1px');
-    expect(btn.querySelector('svg')!.getAttribute('width')).toBe('14');
+    // The + is the same visual size and weight as the alert tab's X.
+    const plus = btn.querySelector('svg')!;
+    expect(plus.getAttribute('width')).toBe('11');
+    expect(plus.getAttribute('stroke-width')).toBe('3.5');
   });
 });

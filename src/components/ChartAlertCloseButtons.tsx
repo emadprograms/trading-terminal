@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, X } from 'lucide-react';
 import { useAlertStore, type Alert } from '../store/useAlertStore';
-import { alertTabStyle, TAB_HEIGHT } from '../lib/alertStyle';
+import { alertTabStyle, priceLabelBox, TAB_HEIGHT } from '../lib/alertStyle';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
 
 interface ChartAlertCloseButtonsProps {
@@ -67,7 +67,10 @@ export const ChartAlertCloseButtons: React.FC<ChartAlertCloseButtonsProps> = ({ 
         const visible = y !== null && y !== undefined && Number.isFinite(y) && y >= 0 && (height === 0 || y <= height);
         chip.style.display = visible ? 'flex' : 'none';
         if (visible) {
-          chip.style.top = `${y}px`;
+          // Same box as the alert's price label on the axis.
+          const box = priceLabelBox(y);
+          chip.style.top = `${box.top}px`;
+          chip.style.height = `${box.height}px`;
           chip.style.right = right;
         }
       }
@@ -122,8 +125,7 @@ const AlertTab: React.FC<{
         position: 'absolute',
         right: `${DEFAULT_AXIS_WIDTH}px`, // set to the real axis width when placed
         top: 0,
-        transform: 'translateY(-50%)',
-        height: `${TAB_HEIGHT}px`,
+        height: `${TAB_HEIGHT}px`, // set to the price label's height when placed
         zIndex: 51, // above the '+' button when both sit on the same price
       }}
     >
@@ -141,7 +143,7 @@ const AlertTab: React.FC<{
         onMouseLeave={() => setArmed(false)}
         onFocus={() => setArmed(true)}
         onBlur={() => setArmed(false)}
-        style={{ ...alertTabStyle(), cursor: 'pointer' }}
+        style={{ ...alertTabStyle(), height: '100%', cursor: 'pointer' }}
       >
         {armed ? (
           <X size={13} strokeWidth={3} aria-hidden="true" />

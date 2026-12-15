@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { useAlertStore } from '../store/useAlertStore';
 import { useInstrumentStore, selectKnownPrecision } from '../store/useInstrumentStore';
 import type { IChartApi, ISeriesApi, MouseEventParams, Time } from 'lightweight-charts';
-import { alertTabStyle, crosshairLabelColor } from '../lib/alertStyle';
+import { alertTabStyle, crosshairLabelColor, priceLabelBox } from '../lib/alertStyle';
 
 interface CrosshairAlertButtonProps {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
@@ -153,7 +153,10 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
       }
       priceRef.current = raw as number;
       btn.style.display = 'flex';
-      btn.style.top = `${y}px`;
+      // Same box as the crosshair's price label on the axis, so the tab runs into it.
+      const box = priceLabelBox(y);
+      btn.style.top = `${box.top}px`;
+      btn.style.height = `${box.height}px`;
       btn.style.right = `${axis + AXIS_GAP}px`;
       watchCrosshair();
       // On the '+' or on the axis the chart drops its own crosshair, so we
@@ -206,13 +209,13 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
         position: 'absolute',
         right: `${DEFAULT_AXIS_WIDTH + AXIS_GAP}px`, // set to the real axis width on move
         top: 0,
-        transform: 'translateY(-50%)',
         zIndex: 50,
         cursor: 'pointer',
       }}
       title={`Set alert on ${ticker} at this price`}
     >
-      <Plus size={14} strokeWidth={3.5} style={{ flexShrink: 0 }} />
+      {/* Same visual size and line weight as the alert tab's X. */}
+      <Plus size={11} strokeWidth={3.5} style={{ flexShrink: 0 }} aria-hidden="true" />
     </button>
   );
 };
