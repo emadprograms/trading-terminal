@@ -134,21 +134,18 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                 </button>
               ))}
             </div>
-            <span className="settings-label" id="settings-show-pnl">Profit and loss in the bottom bar</span>
-            <div className="settings-seg" role="radiogroup" aria-labelledby="settings-show-pnl">
-              {[{ value: true, label: 'Show' }, { value: false, label: 'Hide' }].map((o) => (
-                <button
-                  key={o.label}
-                  type="button"
-                  role="radio"
-                  aria-checked={showPnl === o.value}
-                  className={showPnl === o.value ? 'active' : ''}
-                  onClick={() => setShowPnl(o.value)}
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showPnl}
+              className="settings-switch"
+              onClick={() => setShowPnl(!showPnl)}
+            >
+              <span className="settings-label">Profit and loss in the bottom bar</span>
+              <span className={`switch-track ${showPnl ? 'active' : ''}`} aria-hidden="true">
+                <span className="switch-thumb" />
+              </span>
+            </button>
           </section>
 
           <section className="settings-section" aria-labelledby="settings-orders">

@@ -76,13 +76,17 @@ describe('SettingsMenu', () => {
     renderMenu()
     open()
     const appearance = screen.getByRole('region', { name: 'Appearance' })
-    const group = within(appearance).getByRole('radiogroup', { name: 'Profit and loss in the bottom bar' })
-    expect(within(group).getByRole('radio', { name: 'Show' })).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(within(group).getByRole('radio', { name: 'Hide' }))
+    // One on/off switch, not a Show / Hide pair.
+    expect(within(appearance).queryByRole('radio', { name: 'Show' })).toBeNull()
+    expect(within(appearance).queryByRole('radio', { name: 'Hide' })).toBeNull()
+    const toggle = within(appearance).getByRole('switch', { name: 'Profit and loss in the bottom bar' })
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(toggle)
     expect(useWorkspaceStore.getState().showPnl).toBe(false)
-    expect(within(group).getByRole('radio', { name: 'Hide' })).toHaveAttribute('aria-checked', 'true')
-    fireEvent.click(within(group).getByRole('radio', { name: 'Show' }))
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(toggle)
     expect(useWorkspaceStore.getState().showPnl).toBe(true)
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
   })
 
   it('lists the sections in order: Account, Appearance, Orders', () => {
