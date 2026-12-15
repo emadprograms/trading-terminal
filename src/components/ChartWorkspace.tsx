@@ -2,12 +2,24 @@ import React from 'react';
 import ChartUnit from './ChartUnit';
 import ErrorBoundary from './ErrorBoundary';
 import type { Timeframe, AllDrawings, GroupColor } from '../types';
+import type { GutterMode } from '../hooks/useWorkspace';
+import {
+  DEFAULT_GRID_SPLIT,
+  GRID_GUTTERS,
+  defaultStripSizes,
+  gridBoundaryCss,
+  gridTemplate,
+  isGridLayout,
+  isStripLayout,
+  type GridSplit,
+} from '../lib/layoutSplits';
 
 interface ChartWorkspaceProps {
   layoutMode: string;
   maximizedId: number | null;
   panelSizes: Record<string, number[]>;
-  activeGutter: number | null;
+  gridSplits?: Record<string, GridSplit>;
+  activeGutter: string | null;
   tickers: string[];
   sessionTicker: string;
   drawings: AllDrawings;
@@ -21,7 +33,7 @@ interface ChartWorkspaceProps {
   onTickerChange: (chartId: number, newTicker: string) => void;
   onTimeframeChange: (chartId: number, tf: Timeframe) => void;
   onGroupChange: (chartId: number, newGroup: GroupColor) => void;
-  onPointerDown: (mode: 'v' | 'h', index: number, e: React.PointerEvent<HTMLDivElement>) => void;
+  onPointerDown: (mode: GutterMode, index: number, e: React.PointerEvent<HTMLDivElement>) => void;
   onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => void;
   onPointerEnd: () => void;
 }
@@ -30,6 +42,7 @@ export const ChartWorkspace: React.FC<ChartWorkspaceProps> = ({
   layoutMode,
   maximizedId,
   panelSizes,
+  gridSplits = {},
   activeGutter,
   tickers,
   sessionTicker,
@@ -72,7 +85,7 @@ export const ChartWorkspace: React.FC<ChartWorkspaceProps> = ({
       }
     }
 
-    const sizes = panelSizes[layoutMode] || [100 / gridCount];
+    const sizes = panelSizes[layoutMode] || defaultStripSizes(layoutMode);
     const style: React.CSSProperties = {};
     
     const effectiveMaximizedId = (maximizedId !== null && maximizedId < gridCount) ? maximizedId : null;
@@ -85,9 +98,13 @@ export const ChartWorkspace: React.FC<ChartWorkspaceProps> = ({
       style.height = '100%';
       style.zIndex = 9999;
     } else if (effectiveMaximizedId === null) {
-      const size = sizes[i] !== undefined ? sizes[i] : (100 / gridCount);
-      if (layoutMode.endsWith('v')) style.width = `${size}%`;
-      if (layoutMode.endsWith('h')) style.height = `${size}%`;
+      if (isStripLayout(layoutMode)) {
+        // Grow in proportion to its share, so the shares fill what the dividers leave.
+        const size = sizes[i] !== undefined ? sizes[i] : (100 / gridCount);
+        style.flex = `${size} 1 0px`;
+        if (layoutMode.endsWith('v')) style.minWidth = 0;
+        else style.minHeight = 0;
+      }
     } else {
       style.display = 'none';
     }
@@ -116,34 +133,107 @@ export const ChartWorkspace: React.FC<ChartWorkspaceProps> = ({
     );
   });
 
-  const isResizable = ['2v', '2h', '3v', '3h'].includes(layoutMode);
-  
+  const showDividers = maximizedId === null;
+  const gutterHandlers = (mode: GutterMode, index: number) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => onPointerDown(mode, index, e),
+    onPointerMove,
+    onPointerUp: onPointerEnd,
+    onPointerCancel: onPointerEnd,
+    onLostPointerCapture: onPointerEnd,
+  });
+  const isActive = (mode: GutterMode, index: number) => activeGutter === `${mode}-${index}`;
+
+  // Strip layouts: a divider between each pair of charts, in the flow.
+  if (isStripLayout(layoutMode)) {
+    const gutterMode: GutterMode = layoutMode.endsWith('v') ? 'v' : 'h';
+    const res: React.ReactNode[] = [];
+    charts.forEach((chart, idx) => {
+      res.push(chart);
+      if (showDividers && idx < charts.length - 1) {
+        res.push(
+          <div
+            key={`g-${idx}`}
+            data-testid={`gutter-${gutterMode}-${idx}`}
+            role="separator"
+            aria-orientation={gutterMode === 'v' ? 'vertical' : 'horizontal'}
+            aria-label="Resize charts"
+            className={`gutter gutter-${gutterMode} ${isActive(gutterMode, idx) ? 'active' : ''}`}
+            {...gutterHandlers(gutterMode, idx)}
+          >
+            <div className="gutter-line" />
+          </div>
+        );
+      }
+    });
+    return (
+      <main className={`workspace grid-${layoutMode}`} ref={workspaceRef}>
+        {res}
+      </main>
+    );
+  }
+
+  // Grid layouts: the grid tracks follow the splits, and the dividers float over the gaps
+  // (after the charts, so the charts keep their grid areas).
+  if (isGridLayout(layoutMode)) {
+    const split = gridSplits[layoutMode] ?? DEFAULT_GRID_SPLIT;
+    const spans = GRID_GUTTERS[layoutMode];
+    const colLine = gridBoundaryCss(split.col);
+    const rowLine = gridBoundaryCss(split.row);
+    // A vertical divider at the column line, running down all rows or only above/below the row line.
+    const colStyle: React.CSSProperties = {
+      left: colLine,
+      top: spans.col === 'after' ? rowLine : 0,
+      ...(spans.col === 'before' ? { height: rowLine } : { bottom: 0 }),
+    };
+    // A horizontal divider at the row line, running across all columns or only left/right of the column line.
+    const rowStyle: React.CSSProperties = {
+      top: rowLine,
+      left: spans.row === 'after' ? colLine : 0,
+      ...(spans.row === 'before' ? { width: colLine } : { right: 0 }),
+    };
+
+    return (
+      <main
+        className={`workspace grid-${layoutMode}`}
+        ref={workspaceRef}
+        style={gridTemplate(split)}
+      >
+        {charts}
+        {showDividers && (
+          <>
+            <div
+              key="g-col"
+              data-testid="gutter-col"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize charts"
+              className={`gutter gutter-v gutter-overlay ${isActive('col', 0) ? 'active' : ''}`}
+              style={colStyle}
+              {...gutterHandlers('col', 0)}
+            >
+              <div className="gutter-line" />
+            </div>
+            <div
+              key="g-row"
+              data-testid="gutter-row"
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="Resize charts"
+              className={`gutter gutter-h gutter-overlay ${isActive('row', 0) ? 'active' : ''}`}
+              style={rowStyle}
+              {...gutterHandlers('row', 0)}
+            >
+              <div className="gutter-line" />
+            </div>
+          </>
+        )}
+      </main>
+    );
+  }
+
   return (
     <main className={`workspace grid-${layoutMode}`} ref={workspaceRef}>
-      {maximizedId === null && isResizable ? (
-        (() => {
-          const res: React.ReactNode[] = [];
-          const gutterMode = layoutMode.endsWith('v') ? 'v' : 'h';
-          charts.forEach((chart, idx) => {
-            res.push(chart);
-            if (idx < charts.length - 1) {
-              res.push(
-                <div 
-                  key={`g-${idx}`}
-                  className={`gutter gutter-${gutterMode} ${activeGutter === idx ? 'active' : ''}`}
-                  onPointerDown={(e) => onPointerDown(gutterMode, idx, e)}
-                  onPointerMove={onPointerMove}
-                  onPointerUp={onPointerEnd}
-                  onLostPointerCapture={onPointerEnd}
-                >
-                  <div className="gutter-line" />
-                </div>
-              );
-            }
-          });
-          return res;
-        })()
-      ) : charts}
+      {charts}
     </main>
   );
 };
