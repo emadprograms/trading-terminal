@@ -34,7 +34,7 @@ interface SettingsMenuProps {
 /**
  * Settings button at the bottom of the left bar. The button shows DEMO or LIVE so the mode is always
  * in sight. The menu has three sections: Account (demo or live, which account), Appearance
- * (theme, profit and loss in the bottom bar) and Orders (for now one group: stop loss and take profit).
+ * (theme; bottom bar: profit and loss on or off) and Orders (for now one group: stop loss and take profit).
  */
 export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }) => {
   const [open, setOpen] = useState(false);
@@ -119,33 +119,38 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
 
           <section className="settings-section" aria-labelledby="settings-appearance">
             <h3 id="settings-appearance">Appearance</h3>
-            <span className="settings-label" id="settings-theme">Theme</span>
-            <div className="settings-seg" role="radiogroup" aria-labelledby="settings-theme">
-              {THEMES.map((t) => (
-                <button
-                  key={t.value}
-                  type="button"
-                  role="radio"
-                  aria-checked={theme === t.value}
-                  className={theme === t.value ? 'active' : ''}
-                  onClick={() => setTheme(t.value)}
-                >
-                  {t.label}
-                </button>
-              ))}
+            <div className="settings-group" role="group" aria-labelledby="settings-theme">
+              <span className="settings-group-title" id="settings-theme">Theme</span>
+              <div className="settings-seg" role="radiogroup" aria-labelledby="settings-theme">
+                {THEMES.map((t) => (
+                  <button
+                    key={t.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={theme === t.value}
+                    className={theme === t.value ? 'active' : ''}
+                    onClick={() => setTheme(t.value)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={showPnl}
-              className="settings-switch"
-              onClick={() => setShowPnl(!showPnl)}
-            >
-              <span className="settings-label">Profit and loss in the bottom bar</span>
-              <span className={`switch-track ${showPnl ? 'active' : ''}`} aria-hidden="true">
-                <span className="switch-thumb" />
-              </span>
-            </button>
+            <div className="settings-group" role="group" aria-labelledby="settings-bottom-bar">
+              <span className="settings-group-title" id="settings-bottom-bar">Bottom bar</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showPnl}
+                className="settings-switch"
+                onClick={() => setShowPnl(!showPnl)}
+              >
+                <span className="settings-switch-label">Show profit and loss</span>
+                <span className={`switch-track ${showPnl ? 'active' : ''}`} aria-hidden="true">
+                  <span className="switch-thumb" />
+                </span>
+              </button>
+            </div>
           </section>
 
           <section className="settings-section" aria-labelledby="settings-orders">
