@@ -305,3 +305,71 @@ describe('AlertsPanel - Fires and Direction', () => {
     expect(within(fired).getByText('↻')).toBeInTheDocument();
   });
 });
+
+describe('AlertsPanel - alert price follows the live price, with + and −', () => {
+  const input = () => document.querySelector('input[name="alertPrice"]') as HTMLInputElement;
+
+  beforeEach(() => {
+    cleanup();
+    useAlertStore.setState({
+      alerts: [],
+      defaultSide: 'bid',
+      defaultRepeat: 'once',
+      defaultCrossing: 'both',
+      prefilledPrice: null,
+      prefilledEpic: null,
+      chartEpics: { '0': 'AAPL' },
+    });
+    useWorkspaceStore.setState({ selectedId: null, tickers: {}, groups: {}, groupTickers: {} });
+    usePriceStore.setState({ prices: {} });
+    usePriceStore.getState().updatePrice('AAPL', 250.1, 250.3, 1);
+  });
+
+  it('shows the live bid until the user changes it, and keeps up with new ticks', () => {
+    render(<AlertsPanel />);
+    expect(input().value).toMatch(/^250\.1/);
+    act(() => usePriceStore.getState().updatePrice('AAPL', 251.4, 251.6, 2));
+    expect(input().value).toMatch(/^251\.4/);
+    expect(screen.getByRole('button', { name: 'Create alert' })).toBeEnabled();
+  });
+
+  it('follows the ask when the alert watches the ask', () => {
+    render(<AlertsPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
+    expect(input().value).toMatch(/^250\.3/);
+  });
+
+  it('two clicks on + set the price $2 above the bid, and it stops following', () => {
+    render(<AlertsPanel />);
+    const plus = screen.getByRole('button', { name: 'Raise the alert price' });
+    fireEvent.click(plus);
+    fireEvent.click(plus);
+    expect(parseFloat(input().value)).toBeCloseTo(252.1, 6);
+    act(() => usePriceStore.getState().updatePrice('AAPL', 260, 260.2, 3));
+    expect(parseFloat(input().value)).toBeCloseTo(252.1, 6);
+    fireEvent.click(screen.getByRole('button', { name: 'Lower the alert price' }));
+    expect(parseFloat(input().value)).toBeCloseTo(251.1, 6);
+    fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
+    expect(useAlertStore.getState().alerts[0].targetPrice).toBeCloseTo(251.1, 6);
+  });
+
+  it('creating without touching uses the live bid, then the box follows the live price again', () => {
+    render(<AlertsPanel />);
+    fireEvent.change(input(), { target: { value: '255' } });
+    act(() => usePriceStore.getState().updatePrice('AAPL', 250.5, 250.7, 2));
+    expect(input().value).toBe('255');
+    fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
+    expect(useAlertStore.getState().alerts[0].targetPrice).toBe(255);
+    expect(input().value).toMatch(/^250\.5/);
+    fireEvent.click(screen.getByRole('button', { name: 'Create alert' }));
+    expect(useAlertStore.getState().alerts[1].targetPrice).toBeCloseTo(250.5, 6);
+  });
+
+  it('steps 0.001 (10 pips) on a forex price', () => {
+    useAlertStore.setState({ chartEpics: { '0': 'EURUSD' } });
+    usePriceStore.getState().updatePrice('EURUSD', 1.09512, 1.09522, 1);
+    render(<AlertsPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Raise the alert price' }));
+    expect(parseFloat(input().value)).toBeCloseTo(1.09612, 8);
+  });
+});
