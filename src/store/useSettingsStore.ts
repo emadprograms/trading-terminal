@@ -51,6 +51,18 @@ interface SettingsState {
   /** Whether the watchlist panel on the right is expanded. Only one right panel is open at a time. */
   watchlistPanelOpen: boolean;
   setWatchlistPanelOpen: (open: boolean) => void;
+  /** Width in px of the open right panel (Order or Watchlist), set by dragging its left edge. */
+  rightPanelWidth: number;
+  setRightPanelWidth: (width: number) => void;
+}
+
+export const RIGHT_PANEL_DEFAULT_WIDTH = 220;
+export const RIGHT_PANEL_MIN_WIDTH = 180;
+export const RIGHT_PANEL_MAX_WIDTH = 600;
+
+export function clampRightPanelWidth(width: number): number {
+  if (!Number.isFinite(width)) return RIGHT_PANEL_DEFAULT_WIDTH;
+  return Math.round(Math.min(RIGHT_PANEL_MAX_WIDTH, Math.max(RIGHT_PANEL_MIN_WIDTH, width)));
 }
 
 const DEFAULT_ORDER_SETTINGS: OrderSettings = {
@@ -84,6 +96,8 @@ export const useSettingsStore = create<SettingsState>()(
       setOrderPanelOpen: (open) => set(open ? { orderPanelOpen: true, watchlistPanelOpen: false } : { orderPanelOpen: false }),
       watchlistPanelOpen: false,
       setWatchlistPanelOpen: (open) => set(open ? { watchlistPanelOpen: true, orderPanelOpen: false } : { watchlistPanelOpen: false }),
+      rightPanelWidth: RIGHT_PANEL_DEFAULT_WIDTH,
+      setRightPanelWidth: (width) => set({ rightPanelWidth: clampRightPanelWidth(width) }),
       
       updateOrderSettings: (ticker, settings) => {
         set((state) => {

@@ -10,7 +10,13 @@ vi.mock('./Watchlist', () => ({ Watchlist: () => <div>watchlist-body</div> }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { RightDock } from './RightDock';
-import { useSettingsStore } from '../store/useSettingsStore';
+import {
+  useSettingsStore,
+  clampRightPanelWidth,
+  RIGHT_PANEL_DEFAULT_WIDTH,
+  RIGHT_PANEL_MAX_WIDTH,
+  RIGHT_PANEL_MIN_WIDTH,
+} from '../store/useSettingsStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
 
 const syncWithRemote = vi.fn(() => Promise.resolve());
@@ -105,5 +111,85 @@ describe('right panels are one at a time (settings store)', () => {
     useSettingsStore.setState({ orderPanelOpen: false, watchlistPanelOpen: true });
     useSettingsStore.getState().setOrderPanelOpen(false);
     expect(useSettingsStore.getState().watchlistPanelOpen).toBe(true);
+  });
+});
+
+describe('right panel width', () => {
+  const edge = () => screen.getByRole('separator', { name: 'Resize right panel' });
+  const panelWidth = () =>
+    (document.querySelector('.right-dock') as HTMLElement).style.getPropertyValue('--right-panel-width');
+
+  beforeEach(() => {
+    cleanup();
+    useWatchlistStore.setState({ syncWithRemote, availableWatchlists: [] } as any);
+    useSettingsStore.setState({ orderPanelOpen: true, watchlistPanelOpen: false, rightPanelWidth: RIGHT_PANEL_DEFAULT_WIDTH });
+  });
+
+  it('is narrower by default than the old 280px', () => {
+    render(<RightDock />);
+    expect(RIGHT_PANEL_DEFAULT_WIDTH).toBeLessThan(280);
+    expect(panelWidth()).toBe(`${RIGHT_PANEL_DEFAULT_WIDTH}px`);
+  });
+
+  it('dragging the left edge left widens the panel and saves it when the drag ends', () => {
+    render(<RightDock />);
+    fireEvent.pointerDown(edge(), { clientX: 1000, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(edge(), { clientX: 900, pointerId: 1 });
+    expect(panelWidth()).toBe(`${RIGHT_PANEL_DEFAULT_WIDTH + 100}px`);
+    expect(document.body.classList.contains('is-resizing-right-panel')).toBe(true);
+    // Not saved until the drag ends.
+    expect(useSettingsStore.getState().rightPanelWidth).toBe(RIGHT_PANEL_DEFAULT_WIDTH);
+    fireEvent.pointerUp(edge(), { clientX: 900, pointerId: 1 });
+    expect(useSettingsStore.getState().rightPanelWidth).toBe(RIGHT_PANEL_DEFAULT_WIDTH + 100);
+    expect(document.body.classList.contains('is-resizing-right-panel')).toBe(false);
+  });
+
+  it('dragging right narrows it, but never below the minimum or above the maximum', () => {
+    render(<RightDock />);
+    fireEvent.pointerDown(edge(), { clientX: 1000, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(edge(), { clientX: 2000, pointerId: 1 });
+    fireEvent.pointerUp(edge(), { pointerId: 1 });
+    expect(useSettingsStore.getState().rightPanelWidth).toBe(RIGHT_PANEL_MIN_WIDTH);
+    fireEvent.pointerDown(edge(), { clientX: 1000, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(edge(), { clientX: -2000, pointerId: 1 });
+    fireEvent.pointerUp(edge(), { pointerId: 1 });
+    expect(useSettingsStore.getState().rightPanelWidth).toBe(RIGHT_PANEL_MAX_WIDTH);
+  });
+
+  it('the same width is used by the watchlist panel', () => {
+    useSettingsStore.setState({ rightPanelWidth: 350 });
+    render(<RightDock />);
+    fireEvent.click(tab('Watchlist'));
+    expect(screen.getByText('watchlist-body')).toBeInTheDocument();
+    expect(panelWidth()).toBe('350px');
+    expect(edge()).toBeInTheDocument();
+  });
+
+  it('double-clicking the edge resets the width', () => {
+    useSettingsStore.setState({ rightPanelWidth: 400 });
+    render(<RightDock />);
+    fireEvent.doubleClick(edge());
+    expect(useSettingsStore.getState().rightPanelWidth).toBe(RIGHT_PANEL_DEFAULT_WIDTH);
+  });
+
+  it('arrow keys on the focused edge change the width', () => {
+    render(<RightDock />);
+    fireEvent.keyDown(edge(), { key: 'ArrowLeft' });
+    expect(useSettingsStore.getState().rightPanelWidth).toBe(RIGHT_PANEL_DEFAULT_WIDTH + 16);
+    fireEvent.keyDown(edge(), { key: 'ArrowRight' });
+    fireEvent.keyDown(edge(), { key: 'ArrowRight' });
+    expect(useSettingsStore.getState().rightPanelWidth).toBe(RIGHT_PANEL_DEFAULT_WIDTH - 16);
+  });
+
+  it('has no resize edge when both panels are closed', () => {
+    useSettingsStore.setState({ orderPanelOpen: false, watchlistPanelOpen: false });
+    render(<RightDock />);
+    expect(screen.queryByRole('separator', { name: 'Resize right panel' })).toBeNull();
+  });
+
+  it('a bad saved width falls back to a usable one', () => {
+    expect(clampRightPanelWidth(Number.NaN)).toBe(RIGHT_PANEL_DEFAULT_WIDTH);
+    expect(clampRightPanelWidth(50)).toBe(RIGHT_PANEL_MIN_WIDTH);
+    expect(clampRightPanelWidth(5000)).toBe(RIGHT_PANEL_MAX_WIDTH);
   });
 });
