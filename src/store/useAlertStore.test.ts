@@ -6,7 +6,7 @@ vi.mock('../lib/ws-manager', () => ({
   wsManager: { subscribe: vi.fn(), unsubscribe: vi.fn() },
 }));
 
-import { useAlertStore } from './useAlertStore';
+import { useAlertStore, ALERT_REPEAT_COOLDOWN_MS, ALERT_REPEAT_HISTORY } from './useAlertStore';
 import { usePriceStore } from './usePriceStore';
 import { wsManager } from '../lib/ws-manager';
 
@@ -217,10 +217,12 @@ describe('useAlertStore - persistence', () => {
     store().openPanelWithPrice(1.2, 'GBPUSD');
     const name = useAlertStore.persist.getOptions().name!;
     const raw = JSON.parse(window.localStorage.getItem(name)!);
-    expect(raw.version).toBe(2);
+    expect(raw.version).toBe(3);
     expect(raw.state.alerts).toHaveLength(1);
     expect(raw.state.alerts[0]).toMatchObject({ epic: 'EURUSD', targetPrice: 1.1, lastPrice: 1.08, side: 'bid' });
     expect(raw.state.defaultSide).toBe('bid');
+    expect(raw.state.defaultRepeat).toBe('once');
+    expect(raw.state.defaultCrossing).toBe('both');
     expect(raw.state.prefilledPrice).toBeUndefined();
     expect(raw.state.chartEpics).toBeUndefined();
   });
@@ -368,3 +370,130 @@ describe('useAlertStore - bid or ask per alert', () => {
   });
 });
 
+
+describe('useAlertStore - Fires and Direction', () => {
+  const st = () => useAlertStore.getState();
+  let events: any[];
+  const onFire = (e: Event) => events.push((e as CustomEvent).detail);
+
+  beforeEach(() => {
+    vi.useRealTimers();
+    useAlertStore.setState({ alerts: [], defaultSide: 'bid', defaultRepeat: 'once', defaultCrossing: 'both' });
+    usePriceStore.setState({ prices: {} });
+    events = [];
+    window.addEventListener('alert-triggered', onFire);
+    return () => {
+      window.removeEventListener('alert-triggered', onFire);
+      vi.useRealTimers();
+      useAlertStore.setState({ defaultRepeat: 'once', defaultCrossing: 'both' });
+    };
+  });
+
+  it('old alerts with no settings fire once on any cross', () => {
+    useAlertStore.setState({
+      alerts: [{ id: 'old', epic: 'X', targetPrice: 10, createdAt: 0, lastPrice: 11, triggered: false }],
+    });
+    st().evaluatePrice('X', 9.9);
+    expect(st().alerts[0]).toMatchObject({ triggered: true, direction: 'down' });
+    expect(events).toHaveLength(1);
+  });
+
+  it('Down only ignores a cross up and fires on the next cross down', () => {
+    st().addAlert('X', 10, 9, 'bid', { crossing: 'down' });
+    st().evaluatePrice('X', 10.5); // up through the level: ignored
+    expect(st().alerts[0].triggered).toBe(false);
+    expect(events).toHaveLength(0);
+    st().evaluatePrice('X', 9.8); // down through it: fires
+    expect(st().alerts[0]).toMatchObject({ triggered: true, direction: 'down' });
+    expect(events).toHaveLength(1);
+  });
+
+  it('Up only ignores a cross down', () => {
+    st().addAlert('X', 10, 11, 'bid', { crossing: 'up' });
+    st().evaluatePrice('X', 9.5);
+    expect(st().alerts[0].triggered).toBe(false);
+    st().evaluatePrice('X', 10);
+    expect(st().alerts[0]).toMatchObject({ triggered: true, direction: 'up' });
+  });
+
+  it('Every time stays active, adds a fired record, and waits a minute before firing again', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    const a = st().addAlert('X', 10, 9, 'bid', { repeat: 'every' })!;
+    st().evaluatePrice('X', 10.2);
+    expect(events).toHaveLength(1);
+    let active = st().alerts.filter((x) => !x.triggered);
+    let fired = st().alerts.filter((x) => x.triggered);
+    expect(active).toHaveLength(1);
+    expect(active[0]).toMatchObject({ id: a.id, fireCount: 1, lastFiredAt: 1_000_000 });
+    expect(fired).toHaveLength(1);
+    expect(fired[0]).toMatchObject({ sourceId: a.id, triggerPrice: 10.2, direction: 'up' });
+    expect(fired[0].id).not.toBe(a.id);
+
+    // Wobble back down within the minute: no alert.
+    vi.setSystemTime(1_000_000 + 30_000);
+    st().evaluatePrice('X', 9.9);
+    expect(events).toHaveLength(1);
+
+    // After the cooldown, the next cross fires again.
+    vi.setSystemTime(1_000_000 + ALERT_REPEAT_COOLDOWN_MS + 1);
+    st().evaluatePrice('X', 10.1);
+    expect(events).toHaveLength(2);
+    active = st().alerts.filter((x) => !x.triggered);
+    fired = st().alerts.filter((x) => x.triggered);
+    expect(active[0].fireCount).toBe(2);
+    expect(fired).toHaveLength(2);
+  });
+
+  it('Every time with Down only fires only on crosses down', () => {
+    vi.useFakeTimers();
+    let t = 0;
+    st().addAlert('X', 10, 11, 'bid', { repeat: 'every', crossing: 'down' });
+    for (const p of [9, 11, 9, 11]) {
+      t += ALERT_REPEAT_COOLDOWN_MS + 1;
+      vi.setSystemTime(t);
+      st().evaluatePrice('X', p);
+    }
+    expect(events.map((e) => e.direction)).toEqual(['down', 'down']);
+  });
+
+  it('keeps only the newest fired records of a repeating alert', () => {
+    vi.useFakeTimers();
+    let t = 0;
+    st().addAlert('X', 10, 9, 'bid', { repeat: 'every' });
+    for (let i = 0; i < ALERT_REPEAT_HISTORY + 5; i++) {
+      t += ALERT_REPEAT_COOLDOWN_MS + 1;
+      vi.setSystemTime(t);
+      st().evaluatePrice('X', i % 2 === 0 ? 11 : 9);
+    }
+    expect(st().alerts.filter((x) => x.triggered)).toHaveLength(ALERT_REPEAT_HISTORY);
+    expect(st().alerts.find((x) => !x.triggered)!.fireCount).toBe(ALERT_REPEAT_HISTORY + 5);
+  });
+
+  it('changing Fires or Direction never fires and ignores fired alerts', () => {
+    const a = st().addAlert('X', 10, 9)!;
+    st().setAlertRepeat(a.id, 'every');
+    st().setAlertCrossing(a.id, 'up');
+    expect(st().alerts[0]).toMatchObject({ repeat: 'every', crossing: 'up', triggered: false });
+    expect(events).toHaveLength(0);
+    useAlertStore.setState({ alerts: [{ ...st().alerts[0], triggered: true }] });
+    st().setAlertCrossing(a.id, 'down');
+    expect(st().alerts[0].crossing).toBe('up');
+  });
+
+  it('new alerts use the remembered defaults (the chart + included)', () => {
+    st().setDefaultRepeat('every');
+    st().setDefaultCrossing('down');
+    expect(st().addAlert('X', 10)).toMatchObject({ repeat: 'every', crossing: 'down' });
+  });
+
+  it('migrates v2 storage: defaults become Once and Both', async () => {
+    const name = useAlertStore.persist.getOptions().name!;
+    window.localStorage.setItem(
+      name,
+      JSON.stringify({ version: 2, state: { alerts: [], defaultSide: 'ask' } }),
+    );
+    await useAlertStore.persist.rehydrate();
+    expect(st()).toMatchObject({ defaultSide: 'ask', defaultRepeat: 'once', defaultCrossing: 'both' });
+  });
+});

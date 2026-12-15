@@ -2289,3 +2289,52 @@ button.alert-side-tag:hover {
 .settings-env-toggle .env-btn.active[data-active="true"]:last-child { background: rgba(248, 113, 113, 0.25); color: #fca5a5; }
 .settings-menu .account-dropdown { width: 100%; }
 .settings-menu .selector-wrapper { width: 100%; }
+
+/* --- Alert Fires / Direction ---
+   New alert column: a small label beside each switch. Active rows: two tags that
+   change on click (Once/Every, Both/Up/Down); orange outline when not the default. */
+.alerts-new-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.alerts-field-label {
+  width: 64px;
+  flex: none;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.alerts-new .alerts-new-field .alert-side-switch {
+  height: 28px;
+}
+.alerts-new .alerts-new-field .alert-side-option {
+  padding: 0 10px;
+  white-space: nowrap;
+}
+.alert-rule-tags {
+  display: inline-flex;
+  gap: 4px;
+}
+.alert-rule-tag {
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 3px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.alert-rule-tag:hover {
+  color: var(--text-primary);
+  border-color: var(--text-secondary);
+}
+.alert-rule-tag.is-on {
+  color: #d08a45;
+  border-color: #b06d2a;
+}
+.alerts-repeat-mark {
+  color: #d08a45;
+}
