@@ -1953,3 +1953,12 @@ button.alert-side-tag:hover {
   color: #0b0f17;
   font-weight: 600;
 }
+
+/* Dividers of the 2 x 2 grid layouts (3, 3B, 3L, 3R, 4): placed over the gap between the grid
+   tracks, centred on the line (left/top set inline from the split). */
+.gutter.gutter-overlay {
+  position: absolute;
+  z-index: 1000;
+}
+.gutter-v.gutter-overlay { transform: translateX(-50%); }
+.gutter-h.gutter-overlay { transform: translateY(-50%); }
