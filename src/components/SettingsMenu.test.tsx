@@ -66,10 +66,28 @@ describe('SettingsMenu', () => {
   it('edits the auto stop percent and target multiple', () => {
     renderMenu()
     open()
-    fireEvent.change(screen.getByLabelText('Auto stop (% of price)'), { target: { value: '0.8' } })
-    fireEvent.change(screen.getByLabelText('Auto target (x stop)'), { target: { value: '3' } })
+    fireEvent.change(screen.getByLabelText('Stop loss distance (% of price)'), { target: { value: '0.8' } })
+    fireEvent.change(screen.getByLabelText('Take profit distance (x the stop)'), { target: { value: '3' } })
     expect(useSettingsStore.getState().bracketDefaults).toMatchObject({ stopPercent: 0.8, rewardRisk: 3, startWith: 'both' })
+    expect(screen.getByTestId('settings-example')).toHaveTextContent('on a $200 stock the stop sits $1.6 away and the target $4.8 away')
   })
+
+  it('lists the sections in order: Account, Appearance, Orders', () => {
+    renderMenu()
+    open()
+    const headings = within(screen.getByRole('dialog')).getAllByRole('heading').map((h) => h.textContent)
+    expect(headings).toEqual(['Account', 'Appearance', 'Orders: stop loss and take profit'])
+  })
+
+  it('offers all three themes, Light included', () => {
+    renderMenu()
+    open()
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
+    expect(useWorkspaceStore.getState().theme).toBe('light')
+    expect(screen.getByRole('radio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('radio', { name: 'Black' })).toHaveAttribute('aria-checked', 'false')
+  })
+
 
   it('switches the theme', () => {
     renderMenu()
