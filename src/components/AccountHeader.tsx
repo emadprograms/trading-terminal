@@ -50,9 +50,13 @@ export const AccountHeader: React.FC = () => {
   };
 
   const unavailable = !isLoading && data?.equity === undefined;
+  const isLive = environment === 'LIVE';
 
   return (
-    <div className="account-header">
+    <div
+      className={`account-header ${isLive ? 'env-live' : 'env-demo'}`}
+      title={isAuthenticated ? (isLive ? 'Live account' : 'Demo account') : undefined}
+    >
       <div className="metrics">
         {!isAuthenticated ? (
           <div className="metric">
@@ -66,6 +70,7 @@ export const AccountHeader: React.FC = () => {
           </div>
         ) : (
           <>
+            {isLive && <span className="live-badge">LIVE</span>}
             {renderMetric('EQUITY', money(data?.equity))}
             {renderMetric('MARGIN', money(data?.margin))}
             {renderMetric('AVAILABLE', money(data?.available))}
@@ -82,8 +87,8 @@ export const AccountHeader: React.FC = () => {
           align-items: center;
           flex-wrap: nowrap;
           white-space: nowrap;
-          gap: 24px;
-          padding: 0 16px;
+          gap: 14px;
+          padding: 0 8px;
           color: #ccc;
           font-family: 'JetBrains Mono', monospace;
         }
@@ -91,7 +96,7 @@ export const AccountHeader: React.FC = () => {
           display: flex;
           align-items: center;
           flex-wrap: nowrap;
-          gap: 20px;
+          gap: 16px;
         }
         .metric {
           display: flex;
@@ -108,10 +113,26 @@ export const AccountHeader: React.FC = () => {
           font-weight: 500;
           color: #eee;
         }
-        .pnl-value.pos {
+        /* Demo figures in a dull blue, live ones in red, so real money is never mistaken for practice. */
+        .account-header.env-demo .value {
+          color: #7f9cc4;
+        }
+        .account-header.env-live .value {
+          color: #ef5350;
+        }
+        .live-badge {
+          font-size: 9px;
+          font-weight: 700;
+          letter-spacing: 0.06em;
+          color: #fff;
+          background: #c62828;
+          border-radius: 3px;
+          padding: 1px 4px;
+        }
+        .account-header .pnl-value.pos {
           color: #00e676;
         }
-        .pnl-value.neg {
+        .account-header .pnl-value.neg {
           color: #ff5252;
         }
       `}</style>

@@ -46,11 +46,12 @@ const readSavedHeight = () => {
 
 /**
  * The full-width panel along the bottom of the chart column, like TradingView's.
- * Closed, it is only the bar: Orders, Alerts and Log on the left; the connection dot and the clock on the right.
+ * Closed, it is only the bar: Orders, Alerts and Log on the left; the account figures (`center`) in the middle;
+ * the connection dot and the clock on the right.
  * A tab opens the panel on that tab: the bar rises with it and the charts above shrink to make room.
  * Another tab switches the panel; the open tab or the close arrow closes it. The top edge drags to resize.
  */
-export const BottomBar: React.FC = () => {
+export const BottomBar: React.FC<{ center?: React.ReactNode }> = ({ center }) => {
   const [activePanel, setActivePanel] = useState<BottomPanel | null>(null);
   const [height, setHeight] = useState<number>(readSavedHeight);
   const [resizing, setResizing] = useState(false);
@@ -153,6 +154,7 @@ export const BottomBar: React.FC = () => {
             </button>
           ))}
         </nav>
+        {center && <div className="bottom-bar-center">{center}</div>}
         <div className="bottom-bar-clock">
           {open && (
             <button className="btn-icon bottom-panel-close" onClick={closePanel} title="Close panel" aria-label="Close panel">

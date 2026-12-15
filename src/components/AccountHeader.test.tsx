@@ -85,6 +85,31 @@ describe('AccountHeader', () => {
       expect(metric('PnL')).toBe('$2.51')
     })
 
+    it('shows demo figures in blue with a Demo account hover label, and no LIVE word', async () => {
+      serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])
+      login()
+      const { container } = render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      const header = container.querySelector('.account-header')!
+      expect(header).toHaveClass('env-demo')
+      expect(header).toHaveAttribute('title', 'Demo account')
+      expect(screen.queryByText('LIVE')).toBeNull()
+    })
+
+    it('shows live figures in red with a visible LIVE word and a Live account hover label', async () => {
+      serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])
+      useSessionStore.getState().setSession({ cst: 'c', securityToken: 't', environment: 'LIVE', accountId: 'ACC' })
+      const { container } = render(<AccountHeader />, { wrapper: Wrapper })
+      await loaded()
+
+      const header = container.querySelector('.account-header')!
+      expect(header).toHaveClass('env-live')
+      expect(header).toHaveAttribute('title', 'Live account')
+      expect(screen.getByText('LIVE')).toHaveClass('live-badge')
+      expect(metric('EQUITY')).toBe('$92.89')
+    })
+
     it('hides the PnL when it is turned off in Settings', async () => {
       useWorkspaceStore.setState({ showPnl: false })
       serveAccounts([{ accountId: 'ACC', currency: 'USD', balance: { balance: 92.89, deposit: 90.38, profitLoss: 2.51, available: 64.66 } }])

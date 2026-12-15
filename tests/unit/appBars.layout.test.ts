@@ -30,8 +30,8 @@ function declarations(selector: string, source = css): Record<string, string>[] 
 
 const merged = (selector: string, source = css) => Object.assign({}, ...declarations(selector, source));
 
-describe('top bar and bottom bar stay on one line', () => {
-  it.each(['.terminal-header', '.top-bar-controls', '.bottom-bar', '.bottom-bar-tabs'])('%s never wraps', (selector) => {
+describe('the bottom bar stays on one line', () => {
+  it.each(['.bottom-bar', '.bottom-bar-tabs'])('%s never wraps', (selector) => {
     const rules = declarations(selector);
     expect(rules.length).toBeGreaterThan(0);
     for (const decls of rules) {
@@ -63,9 +63,21 @@ describe('top bar and bottom bar stay on one line', () => {
     expect(body['min-height']).toBe('0');
   });
 
-  it('the chart layout list floats over the page, since the top bar clips its children', () => {
-    expect(merged('.terminal-header').overflow).toBe('hidden');
+  it('there is no top bar', () => {
+    expect(declarations('.terminal-header')).toHaveLength(0);
+    expect(declarations('.top-bar-controls')).toHaveLength(0);
+  });
+
+  it('the chart layout list and settings menu float over the page beside the left bar', () => {
     expect(merged('.layout-picker-menu').position).toBe('fixed');
+    expect(merged('.settings-menu').position).toBe('fixed');
+    expect(merged('.left-rail')['justify-content']).toBe('flex-end');
+  });
+
+  it('the account figures stay centered: both sides of the bottom bar grow equally', () => {
+    expect(merged('.bottom-bar-tabs').flex).toBe('1 1 0');
+    expect(merged('.bottom-bar-clock').flex).toBe('1 1 0');
+    expect(merged('.bottom-bar-clock')['justify-content']).toBe('flex-end');
   });
 
   it('the Online dot shows its word on hover, inside the bar (a pop-up above it would be clipped)', () => {

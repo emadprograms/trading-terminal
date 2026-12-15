@@ -94,19 +94,14 @@ export default function App() {
 
   return (
     <div className="app-container">
+      {/* No top bar: each chart has its own header. Settings and the chart layout sit at the bottom of the left bar. */}
+      <aside className="left-rail" aria-label="Workspace">
+        <div className="left-rail-bottom">
+          <ChartLayoutPicker layoutMode={layoutMode} setLayoutMode={setLayoutMode} />
+          <SettingsMenu login={login} isLoggingIn={isLoggingIn} />
+        </div>
+      </aside>
       <div className="main-content" style={{ position: 'relative' }}>
-        <header className="terminal-header top-bar">
-          {/* Left: chart tools. Right: account figures beside the settings button. */}
-          <div className="top-bar-left">
-            <ChartLayoutPicker layoutMode={layoutMode} setLayoutMode={setLayoutMode} />
-          </div>
-          <div className="top-bar-controls">
-            <ErrorBoundary fallback={<div style={{ color: 'var(--accent-red)', fontSize: '10px' }}>Header Error</div>}>
-              <AccountHeader />
-            </ErrorBoundary>
-            <SettingsMenu login={login} isLoggingIn={isLoggingIn} />
-          </div>
-        </header>
 
         <ErrorBoundary>
           {isLoggingIn && !isAuthenticated ? (
@@ -141,7 +136,13 @@ export default function App() {
         </ErrorBoundary>
 
         <ErrorBoundary fallback={null}>
-          <BottomBar />
+          <BottomBar
+            center={
+              <ErrorBoundary fallback={<div style={{ color: 'var(--accent-red)', fontSize: '10px' }}>Account Error</div>}>
+                <AccountHeader />
+              </ErrorBoundary>
+            }
+          />
         </ErrorBoundary>
       </div>
       <ErrorBoundary fallback={null}>

@@ -1,6 +1,6 @@
 /**
- * App layout: account figures and the session controls sit in the top bar above the charts;
- * the panel tabs (left) and the clock (right) sit in the bottom bar under them.
+ * App layout: no top bar. Settings and the chart layout sit at the bottom of a thin left bar;
+ * the bottom bar holds the panel tabs (left), the account figures (middle) and the clock (right).
  */
 import React from 'react'
 import { render, within, fireEvent, screen } from '@testing-library/react'
@@ -61,7 +61,7 @@ vi.mock('./store/useSessionStore', () => {
 vi.mock('sonner', () => ({ Toaster: () => null, toast: { error: vi.fn(), success: vi.fn() } }))
 // This file is about session ordering. Real charts would paint on jsdom's canvas
 // from animation frames and throw unhandled errors after the assertions.
-vi.mock('./components/ChartWorkspace', () => ({ ChartWorkspace: () => null }))
+vi.mock('./components/ChartWorkspace', () => ({ ChartWorkspace: () => <main className="workspace" data-testid="charts" /> }))
 
 vi.mock('./components/AccountHeader', () => ({
   AccountHeader: () => (
@@ -82,69 +82,53 @@ const renderApp = () =>
     </QueryClientProvider>
   )
 
-describe('App layout: top bar and bottom bar', () => {
-  it('puts the top bar first and the bottom bar last in the chart column', () => {
+describe('App layout: left bar and bottom bar, no top bar', () => {
+  it('has no top bar: the charts come first in the chart column and the bottom bar last', () => {
     renderApp()
+    expect(document.querySelector('.top-bar')).toBeNull()
+    expect(document.querySelector('.terminal-header')).toBeNull()
     const main = document.querySelector('.main-content') as HTMLElement
     const kids = Array.from(main.children) as HTMLElement[]
-    expect(kids[0]).toHaveClass('top-bar')
+    expect(kids[0]).toHaveClass('workspace')
     expect(kids[kids.length - 1]).toHaveClass('bottom-panel')
     expect(kids[kids.length - 1].querySelector('.bottom-bar')).not.toBeNull()
   })
 
-  it('shows the account figures and session controls in the top bar, without the clock', () => {
+  it('has a left bar before the charts, with the chart layout and Settings at its bottom', () => {
     renderApp()
-    const top = document.querySelector('.top-bar') as HTMLElement
-    expect(within(top).getByTestId('account-figures')).toHaveTextContent('EQUITY MARGIN AVAILABLE')
-    expect(within(top).getByRole('button', { name: 'Settings' })).toBeInTheDocument()
-    expect(within(top).getByText('DEMO')).toBeInTheDocument()
-    expect(within(top).queryByTestId('clock')).toBeNull()
-  })
-
-  it('puts the account figures on the right, just before the settings button', () => {
-    renderApp()
-    const top = document.querySelector('.top-bar') as HTMLElement
-    const right = top.lastElementChild as HTMLElement
-    const figures = within(top).getByTestId('account-figures')
-    const settings = within(top).getByRole('button', { name: 'Settings' })
-    expect(right).toContainElement(figures)
-    expect(right).toContainElement(settings)
-    expect(figures.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    // The chart layout choice stays on the left.
-    expect(top.firstElementChild).toContainElement(within(top).getByRole('button', { name: 'Chart layout' }))
-  })
-
-  it('shows the clock only in the bottom bar, on its right side', () => {
-    renderApp()
-    const clocks = document.querySelectorAll('[data-testid="clock"]')
-    expect(clocks).toHaveLength(1)
-    const bottom = document.querySelector('.bottom-bar') as HTMLElement
-    expect(bottom.lastElementChild).toContainElement(clocks[0] as HTMLElement)
-    expect(within(bottom).queryByTestId('account-figures')).toBeNull()
-  })
-
-  it('has no left sidebar: the charts start at the left edge', () => {
-    renderApp()
-    expect(document.querySelector('.sidebar')).toBeNull()
     const app = document.querySelector('.app-container') as HTMLElement
-    expect(app.firstElementChild).toHaveClass('main-content')
+    const rail = app.firstElementChild as HTMLElement
+    expect(rail).toHaveClass('left-rail')
+    expect(rail.nextElementSibling).toHaveClass('main-content')
+    const bottom = rail.querySelector('.left-rail-bottom') as HTMLElement
+    expect(rail.lastElementChild).toBe(bottom)
+    expect(within(bottom).getByRole('button', { name: 'Chart layout' })).toBeInTheDocument()
+    expect(within(bottom).getByRole('button', { name: 'Settings' })).toBeInTheDocument()
+    expect(within(bottom).getByText('DEMO')).toBeInTheDocument()
   })
 
-  it('puts the chart layout choice in the top bar', () => {
+  it('puts the account figures in the middle of the bottom bar, between the tabs and the clock', () => {
     renderApp()
-    const top = document.querySelector('.top-bar') as HTMLElement
-    fireEvent.click(within(top).getByRole('button', { name: 'Chart layout' }))
+    const bar = document.querySelector('.bottom-bar') as HTMLElement
+    const parts = Array.from(bar.children) as HTMLElement[]
+    expect(parts.map((p) => p.className)).toEqual(['bottom-bar-tabs', 'bottom-bar-center', 'bottom-bar-clock'])
+    expect(within(parts[1]).getByTestId('account-figures')).toHaveTextContent('EQUITY MARGIN AVAILABLE')
+    expect(within(parts[2]).getByTestId('clock')).toBeInTheDocument()
+    expect(document.querySelectorAll('[data-testid="clock"]')).toHaveLength(1)
+  })
+
+  it('opens the chart layout list outside the left bar', () => {
+    renderApp()
+    const rail = document.querySelector('.left-rail') as HTMLElement
+    fireEvent.click(within(rail).getByRole('button', { name: 'Chart layout' }))
     const menu = screen.getByRole('menu', { name: 'Chart layouts' })
     expect(within(menu).getByTitle('Layout 1')).toBeInTheDocument()
     expect(within(menu).getByTitle('Layout 4')).toBeInTheDocument()
-    // The top bar clips whatever hangs below it, so the list must not live inside it.
-    expect(top.contains(menu)).toBe(false)
+    expect(rail.contains(menu)).toBe(false)
   })
 
-  it('puts the Online dot on the right of the bottom bar, not in the top bar', () => {
+  it('keeps the Online dot on the right of the bottom bar', () => {
     renderApp()
-    const top = document.querySelector('.top-bar') as HTMLElement
-    expect(within(top).queryByTestId('online-indicator')).toBeNull()
     const bottom = document.querySelector('.bottom-bar') as HTMLElement
     expect(bottom.lastElementChild!.querySelector('[data-testid="online-indicator"]')).not.toBeNull()
   })
@@ -156,7 +140,7 @@ describe('App layout: top bar and bottom bar', () => {
     const panel = document.querySelector('.bottom-panel.open') as HTMLElement
     expect(panel).not.toBeNull()
     expect(panel.parentElement).toHaveClass('main-content')
-    expect(panel.previousElementSibling).not.toBeNull()
+    expect(panel.previousElementSibling).toHaveClass('workspace')
     expect(within(panel).getByRole('region', { name: 'Order History' })).toHaveTextContent('order-history-body')
   })
 
