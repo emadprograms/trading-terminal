@@ -154,7 +154,7 @@ function BadgeWrapper({
     let targetId = marker.id;
     if (suffix) {
         targetId = marker.id + suffix;
-    } else if (!marker.id.endsWith('_SL') && !marker.id.endsWith('_TP')) {
+    } else if (!marker.id.endsWith('_SL') && !marker.id.endsWith('_TP') && !marker.workingOrder) {
         return;
     }
     
@@ -191,7 +191,7 @@ function BadgeWrapper({
       onPointerCancel={handlePointerUp}
       onPointerEnter={() => onHoverMarker?.(marker.id)}
       onPointerLeave={() => onHoverMarker?.(null)}
-      cursor={(marker.id.endsWith('_SL') || marker.id.endsWith('_TP')) ? 'ns-resize' : 'default'}
+      cursor={(marker.id.endsWith('_SL') || marker.id.endsWith('_TP') || marker.workingOrder) ? 'ns-resize' : 'default'}
       scale={badgeScale.scale}
       compact={badgeScale.compact}
       dimmed={badgeScale.dimmed}

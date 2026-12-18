@@ -26,6 +26,8 @@ export interface ChartMarker {
     parentPrice?: number;
     hasSL?: boolean;
     hasTP?: boolean;
+    /** A limit or stop order resting at the broker: its line can be dragged to a new price. */
+    workingOrder?: boolean;
     candleLow?: number;  // Snapshot fallback; the live bar in series data takes precedence
     candleHigh?: number; // Snapshot fallback; the live bar in series data takes precedence
 }

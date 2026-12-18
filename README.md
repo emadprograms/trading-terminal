@@ -8,6 +8,7 @@ The app is a React single-page application served by Vite. The same local Vite s
 
 - Multi-chart workspace with layouts of one to four charts, color-linked symbol groups and `1min`, `5min`, `15min`, `30min`, `1H` and `1D` timeframes (`lightweight-charts`).
 - Market, limit and stop orders with stop distance and guaranteed stop settings per ticker.
+- Drag a limit or stop order's line on the chart to move it to a new price. Its stop loss and take profit keep their distance and move with it.
 - Keyboard order entry and position management.
 - Watchlists synced with Capital.com, price alerts, trade log and order history.
 - Ray and rectangle drawings, volume profile and session shading.

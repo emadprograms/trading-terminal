@@ -33,12 +33,22 @@ const updatePositionSchema = z.object({
   profitLevel: z.number().nullable().optional()
 });
 
+const updateWorkingOrderSchema = z.object({
+  level: z.number().positive('level must be positive'),
+  guaranteedStop: z.boolean().optional(),
+  trailingStop: z.boolean().optional(),
+  stopLevel: z.number().positive().optional(),
+  stopDistance: z.number().positive().optional(),
+  profitLevel: z.number().positive().optional(),
+  profitDistance: z.number().positive().optional()
+});
+
 // Every POST/PUT listed here must have a body schema in the handler below.
 const ROUTES: readonly AllowedRoute[] = [
   { methods: ['GET', 'POST'], path: /^\/api\/v1\/positions$/ },
   { methods: ['PUT', 'DELETE'], path: /^\/api\/v1\/positions\/[^/]+$/ },
   { methods: ['GET', 'POST'], path: /^\/api\/v1\/workingorders$/ },
-  { methods: ['DELETE'], path: /^\/api\/v1\/workingorders\/[^/]+$/ },
+  { methods: ['PUT', 'DELETE'], path: /^\/api\/v1\/workingorders\/[^/]+$/ },
   { methods: ['GET'], path: /^\/api\/v1\/confirms\/[^/]+$/ },
   { methods: ['GET'], path: /^\/api\/v1\/history\/activity$/ },
 ];
@@ -49,7 +59,6 @@ const ROUTES: readonly AllowedRoute[] = [
  * Routes directly to Capital.com API.
  */
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  console.log('[StabilityTrace] Order handler started');
   try {
     const urlPath = req.url?.split('?')[0] || '';
     const fullUrl = req.url || '';
@@ -64,7 +73,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const finalPath = queryIndex >= 0 ? `${targetPath}${fullUrl.substring(queryIndex)}` : targetPath;
 
     if (!authorizeRoute(req, res, finalPath, ROUTES)) return;
-    console.log(`[StabilityTrace] Order handler: method=${req.method}, subPath="${subPath}", finalPath="${finalPath}"`);
 
     let preParsedBody: Buffer | undefined = undefined;
 
@@ -84,6 +92,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
           marketOrderSchema.parse(jsonBody);
         } else if (req.method === 'PUT' && subPath.includes('/positions')) {
           updatePositionSchema.parse(jsonBody);
+        } else if (req.method === 'PUT' && subPath.includes('/workingorders')) {
+          updateWorkingOrderSchema.parse(jsonBody);
         }
       } catch (err: any) {
         // The error itself is not logged: a JSON SyntaxError quotes the body.
@@ -100,7 +110,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     }
 
     await proxyRequest(req, res, finalPath, preParsedBody);
-    console.log('[StabilityTrace] Order handler completed');
   } catch (err) {
     console.error('[StabilityTrace] Order handler CRASH:', err);
     if (!res.headersSent) {

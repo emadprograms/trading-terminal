@@ -315,7 +315,9 @@ export function useTradeManager({
           direction: o.direction,
           size: o.size,
           type: 'ORDER',
-          label: `${prefix} ${shortId}`
+          label: `${prefix} ${shortId}`,
+          // Only an order the broker has accepted (it has a dealId) can be moved.
+          workingOrder: !!(o.workingOrderId || o.dealId),
         };
       });
 
@@ -534,10 +536,12 @@ export function useTradeManager({
         useTradeStore.getState().updatePositionStopLoss(dealId, dragPreview.price);
       } else if (id.endsWith('_TP')) {
         useTradeStore.getState().updatePositionTakeProfit(dealId, dragPreview.price);
+      } else if (baseMarkers.some(m => m.id === id && m.workingOrder)) {
+        useTradeStore.getState().moveWorkingOrder(id, dragPreview.price);
       }
     }
     setDragPreview(null);
-  }, [dragPreview]);
+  }, [dragPreview, baseMarkers]);
 
   // PnL calculation has been decoupled and moved to TradeControls.tsx to prevent re-renders
   const realizedPnL = 0; 

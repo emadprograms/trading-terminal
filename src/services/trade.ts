@@ -24,6 +24,17 @@ export interface LimitOrderParams extends MarketOrderParams {
   type: 'LIMIT' | 'STOP';
 }
 
+/** A working order's new price, with the stop and target it keeps. */
+export interface WorkingOrderUpdateParams {
+  level: number;
+  stopDistance?: number;
+  stopLevel?: number;
+  profitDistance?: number;
+  profitLevel?: number;
+  guaranteedStop?: boolean;
+  trailingStop?: boolean;
+}
+
 export { TradeApiError };
 
 /** A position as currently reported by the broker (authoritative, not the local store snapshot). */
@@ -175,10 +186,8 @@ export const tradeApi = {
    * POST /api/v1/positions
    */
   async placeMarketOrder(params: MarketOrderParams): Promise<string> {
-    console.log('[TradeAPI] placeMarketOrder:', JSON.stringify(params));
     const data = await fetchTradeApi('post', 'order/v1/positions', params);
     const dealReference = requireDealReference(data);
-    console.log('[TradeAPI] placeMarketOrder success:', dealReference);
     return dealReference;
   },
 
@@ -187,10 +196,8 @@ export const tradeApi = {
    * POST /api/v1/workingorders
    */
   async placeLimitOrder(params: LimitOrderParams): Promise<string> {
-    console.log('[TradeAPI] placeLimitOrder:', JSON.stringify(params));
     const data = await fetchTradeApi('post', 'order/v1/workingorders', params);
     const dealReference = requireDealReference(data);
-    console.log('[TradeAPI] placeLimitOrder success:', dealReference);
     return dealReference;
   },
 
@@ -262,9 +269,7 @@ export const tradeApi = {
    * DELETE /api/v1/workingorders/{dealId}
    */
   async cancelWorkingOrder(id: string): Promise<string | undefined> {
-    console.log(`[TradeAPI] cancelWorkingOrder DELETE order/v1/workingorders/${id}`);
     const data = await fetchTradeApi('delete', `order/v1/workingorders/${id}`);
-    console.log('[TradeAPI] cancelWorkingOrder received:', data);
     return optionalDealReference(data);
   },
 
@@ -276,9 +281,16 @@ export const tradeApi = {
    * Capital.com can reject it on instruments that don't support guaranteed stops.
    */
   async updatePosition(dealId: string, params: { stopLevel?: number | null, profitLevel?: number | null }): Promise<string | undefined> {
-    console.log(`[TradeAPI] updatePosition PUT order/v1/positions/${dealId}`, JSON.stringify(params));
     const data = await fetchTradeApi('put', `order/v1/positions/${dealId}`, params);
-    console.log('[TradeAPI] updatePosition received:', data);
+    return optionalDealReference(data);
+  },
+
+  /**
+   * Move a working (limit or stop) order to a new price.
+   * PUT /api/v1/workingorders/{dealId}
+   */
+  async updateWorkingOrder(dealId: string, params: WorkingOrderUpdateParams): Promise<string | undefined> {
+    const data = await fetchTradeApi('put', `order/v1/workingorders/${dealId}`, params);
     return optionalDealReference(data);
   },
 
@@ -335,13 +347,11 @@ function routedTo(): string {
 }
 
 async function closePositionOnce(dealId: string, position?: any): Promise<ClosePositionResult> {
-  console.log(`[TradeAPI] closePosition DELETE order/v1/positions/${dealId}`);
   const startedOn = routedTo();
 
   // Try the proper DELETE endpoint first
   try {
     const data = await fetchTradeApi('delete', `order/v1/positions/${dealId}`);
-    console.log('[TradeAPI] closePosition DELETE received:', data);
     return { dealReference: optionalDealReference(data), usedFallback: false };
   } catch (deleteError: any) {
     const reason = deleteError?.message || 'Unknown error';
@@ -456,7 +466,6 @@ async function sendCounterOrder(dealId: string, live: LivePosition, reason: stri
   if (typeof data.dealReference !== 'string' || !data.dealReference) {
     throw unknown('the response has no dealReference', 200);
   }
-  console.log('[TradeAPI] closePosition counter-order success:', data.dealReference);
   return { dealReference: data.dealReference, usedFallback: true };
 }
 

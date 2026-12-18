@@ -98,6 +98,7 @@ describe('every call the app makes is still forwarded', () => {
     ['limit order', () => tradeApi.placeLimitOrder({ ...order, level: 10, type: 'LIMIT' }), 'POST /api/v1/workingorders'],
     ['stop order', () => tradeApi.placeLimitOrder({ ...order, level: 10, type: 'STOP' }), 'POST /api/v1/workingorders'],
     ['cancel working order', () => tradeApi.cancelWorkingOrder(dealId), `DELETE /api/v1/workingorders/${dealId}`],
+    ['move working order', () => tradeApi.updateWorkingOrder(dealId, { level: 10, stopDistance: 1 }), `PUT /api/v1/workingorders/${dealId}`],
     ['confirmation', () => tradeApi.getConfirmation(reference), `GET /api/v1/confirms/${reference}`],
     ['activity history', () => tradeApi.fetchActivityHistory(3600), 'GET /api/v1/history/activity'],
     ['activity history range', () => tradeApi.fetchActivityHistoryRange('2026-01-01T00:00:00', '2026-01-02T00:00:00'), 'GET /api/v1/history/activity'],
@@ -170,7 +171,6 @@ describe('everything else is refused without reaching the broker', () => {
     ['DELETE', '/api/order/v1/positions'],
     ['DELETE', '/api/order/v1/workingorders'],
     ['POST', '/api/order/v1/positions/DEAL-1'],
-    ['PUT', '/api/order/v1/workingorders/DEAL-1'],
     ['PATCH', '/api/order/v1/positions/DEAL-1'],
     ['DELETE', '/api/order/v1/history/activity'],
     ['POST', '/api/watchlist'],
@@ -221,6 +221,7 @@ describe('everything else is refused without reaching the broker', () => {
     ['POST', '/api/order/v1/positions'],
     ['POST', '/api/order/v1/workingorders'],
     ['PUT', '/api/order/v1/positions/DEAL-1'],
+    ['PUT', '/api/order/v1/workingorders/DEAL-1'],
   ])('%s %s without a body is not forwarded unvalidated', async (method, url) => {
     const res = await throughProxy(method, url);
     expect(request).not.toHaveBeenCalled();
