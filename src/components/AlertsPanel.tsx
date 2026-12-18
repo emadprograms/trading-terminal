@@ -6,6 +6,10 @@ import {
   alertSide,
   alertRepeat,
   alertCrossing,
+  alertTrigger,
+  timeframeLabel,
+  DEFAULT_CLOSE_TIMEFRAME,
+  type AlertTrigger,
   type PriceSide,
   type AlertRepeat,
   type AlertCrossing,
@@ -27,6 +31,11 @@ const CROSSINGS: { value: AlertCrossing; label: string; tip: string }[] = [
   { value: 'down', label: '↓ Down only', tip: 'Fire only when the price crosses the level going down' },
 ];
 
+const TRIGGERS: { value: AlertTrigger; label: string; tip: string }[] = [
+  { value: 'touch', label: 'Touch', tip: 'Fire as soon as the price reaches the level' },
+  { value: 'close', label: 'Candle close', tip: "Fire only when a candle on the chart's timeframe closes past the level" },
+];
+
 const nextOf = <T,>(list: T[], v: T): T => list[(list.indexOf(v) + 1) % list.length];
 
 /**
@@ -41,8 +50,18 @@ const RuleTags: React.FC<{ alert: Alert }> = ({ alert }) => {
   const r = REPEATS.find((x) => x.value === repeat)!;
   const c = CROSSINGS.find((x) => x.value === crossing)!;
   const count = alert.fireCount ?? 0;
+  const onClose = alertTrigger(alert) === 'close';
   return (
     <span className="alert-rule-tags">
+      {onClose && (
+        <span
+          className="alert-rule-tag is-on"
+          data-testid="alert-trigger"
+          title={`Fires only when a ${timeframeLabel(alert.timeframe)} candle closes past the level`}
+        >
+          Close {timeframeLabel(alert.timeframe)}
+        </span>
+      )}
       <button
         type="button"
         className={`alert-rule-tag${repeat === 'every' ? ' is-on' : ''}`}
@@ -158,12 +177,16 @@ export const AlertsPanel: React.FC = () => {
   const setDefaultRepeat = useAlertStore((s) => s.setDefaultRepeat);
   const defaultCrossing = useAlertStore((s) => s.defaultCrossing);
   const setDefaultCrossing = useAlertStore((s) => s.setDefaultCrossing);
+  const defaultTrigger = useAlertStore((s) => s.defaultTrigger);
+  const setDefaultTrigger = useAlertStore((s) => s.setDefaultTrigger);
   const prices = usePriceStore((s) => s.prices);
 
   const chartId = useWorkspaceStore((s) => s.selectedId) ?? '0';
   const reportedEpic = useAlertStore((s) => s.chartEpics[chartId]);
   const workspaceEpic = useWorkspaceStore((s) => selectEffectiveTicker(s, chartId));
   const selectedChartEpic = reportedEpic || workspaceEpic || '';
+  // Candle-close alerts use the selected chart's timeframe.
+  const chartTimeframe = useWorkspaceStore((s) => s.timeframes[chartId]) ?? DEFAULT_CLOSE_TIMEFRAME;
 
   // Until the user types or clicks + / −, the price box follows the live price on
   // the side being watched (the bid by default). `touched` stops that.
@@ -213,7 +236,9 @@ export const AlertsPanel: React.FC = () => {
     e?.preventDefault();
     if (!canCreate) return;
     // Watches the side picked on the Bid | Ask switch; the reference is that side's live price.
-    addAlert(targetEpic, level, undefined, defaultSide, { repeat: defaultRepeat, crossing: defaultCrossing });
+    addAlert(targetEpic, level, undefined, defaultSide, {
+      repeat: defaultRepeat, crossing: defaultCrossing, trigger: defaultTrigger, timeframe: chartTimeframe,
+    });
     resetForm();
   };
 
@@ -376,6 +401,12 @@ export const AlertsPanel: React.FC = () => {
           <Segmented label="Price to watch" options={SIDE_OPTIONS} value={defaultSide} onChange={setDefaultSide} />
           <Segmented label="How often" options={REPEATS} value={defaultRepeat} onChange={setDefaultRepeat} />
           <Segmented label="Direction" options={CROSSINGS} value={defaultCrossing} onChange={setDefaultCrossing} />
+          <Segmented
+            label={defaultTrigger === 'close' ? `Fires on (${timeframeLabel(chartTimeframe)})` : 'Fires on'}
+            options={TRIGGERS}
+            value={defaultTrigger}
+            onChange={setDefaultTrigger}
+          />
 
           <button type="submit" disabled={!canCreate} className="alerts-create">
             Create alert

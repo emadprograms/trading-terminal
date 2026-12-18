@@ -373,3 +373,30 @@ describe('AlertsPanel - alert price follows the live price, with + and −', () 
     expect(parseFloat(input().value)).toBeCloseTo(1.09612, 8);
   });
 });
+
+describe('AlertsPanel: candle-close alerts', () => {
+  beforeEach(() => {
+    cleanup();
+    useAlertStore.setState({ alerts: [], prefilledPrice: null, prefilledEpic: null, chartEpics: {}, defaultSide: 'bid', defaultTrigger: 'touch' });
+    useWorkspaceStore.setState({ selectedId: '1', tickers: { '1': 'AAPL' }, timeframes: { '1': '5min' }, groups: {}, groupTickers: {} });
+    usePriceStore.setState({ prices: {} });
+  });
+
+  it("Candle close makes an alert on the selected chart's timeframe and tags its row", () => {
+    render(<AlertsPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Candle close' }));
+    expect(screen.getByText('Fires on (5m)')).toBeInTheDocument();
+    createAt('200');
+    const [alert] = useAlertStore.getState().alerts;
+    expect(alert.trigger).toBe('close');
+    expect(alert.timeframe).toBe('5min');
+    expect(screen.getByTestId('alert-trigger')).toHaveTextContent('Close 5m');
+  });
+
+  it('Touch (the default) makes a normal alert with no close tag', () => {
+    render(<AlertsPanel />);
+    createAt('200');
+    expect(useAlertStore.getState().alerts[0].trigger).toBeUndefined();
+    expect(screen.queryByTestId('alert-trigger')).toBeNull();
+  });
+});

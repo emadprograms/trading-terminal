@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { useAlertStore, alertSide } from '../store/useAlertStore';
+import { useAlertStore, alertSide, alertTrigger, timeframeLabel } from '../store/useAlertStore';
+import type { Timeframe } from '../types';
 import { useInstrumentStore, selectKnownPrecision } from '../store/useInstrumentStore';
 import type { IChartApi, ISeriesApi, MouseEventParams, Time } from 'lightweight-charts';
 import { alertTabStyle, crosshairLabelColor, priceLabelBox } from '../lib/alertStyle';
@@ -15,6 +16,8 @@ interface CrosshairAlertButtonProps {
   ticker: string;
   /** Chart theme, for the colour of the crosshair's price label the tab joins. */
   theme?: string;
+  /** This chart's timeframe: candle-close alerts set here use it. */
+  timeframe?: Timeframe;
 }
 
 /**
@@ -43,7 +46,7 @@ const axisWidth = (chart: IChartApi | null | undefined): number => {
 export const roundAlertPrice = (price: number, precision?: number): number =>
   Number(precision === undefined ? price.toPrecision(6) : price.toFixed(precision));
 
-export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, priceSeriesRef, chartRef, ticker, theme }) => {
+export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ chartContainerRef, priceSeriesRef, chartRef, ticker, theme, timeframe }) => {
   const addAlert = useAlertStore(state => state.addAlert);
   const defaultSide = useAlertStore(state => state.defaultSide);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -190,10 +193,11 @@ export const CrosshairAlertButton: React.FC<CrosshairAlertButtonProps> = ({ char
     if (price === null || !ticker) return;
     const precision = selectKnownPrecision(useInstrumentStore.getState(), ticker);
     const level = roundAlertPrice(price, precision);
-    const alert = addAlert(ticker, level);
+    const alert = addAlert(ticker, level, undefined, undefined, { timeframe });
     if (alert) {
       const shown = precision === undefined ? String(level) : level.toFixed(precision);
-      toast.success(`Alert set on ${ticker} at ${shown} (${alertSide(alert)})`);
+      const onClose = alertTrigger(alert) === 'close' ? `, ${timeframeLabel(alert.timeframe)} candle close` : '';
+      toast.success(`Alert set on ${ticker} at ${shown} (${alertSide(alert)}${onClose})`);
     }
   };
 

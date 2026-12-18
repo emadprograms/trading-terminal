@@ -212,6 +212,7 @@ export default function ChartUnit({
           chartRef={chartRef}
           priceSeriesRef={priceSeriesRef}
           ticker={data.ticker}
+          timeframe={data.timeframe}
           isDrawingMode={keyboard.isDrawingMode}
           isViewModified={chart.isViewModified}
           resetView={chart.resetView}

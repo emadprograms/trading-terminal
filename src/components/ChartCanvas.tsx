@@ -6,6 +6,7 @@ import { ChartAlertCloseButtons } from './ChartAlertCloseButtons';
 import type { ChartMarker } from '../lib/TradePlugin';
 import { getBadgeScale, FULL_SIZE_BADGE, type BadgeScale } from '../lib/badgeScale';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
+import type { Timeframe } from '../types';
 
 interface ChartCanvasProps {
   chartContainerRef: React.RefObject<HTMLDivElement | null>;
@@ -13,6 +14,8 @@ interface ChartCanvasProps {
   priceSeriesRef: React.RefObject<ISeriesApi<"Candlestick"> | null>;
   /** Ticker displayed by this chart (alerts created with the '+' button target it). */
   ticker: string;
+  /** This chart's timeframe: candle-close alerts set with its '+' button use it. */
+  timeframe?: Timeframe;
   isDrawingMode: boolean;
   isViewModified: boolean;
   resetView: () => void;
@@ -35,6 +38,7 @@ export function ChartCanvas({
   chartRef,
   priceSeriesRef,
   ticker,
+  timeframe,
   isDrawingMode,
   isViewModified,
   resetView,
@@ -104,7 +108,7 @@ export function ChartCanvas({
       </div>
       
       <ChartAlertCloseButtons chartContainerRef={chartContainerRef} priceSeriesRef={priceSeriesRef} chartRef={chartRef} ticker={ticker} />
-      <CrosshairAlertButton chartContainerRef={chartContainerRef} priceSeriesRef={priceSeriesRef} chartRef={chartRef} ticker={ticker} theme={theme} />
+      <CrosshairAlertButton chartContainerRef={chartContainerRef} priceSeriesRef={priceSeriesRef} chartRef={chartRef} ticker={ticker} theme={theme} timeframe={timeframe} />
     </div>
   );
 }

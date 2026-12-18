@@ -3,6 +3,8 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { usePriceStore } from './usePriceStore';
 import { wsManager } from '../lib/ws-manager';
 import { newId } from '../lib/newId';
+import { getBucketTime } from '../lib/live-bars';
+import { TF_MINUTES, type Timeframe } from '../types';
 
 /**
  * Price alerts.
@@ -29,6 +31,15 @@ import { newId } from '../lib/newId';
  * crosses from below the level to at or above it, 'down' only from above to at
  * or below. A cross the other way just moves the reference, so the alert stays
  * armed for the next cross in its direction.
+ *
+ * FIRES ON: 'touch' (default) checks every tick as above. 'close' checks only
+ * candle closes on the timeframe of the chart the alert was set on: the price
+ * last seen in a candle is its close, and the alert fires when a close is on the
+ * other side of the level from the previous close (or from the price when the
+ * alert was made). A wick through the level that closes back does not fire. A
+ * candle counts as closed when its time is up, or when the first tick of the
+ * next candle arrives. 'every' close alerts have no cooldown: one close per
+ * candle already spaces them out.
  */
 
 export type PriceSide = 'bid' | 'ask';
@@ -51,6 +62,17 @@ export const ALERT_REPEAT_HISTORY = 50;
 export const alertRepeat = (a: { repeat?: AlertRepeat }): AlertRepeat => (a.repeat === 'every' ? 'every' : 'once');
 export const alertCrossing = (a: { crossing?: AlertCrossing }): AlertCrossing =>
   a.crossing === 'up' || a.crossing === 'down' ? a.crossing : 'both';
+
+/** What fires an alert: any price that reaches the level, or only a candle close past it. */
+export type AlertTrigger = 'touch' | 'close';
+export const alertTrigger = (a: { trigger?: AlertTrigger }): AlertTrigger => (a.trigger === 'close' ? 'close' : 'touch');
+const isTrigger = (v: unknown): v is AlertTrigger => v === 'touch' || v === 'close';
+const isTimeframe = (v: unknown): v is Timeframe => typeof v === 'string' && v in TF_MINUTES;
+/** Timeframe a close alert uses when none was given. */
+export const DEFAULT_CLOSE_TIMEFRAME: Timeframe = '1H';
+/** Short timeframe name for tags and messages: 5m, 1H, 1D. */
+export const timeframeLabel = (tf: Timeframe | undefined): string =>
+  !tf ? '' : tf.endsWith('min') ? `${tf.replace('min', '')}m` : tf;
 
 const isRepeat = (v: unknown): v is AlertRepeat => v === 'once' || v === 'every';
 const isCrossing = (v: unknown): v is AlertCrossing => v === 'both' || v === 'up' || v === 'down';
@@ -77,6 +99,13 @@ export interface Alert {
   fireCount?: number;
   /** Fired record of an 'every' alert: the id of the alert that is still active. */
   sourceId?: string;
+  /** Fires on any price reaching the level (default, also when missing) or on a candle close. */
+  trigger?: AlertTrigger;
+  /** Close alerts: the candle timeframe (the chart's, when the alert was set). */
+  timeframe?: Timeframe;
+  /** Close alerts: bar time (unix seconds) of the candle in progress, and the last price in it. */
+  candleTime?: number;
+  candlePrice?: number | null;
 }
 
 export interface AlertTriggeredDetail {
@@ -96,7 +125,7 @@ interface AlertStore {
     targetPrice: number,
     referencePrice?: number | null,
     side?: PriceSide,
-    options?: { repeat?: AlertRepeat; crossing?: AlertCrossing },
+    options?: { repeat?: AlertRepeat; crossing?: AlertCrossing; trigger?: AlertTrigger; timeframe?: Timeframe },
   ) => Alert | null;
   /** Change how often an active alert fires. Never fires it. */
   setAlertRepeat: (id: string, repeat: AlertRepeat) => void;
@@ -107,6 +136,9 @@ interface AlertStore {
   defaultCrossing: AlertCrossing;
   setDefaultRepeat: (repeat: AlertRepeat) => void;
   setDefaultCrossing: (crossing: AlertCrossing) => void;
+  /** Fires on (touch or candle close) for new alerts: the one picked last. Persisted. */
+  defaultTrigger: AlertTrigger;
+  setDefaultTrigger: (trigger: AlertTrigger) => void;
   /** Switch an active alert between bid and ask. Never fires it. Also becomes the default. */
   setAlertSide: (id: string, side: PriceSide) => void;
   /** Side new alerts watch: the one the user picked last. Persisted. */
@@ -115,7 +147,9 @@ interface AlertStore {
   removeAlert: (id: string) => void;
   clearTriggered: () => void;
   /** Evaluate one tick for an epic: bid alerts check `bid`, ask alerts check `ask`. */
-  evaluatePrice: (epic: string, bid: number, ask?: number) => void;
+  evaluatePrice: (epic: string, bid: number, ask?: number, now?: number) => void;
+  /** Close alerts: treat every candle whose time is up as closed (run each second by the engine). */
+  checkCandleCloses: (now?: number) => void;
 
   // ---- UI state (not persisted) ----
   /** Price to prefill the AlertsPanel form with (the chart '+' button now creates alerts directly). */
@@ -139,13 +173,110 @@ const currentPrice = (epic: string, side: PriceSide): number | null => {
   return isPrice(v) ? v : null;
 };
 
+/**
+ * One price for a touch alert, or one candle close for a close alert: fire on a cross of the
+ * level in the wanted direction, otherwise move the reference. Returns the alert unchanged
+ * (same object) when nothing changed. A firing is pushed onto `fired`.
+ */
+function crossStep(alert: Alert, price: number, now: number, fired: Alert[]): Alert {
+  const prev = alert.lastPrice;
+  if (prev !== null) {
+    const prevSide = Math.sign(prev - alert.targetPrice);
+    const currSide = Math.sign(price - alert.targetPrice);
+    if (prevSide !== 0 && currSide !== prevSide) {
+      const direction: CrossDirection = prevSide < 0 ? 'up' : 'down';
+      const crossing = alertCrossing(alert);
+      const wanted = crossing === 'both' || crossing === direction;
+      const cooling =
+        alertRepeat(alert) === 'every' &&
+        alertTrigger(alert) === 'touch' &&
+        alert.lastFiredAt !== undefined &&
+        now - alert.lastFiredAt < ALERT_REPEAT_COOLDOWN_MS;
+
+      if (wanted && !cooling) {
+        if (alertRepeat(alert) === 'once') {
+          const triggered: Alert = {
+            ...alert,
+            lastPrice: price,
+            triggered: true,
+            triggeredAt: now,
+            triggerPrice: price,
+            direction,
+          };
+          fired.push(triggered);
+          return triggered;
+        }
+        // 'every': stays active; the firing gets its own record in the Fired list.
+        const still: Alert = {
+          ...alert,
+          lastPrice: price,
+          lastFiredAt: now,
+          fireCount: (alert.fireCount ?? 0) + 1,
+          triggerPrice: price,
+          direction,
+        };
+        fired.push({
+          ...still,
+          id: newId(),
+          sourceId: alert.id,
+          triggered: true,
+          triggeredAt: now,
+        });
+        return still;
+      }
+      // Wrong direction, or too soon after the last alert: just move the reference.
+    }
+  }
+
+  if (prev === price) return alert;
+  return { ...alert, lastPrice: price };
+}
+
+/** Close alerts: the candle in progress has closed at its last price; check that close. */
+function closeCandle(alert: Alert, now: number, fired: Alert[]): Alert {
+  const close = alert.candlePrice;
+  const reset = (a: Alert): Alert => {
+    const out = { ...a, candlePrice: null };
+    delete out.candleTime;
+    return out;
+  };
+  if (!isPrice(close)) return reset(alert);
+  return reset(crossStep(alert, close, now, fired));
+}
+
+let commit: (next: Alert[], fired: Alert[]) => void = () => {};
+
 export const useAlertStore = create<AlertStore>()(
   persist(
-    (set, get) => ({
+    (set, get) => {
+      commit = (next, fired) => {
+        const records = fired.filter((a) => a.sourceId);
+        let alerts = records.length ? [...next, ...records] : next;
+        // Keep the newest ALERT_REPEAT_HISTORY fired records per repeating alert.
+        for (const sourceId of new Set(records.map((r) => r.sourceId!))) {
+          const mine = alerts.filter((a) => a.sourceId === sourceId);
+          if (mine.length > ALERT_REPEAT_HISTORY) {
+            const drop = new Set(mine.slice(0, mine.length - ALERT_REPEAT_HISTORY).map((a) => a.id));
+            alerts = alerts.filter((a) => !drop.has(a.id));
+          }
+        }
+
+        // State first, so listeners of the event observe the triggered alert.
+        set({ alerts });
+
+        if (typeof window !== 'undefined') {
+          for (const alert of fired) {
+            const detail: AlertTriggeredDetail = { alert, currentPrice: alert.triggerPrice!, direction: alert.direction! };
+            window.dispatchEvent(new CustomEvent(ALERT_TRIGGERED_EVENT, { detail }));
+          }
+        }
+      };
+      return {
       alerts: [],
       defaultSide: 'bid',
       defaultRepeat: 'once',
       defaultCrossing: 'both',
+      defaultTrigger: 'touch',
       prefilledPrice: null,
       prefilledEpic: null,
       openRequestId: 0,
@@ -191,6 +322,11 @@ export const useAlertStore = create<AlertStore>()(
         if (get().defaultCrossing !== crossing) set({ defaultCrossing: crossing });
       },
 
+      setDefaultTrigger: (trigger) => {
+        if (!isTrigger(trigger)) return;
+        if (get().defaultTrigger !== trigger) set({ defaultTrigger: trigger });
+      },
+
       setAlertRepeat: (id, repeat) => {
         if (!isRepeat(repeat)) return;
         set((state) => ({
@@ -214,7 +350,12 @@ export const useAlertStore = create<AlertStore>()(
           alerts: state.alerts.map((a) => {
             if (a.id !== id || a.triggered || alertSide(a) === side) return a;
             // The old reference was a price on the other side; start over from this side's price.
-            return { ...a, side, lastPrice: currentPrice(a.epic, side) };
+            const restarted = { ...a, side, lastPrice: currentPrice(a.epic, side) };
+            if (alertTrigger(a) === 'close') {
+              delete restarted.candleTime;
+              restarted.candlePrice = null;
+            }
+            return restarted;
           }),
         }));
       },
@@ -237,6 +378,12 @@ export const useAlertStore = create<AlertStore>()(
           lastPrice: reference,
           triggered: false,
         };
+        const trigger = isTrigger(options?.trigger) ? options!.trigger : get().defaultTrigger;
+        if (trigger === 'close') {
+          alert.trigger = 'close';
+          alert.timeframe = isTimeframe(options?.timeframe) ? options!.timeframe : DEFAULT_CLOSE_TIMEFRAME;
+          alert.candlePrice = null;
+        }
         set((state) => ({ alerts: [...state.alerts, alert] }));
         return alert;
       },
@@ -249,94 +396,49 @@ export const useAlertStore = create<AlertStore>()(
         set((state) => ({ alerts: state.alerts.filter((a) => !a.triggered) }));
       },
 
-      evaluatePrice: (epic, bid, ask) => {
+      evaluatePrice: (epic, bid, ask, now = Date.now()) => {
         const fired: Alert[] = [];
         let changed = false;
-        const now = Date.now();
 
         const next = get().alerts.map((alert) => {
           if (alert.triggered || alert.epic !== epic) return alert;
           const price = alertSide(alert) === 'ask' ? ask : bid;
           if (!isPrice(price)) return alert;
 
-          const prev = alert.lastPrice;
-          if (prev !== null) {
-            const prevSide = Math.sign(prev - alert.targetPrice);
-            const currSide = Math.sign(price - alert.targetPrice);
-            if (prevSide !== 0 && currSide !== prevSide) {
-              const direction: CrossDirection = prevSide < 0 ? 'up' : 'down';
-              const crossing = alertCrossing(alert);
-              const wanted = crossing === 'both' || crossing === direction;
-              const cooling =
-                alertRepeat(alert) === 'every' &&
-                alert.lastFiredAt !== undefined &&
-                now - alert.lastFiredAt < ALERT_REPEAT_COOLDOWN_MS;
-
-              if (wanted && !cooling) {
-                changed = true;
-                if (alertRepeat(alert) === 'once') {
-                  const triggered: Alert = {
-                    ...alert,
-                    lastPrice: price,
-                    triggered: true,
-                    triggeredAt: now,
-                    triggerPrice: price,
-                    direction,
-                  };
-                  fired.push(triggered);
-                  return triggered;
-                }
-                // 'every': stays active; the firing gets its own record in the Fired list.
-                const still: Alert = {
-                  ...alert,
-                  lastPrice: price,
-                  lastFiredAt: now,
-                  fireCount: (alert.fireCount ?? 0) + 1,
-                  triggerPrice: price,
-                  direction,
-                };
-                fired.push({
-                  ...still,
-                  id: newId(),
-                  sourceId: alert.id,
-                  triggered: true,
-                  triggeredAt: now,
-                });
-                return still;
-              }
-              // Wrong direction, or too soon after the last alert: just move the reference.
+          if (alertTrigger(alert) === 'close') {
+            const candleTime = getBucketTime(now, alert.timeframe ?? DEFAULT_CLOSE_TIMEFRAME, alert.epic);
+            let updated = alert;
+            // First tick of a new candle: the previous candle closed at its last price.
+            if (alert.candleTime !== undefined && alert.candleTime !== candleTime) {
+              updated = closeCandle(alert, now, fired);
             }
+            if (updated.candleTime === candleTime && updated.candlePrice === price) return alert;
+            changed = true;
+            return { ...updated, candleTime, candlePrice: price };
           }
 
-          if (prev === price) return alert;
-          changed = true;
-          return { ...alert, lastPrice: price };
+          const result = crossStep(alert, price, now, fired);
+          if (result !== alert) changed = true;
+          return result;
         });
 
-        if (!changed) return;
-
-        const records = fired.filter((a) => a.sourceId);
-        let alerts = records.length ? [...next, ...records] : next;
-        // Keep the newest ALERT_REPEAT_HISTORY fired records per repeating alert.
-        for (const sourceId of new Set(records.map((r) => r.sourceId!))) {
-          const mine = alerts.filter((a) => a.sourceId === sourceId);
-          if (mine.length > ALERT_REPEAT_HISTORY) {
-            const drop = new Set(mine.slice(0, mine.length - ALERT_REPEAT_HISTORY).map((a) => a.id));
-            alerts = alerts.filter((a) => !drop.has(a.id));
-          }
-        }
-
-        // State first, so listeners of the event observe the triggered alert.
-        set({ alerts });
-
-        if (typeof window !== 'undefined') {
-          for (const alert of fired) {
-            const detail: AlertTriggeredDetail = { alert, currentPrice: alert.triggerPrice!, direction: alert.direction! };
-            window.dispatchEvent(new CustomEvent(ALERT_TRIGGERED_EVENT, { detail }));
-          }
-        }
+        if (changed) commit(next, fired);
       },
-    }),
+
+      checkCandleCloses: (now = Date.now()) => {
+        const fired: Alert[] = [];
+        let changed = false;
+        const next = get().alerts.map((alert) => {
+          if (alert.triggered || alertTrigger(alert) !== 'close' || alert.candleTime === undefined) return alert;
+          const candleTime = getBucketTime(now, alert.timeframe ?? DEFAULT_CLOSE_TIMEFRAME, alert.epic);
+          if (candleTime === alert.candleTime) return alert;
+          changed = true;
+          return closeCandle(alert, now, fired);
+        });
+        if (changed) commit(next, fired);
+      },
+    };
+    },
     {
       name: 'price-alerts',
       version: 3,
@@ -346,6 +448,7 @@ export const useAlertStore = create<AlertStore>()(
         defaultSide: state.defaultSide,
         defaultRepeat: state.defaultRepeat,
         defaultCrossing: state.defaultCrossing,
+        defaultTrigger: state.defaultTrigger,
       }),
       // v1 had no sides: its alerts keep watching the bid (alertSide), and new ones start on bid.
       // v2 had no Fires or Direction: old alerts fire once on any cross (alertRepeat, alertCrossing).
@@ -354,6 +457,7 @@ export const useAlertStore = create<AlertStore>()(
         defaultSide: persisted?.defaultSide === 'ask' ? 'ask' : 'bid',
         defaultRepeat: isRepeat(persisted?.defaultRepeat) ? persisted.defaultRepeat : 'once',
         defaultCrossing: isCrossing(persisted?.defaultCrossing) ? persisted.defaultCrossing : 'both',
+        defaultTrigger: isTrigger(persisted?.defaultTrigger) ? persisted.defaultTrigger : 'touch',
       }),
     },
   ),
@@ -362,6 +466,9 @@ export const useAlertStore = create<AlertStore>()(
 // ---------------------------------------------------------------------------
 // Alert engine: evaluates live ticks and keeps the alert epics streamed.
 // ---------------------------------------------------------------------------
+
+/** How often the engine looks for candles whose time is up. */
+export const CANDLE_CLOSE_CHECK_MS = 1000;
 
 /** alertId -> epic for which this store holds a wsManager subscription. */
 const heldSubscriptions = new Map<string, string>();
@@ -409,7 +516,15 @@ export function startAlertEngine(): () => void {
     }
   });
 
+  // Close alerts: a candle closes when its time is up, even if no tick comes after it.
+  const closeTimer = setInterval(() => {
+    if (useAlertStore.getState().alerts.some((a) => !a.triggered && alertTrigger(a) === 'close')) {
+      useAlertStore.getState().checkCandleCloses(Date.now());
+    }
+  }, CANDLE_CLOSE_CHECK_MS);
+
   engineTeardown = () => {
+    clearInterval(closeTimer);
     unsubAlerts();
     if (typeof unsubPrices === 'function') unsubPrices();
     for (const epic of heldSubscriptions.values()) wsManager.unsubscribe(epic);

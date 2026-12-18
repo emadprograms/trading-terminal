@@ -12,6 +12,7 @@ The app is a React single-page application served by Vite. The same local Vite s
 - Stop to breakeven: press `Alt + B`, or click **BE** on a position's tag on the chart, to move its stop loss to the entry price. It only moves once price is past the entry.
 - Keyboard order entry and position management.
 - Watchlists synced with Capital.com, price alerts, trade log and order history.
+- Candle-close alerts: in the Alerts form, set **Fires on** to **Candle close** and the alert only fires when a candle on the chart's timeframe closes past the level. A wick through the level that closes back does not fire.
 - Ray and rectangle drawings, volume profile and session shading.
 - Regular-hours filtering for US shares and ETFs, with a toggle for extended hours. With extended hours hidden, recent daily candles are built from regular-hours 30-minute bars.
 
