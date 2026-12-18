@@ -19,6 +19,8 @@ interface ChartCanvasProps {
   markers: ChartMarker[];
   onRegisterBadge: (id: string, ref: React.RefObject<HTMLDivElement | null>) => void;
   onCloseTrade?: (id: string) => void;
+  /** Position badges: move the stop loss to the entry price. */
+  onBreakevenTrade?: (id: string) => void;
   onDragMarker?: (id: string, y: number) => void;
   onDropMarker?: (id: string) => void;
   onHoverMarker?: (id: string | null) => void;
@@ -39,6 +41,7 @@ export function ChartCanvas({
   markers = [],
   onRegisterBadge,
   onCloseTrade,
+  onBreakevenTrade,
   onDragMarker,
   onDropMarker,
   onHoverMarker,
@@ -91,6 +94,7 @@ export function ChartCanvas({
             marker={marker}
             onRegister={onRegisterBadge}
             onClose={onCloseTrade ? () => onCloseTrade(marker.id) : undefined}
+            onBreakeven={onBreakevenTrade && marker.type === 'POSITION' ? () => onBreakevenTrade(marker.id) : undefined}
             onDragMarker={onDragMarker}
             onDropMarker={onDropMarker}
             onHoverMarker={onHoverMarker}
@@ -129,6 +133,7 @@ function BadgeWrapper({
   marker, 
   onRegister, 
   onClose,
+  onBreakeven,
   onDragMarker,
   onDropMarker,
   onHoverMarker,
@@ -137,6 +142,7 @@ function BadgeWrapper({
   marker: ChartMarker, 
   onRegister: (id: string, ref: React.RefObject<HTMLDivElement | null>) => void,
   onClose?: () => void,
+  onBreakeven?: () => void,
   onDragMarker?: (id: string, y: number) => void,
   onDropMarker?: (id: string) => void,
   onHoverMarker?: (id: string | null) => void,
@@ -185,6 +191,7 @@ function BadgeWrapper({
       marker={marker} 
       badgeRef={ref} 
       onClose={onClose}
+      onBreakeven={onBreakeven}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

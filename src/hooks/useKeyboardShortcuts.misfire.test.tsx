@@ -48,6 +48,7 @@ const trade = {
   flattenSymbol: vi.fn(),
   flattenHalfSymbol: vi.fn(),
   closeClosestPosition: vi.fn(),
+  moveSymbolStopsToBreakeven: vi.fn(),
 };
 
 /** Advance the (faked) wall clock. Only Date is faked so React scheduling is untouched. */
@@ -104,6 +105,7 @@ const Q = { key: 'q', code: 'KeyQ' };
 const S = { key: 's', code: 'KeyS' };
 const J = { key: 'j', code: 'KeyJ' };
 const Z = { key: 'z', code: 'KeyZ' };
+const B = { key: 'b', code: 'KeyB' };
 const SPACE = { key: ' ', code: 'Space' };
 
 interface MountOpts {
@@ -928,5 +930,32 @@ describe('a focused <button> element leaves shortcuts on', () => {
     expect(chart.onNavigateWatchlist).toHaveBeenCalledWith(1);
     expect(chart.onUpdateDrawings).toHaveBeenCalledWith('AAPL', 'rays', []);
     expect(chart.hook.result.current.isDrawingMode).toBe(true);
+  });
+});
+
+describe('Alt+B: stop to breakeven', () => {
+  it('moves the stops on the active chart\'s symbol, once, and trades nothing', () => {
+    mountChart({ ticker: 'AAPL', selected: true });
+    chord(['Alt'], B);
+    expect(trade.moveSymbolStopsToBreakeven).toHaveBeenCalledTimes(1);
+    expect(trade.moveSymbolStopsToBreakeven).toHaveBeenCalledWith('AAPL');
+    expect(trade.placeOrder).not.toHaveBeenCalled();
+    expectNoFlatten();
+  });
+
+  it('Alt+Shift+B and Ctrl+B do nothing', () => {
+    mountChart({ ticker: 'AAPL', selected: true });
+    chord(['Alt', 'Shift'], B);
+    chord(['Control'], B);
+    expect(trade.moveSymbolStopsToBreakeven).not.toHaveBeenCalled();
+  });
+
+  it('typing Option/Alt+B in a text box does nothing', () => {
+    mountChart({ ticker: 'AAPL', selected: true });
+    const box = document.createElement('textarea');
+    document.body.appendChild(box);
+    box.focus();
+    chord(['Alt'], B);
+    expect(trade.moveSymbolStopsToBreakeven).not.toHaveBeenCalled();
   });
 });

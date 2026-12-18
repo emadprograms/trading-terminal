@@ -9,6 +9,7 @@ The app is a React single-page application served by Vite. The same local Vite s
 - Multi-chart workspace with layouts of one to four charts, color-linked symbol groups and `1min`, `5min`, `15min`, `30min`, `1H` and `1D` timeframes (`lightweight-charts`).
 - Market, limit and stop orders with stop distance and guaranteed stop settings per ticker.
 - Drag a limit or stop order's line on the chart to move it to a new price. Its stop loss and take profit keep their distance and move with it.
+- Stop to breakeven: press `Alt + B`, or click **BE** on a position's tag on the chart, to move its stop loss to the entry price. It only moves once price is past the entry.
 - Keyboard order entry and position management.
 - Watchlists synced with Capital.com, price alerts, trade log and order history.
 - Ray and rectangle drawings, volume profile and session shading.
@@ -120,6 +121,7 @@ A double-tap is two clean presses of the modifier on its own, in quick successio
 | Double `Ctrl` | Flatten symbol: close all open positions on the chart's ticker |
 | Double `Shift` | Scratch one position: close the one with the worst entry price in the net direction, without reversing the net position |
 | Double `Alt` | Flatten half: reduce the net position by half, closing worst entries first and trimming the remainder with an opposite market order. Closes the whole symbol if the half is too small or the broker rejects its size |
+| `Alt + B` | Stop to breakeven: move the stop loss of each open position on the chart's ticker to its entry price. Only once price is past the entry |
 
 ### Chart and navigation
 

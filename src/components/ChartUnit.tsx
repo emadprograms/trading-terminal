@@ -229,6 +229,7 @@ export default function ChartUnit({
               useTradeStore.getState().cancelWorkingOrder(id);
             }
           }}
+          onBreakevenTrade={(id) => { useTradeStore.getState().moveStopToBreakeven(id); }}
           isHydrated={chart.isHydrated}
           theme={theme}
           dimmed={dimTrades}

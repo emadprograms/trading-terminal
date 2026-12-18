@@ -8,6 +8,8 @@ interface TradeBadgeProps {
   marker: ChartMarker;
   badgeRef: React.RefObject<HTMLDivElement | null>;
   onClose?: () => void;
+  /** Position badges: move the stop loss to the entry price. */
+  onBreakeven?: () => void;
   onPointerDown?: (e: React.PointerEvent<HTMLDivElement>, suffix?: string) => void;
   onPointerMove?: React.PointerEventHandler<HTMLDivElement>;
   onPointerUp?: React.PointerEventHandler<HTMLDivElement>;
@@ -29,6 +31,7 @@ export function TradeBadge({
   marker, 
   badgeRef, 
   onClose,
+  onBreakeven,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -270,6 +273,37 @@ export function TradeBadge({
       }}>
         {valueText}
       </div>
+
+      {/* Breakeven button: stop loss to the entry price */}
+      {isPosition && onBreakeven && (
+        <div style={{
+          display: 'flex',
+          borderLeft: `1px solid #e0e3eb`,
+          background: '#f8f9fa'
+        }}>
+          <button
+            data-testid="badge-breakeven"
+            title="Stop to breakeven (Alt+B)"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={onBreakeven}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: tvOrange,
+              cursor: 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: `0 ${px(5)}`,
+              fontSize: px(10),
+              lineHeight: 1,
+              fontWeight: '600'
+            }}
+          >
+            BE
+          </button>
+        </div>
+      )}
 
       {/* Close button */}
       {onClose && (

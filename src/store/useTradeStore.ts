@@ -20,7 +20,7 @@ import {
 import { isOutcomeUnknownError } from '../services/client';
 import { CounterOrderError, TradeApiError, isUnconfirmed } from '../services/tradeError';
 import {
-  CANCEL_WORDING, CLOSE_WORDING, batchOutcome, conclude, preHandled, sentence,
+  CANCEL_WORDING, CLOSE_WORDING, TradeActionError, batchOutcome, conclude, preHandled, sentence,
   type ActionOutcome, type LegResult, type TradeActionOptions, type TradeActionReport,
 } from './tradeActions';
 import {
@@ -93,6 +93,10 @@ interface TradeState {
   cancelWorkingOrder: (workingOrderId: string, options?: TradeActionOptions) => Promise<TradeActionReport>;
   /** Move a limit or stop order to a new price, keeping its stop and target distances. */
   moveWorkingOrder: (workingOrderId: string, level: number, options?: TradeActionOptions) => Promise<TradeActionReport>;
+  /** Move one position's stop loss to its entry price (only once price is past the entry). */
+  moveStopToBreakeven: (dealId: string, options?: TradeActionOptions) => Promise<TradeActionReport>;
+  /** Keyboard only: breakeven for every open position on the symbol; reports by toast, never rejects. */
+  moveSymbolStopsToBreakeven: (epic: string) => Promise<void>;
   updatePositionStopLoss: (dealId: string, stopLevel: number, options?: TradeActionOptions) => Promise<TradeActionReport>;
   updatePositionTakeProfit: (dealId: string, profitLevel: number, options?: TradeActionOptions) => Promise<TradeActionReport>;
   cancelAllWorkingOrders: (options?: TradeActionOptions) => Promise<TradeActionReport>;
@@ -807,6 +811,83 @@ async function amendLevel(get: TradeGet, set: TradeSet, field: LevelField, dealI
 }
 
 // ---------------------------------------------------------------------------
+// Stop to breakeven
+// ---------------------------------------------------------------------------
+
+const BREAKEVEN_EPSILON = 1e-6;
+
+/** The stop already sits at the entry or on the profit side of it. */
+export function stopAtBreakeven(position: Position): boolean {
+  const stop = position.stopLevel;
+  if (!stop) return false;
+  return position.direction === 'BUY'
+    ? stop >= position.entryPrice - BREAKEVEN_EPSILON
+    : stop <= position.entryPrice + BREAKEVEN_EPSILON;
+}
+
+/**
+ * Why the stop cannot go to the entry now, or null when it can. The price the stop is hit on
+ * (bid for a buy, ask for a sell) must already be past the entry, or the stop would fire at once.
+ */
+export function breakevenProblem(position: Position, bid?: number, ask?: number): string | null {
+  const price = position.direction === 'BUY' ? bid : ask;
+  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return 'no live price';
+  if (position.direction === 'BUY' && !(price > position.entryPrice)) return 'the bid is not above the entry yet';
+  if (position.direction === 'SELL' && !(price < position.entryPrice)) return 'the ask is not below the entry yet';
+  return null;
+}
+
+async function stopToBreakeven(get: TradeGet, set: TradeSet, dealId: string, options?: TradeActionOptions): Promise<TradeActionReport> {
+  const position = get().positions.find(p => p.dealId === dealId);
+  if (!position) {
+    return conclude({ status: 'NOTHING', message: 'That position is no longer open; nothing was changed.', info: true }, options);
+  }
+  const label = positionLabel(position, dealId);
+  if (stopAtBreakeven(position)) {
+    return conclude({ status: 'NOTHING', message: `${label}: the stop is already at breakeven or better.`, info: true }, options);
+  }
+  const quote = usePriceStore.getState().prices[position.epic];
+  const problem = breakevenProblem(position, quote?.bid, quote?.ask);
+  if (problem) return conclude({ status: 'FAILED', message: `Stop not moved on ${label}: ${problem}.` }, options);
+  try {
+    const report = await amendLevel(get, set, 'stopLevel', dealId, position.entryPrice, { notify: false });
+    if (report.status === 'NOTHING') return conclude({ ...report, info: true }, options);
+  } catch (error) {
+    if (error instanceof TradeActionError) return conclude({ status: error.status, message: error.message }, options);
+    throw error;
+  }
+  return conclude({ status: 'DONE', message: `${label}: stop moved to breakeven (${position.entryPrice}).` }, options);
+}
+
+/** Keyboard: every open position on the symbol whose stop is not at breakeven yet. One toast. */
+async function stopToBreakevenSymbol(get: TradeGet, set: TradeSet, epic: string): Promise<void> {
+  const open = get().positions.filter(p => p.epic === epic);
+  if (open.length === 0) {
+    toast.info(`No open position on ${epic}.`);
+    return;
+  }
+  const targets = open.filter(p => !stopAtBreakeven(p));
+  if (targets.length === 0) {
+    toast.info(`${epic}: the stop is already at breakeven or better.`);
+    return;
+  }
+  if (targets.length === 1) {
+    await stopToBreakeven(get, set, targets[0].dealId).catch(() => undefined);
+    return;
+  }
+  const results = await Promise.all(targets.map(p =>
+    stopToBreakeven(get, set, p.dealId, { notify: false }).then(
+      report => ({ ok: report.status === 'DONE', message: report.message }),
+      (error: any) => ({ ok: false, message: error?.message || 'Unknown error' }),
+    )));
+  const moved = results.filter(r => r.ok).length;
+  const notMoved = results.filter(r => !r.ok).map(r => r.message);
+  if (notMoved.length === 0) toast.success(`${epic}: stop moved to breakeven on ${moved} positions.`);
+  else if (moved === 0) toast.error(notMoved.join(' '));
+  else toast.warning(`${epic}: stop moved to breakeven on ${moved} of ${results.length} positions. ${notMoved.join(' ')}`);
+}
+
+// ---------------------------------------------------------------------------
 // Moving a working (limit / stop) order
 // ---------------------------------------------------------------------------
 
@@ -1398,6 +1479,10 @@ export const useTradeStore = create<TradeState>()(
       cancelWorkingOrder: (workingOrderId, options) => preHandled(cancelSingle(get, set, workingOrderId, options)),
 
       moveWorkingOrder: (workingOrderId, level, options) => preHandled(moveWorkingOrder(get, set, workingOrderId, level, options)),
+
+      moveStopToBreakeven: (dealId, options) => preHandled(stopToBreakeven(get, set, dealId, options)),
+
+      moveSymbolStopsToBreakeven: (epic) => stopToBreakevenSymbol(get, set, epic),
 
       cancelAllWorkingOrders: (options) => preHandled(cancelMany(get, set, options)),
 

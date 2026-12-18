@@ -424,6 +424,14 @@ export function useKeyboardShortcuts({
         const isKeyJ = e.code === 'KeyJ' || e.keyCode === 74 || keyLower === 'j' || keyLower === '∆';
         const isKeyE = e.code === 'KeyE' || e.keyCode === 69 || keyLower === 'e' || keyLower === '´';
         const isKeyR = e.code === 'KeyR' || e.keyCode === 82 || keyLower === 'r' || keyLower === '‰';
+        const isKeyB = e.code === 'KeyB' || e.keyCode === 66 || keyLower === 'b' || keyLower === '∫';
+
+        // Alt+B: every open position on this chart's symbol gets its stop moved to its entry.
+        if (isKeyB && isAltOnlyChord && !e.shiftKey) {
+          e.preventDefault();
+          void useTradeStore.getState().moveSymbolStopsToBreakeven(currentTickerRef.current);
+          return;
+        }
 
         if (isKeyJ && !e.shiftKey) {
           e.preventDefault();
