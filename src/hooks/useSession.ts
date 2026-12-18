@@ -21,7 +21,6 @@ export function useSession(tickers: string[]) {
   // separate "sync environment" restart.
   useEffect(() => {
     if (!(isAuthenticated && cst && securityToken)) return;
-    console.log('[StabilityTrace] Initializing WebSocket connection and syncing positions...');
     wsManager.connect();
     useTradeStore.getState().syncPositions();
     useTradeStore.getState().syncExecutions(7);
@@ -39,7 +38,6 @@ export function useSession(tickers: string[]) {
       // replaced once the new one exists, so a failed switch leaves it intact.
       // No credentials are sent unless explicitly typed: the local proxy injects
       // CAPITAL_USER / CAPITAL_PASSWORD server-side.
-      console.log(`[StabilityTrace] Creating ${targetEnv} session...`);
       const session = await createSession(targetEnv, params?.credentials);
 
       // One atomic update: tokens + environment + account.
@@ -52,7 +50,6 @@ export function useSession(tickers: string[]) {
       return session.body;
     },
     onSuccess: () => {
-      console.log('[StabilityTrace] Login handshake successful.');
     },
     onError: (error) => {
       console.error('[StabilityTrace] Login handshake failed:', error);
@@ -64,7 +61,6 @@ export function useSession(tickers: string[]) {
   }, [loginMutation]);
 
   const logout = useCallback(() => {
-    console.log('[StabilityTrace] Logging out and clearing session.');
     // The session lifecycle resets the trade state when isAuthenticated drops.
     clearTokens();
   }, [clearTokens]);
@@ -76,7 +72,6 @@ export function useSession(tickers: string[]) {
     const interval = setInterval(async () => {
       try {
         await api.get(`ping?_t=${Date.now()}`);
-        console.log('[StabilityTrace] Session keep-alive ping successful.');
       } catch (error) {
         console.error('[StabilityTrace] Session keep-alive ping failed:', error);
       }

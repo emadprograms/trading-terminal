@@ -35,7 +35,6 @@ function writeOwner(owner: TradeOwner): void {
 }
 
 function resetTradeState(reason: string): void {
-  console.log(`[SessionLifecycle] Resetting trade state: ${reason}`);
   useTradeStore.getState().resetTradeState();
 }
 

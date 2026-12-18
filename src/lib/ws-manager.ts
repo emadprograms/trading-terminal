@@ -61,14 +61,12 @@ class WebSocketManager {
   private constructor() {
     if (typeof window !== 'undefined') {
       window.addEventListener('offline', () => {
-        console.log('[WSManager] Network offline detected');
         if (this.socket) {
           this.socket.close();
         }
       });
 
       window.addEventListener('online', () => {
-        console.log('[WSManager] Network online detected');
         if (!this.isExplicitlyDisconnected && this.socket?.readyState !== WS_OPEN && this.socket?.readyState !== WS_CONNECTING) {
           this.clearReconnectTimer();
           this.reconnectAttempts = Math.max(1, this.reconnectAttempts);
@@ -133,7 +131,6 @@ class WebSocketManager {
     this.teardownSocket();
     this.isExplicitlyDisconnected = false;
 
-    console.log(`[WSManager] Connecting to ${STREAMING_URL}...`);
     const socket = new WebSocket(STREAMING_URL);
     // Assign before wiring handlers: every handler checks it still owns the manager.
     this.socket = socket;
@@ -141,7 +138,6 @@ class WebSocketManager {
 
     socket.onopen = () => {
       if (socket !== this.socket) return;
-      console.log('[WSManager] Connection established');
       this.clearReconnectTimer();
       useSessionStore.getState().setIsWsConnected(true);
 
@@ -172,7 +168,6 @@ class WebSocketManager {
 
       // Auto-resubscribe to active epics upon (re)connection
       Array.from(this.activeEpics.keys()).forEach(epic => {
-        console.log(`[WSManager] Auto-resubscribing to ${epic}`);
         this.queueSubscribe(epic);
       });
 
@@ -193,7 +188,6 @@ class WebSocketManager {
 
     socket.onclose = (event) => {
       if (socket !== this.socket) return;
-      console.log(`[WSManager] Connection closed. Code: ${event.code}`);
       this.clearStableTimer();
       this.clearPingInterval();
       useSessionStore.getState().setIsWsConnected(false);
@@ -405,7 +399,6 @@ class WebSocketManager {
 
     // The two sets are disjoint, so their relative order cannot change the outcome.
     if (unsubscribes.length > 0) {
-      console.log(`[WSManager] Batch unsubscribing from: ${unsubscribes.join(', ')}`);
       this.send({
         destination: 'marketData.unsubscribe',
         correlationId: newId(),
@@ -415,7 +408,6 @@ class WebSocketManager {
       });
     }
     if (subscribes.length > 0) {
-      console.log(`[WSManager] Batch subscribing to: ${subscribes.join(', ')}`);
       this.send({
         destination: 'marketData.subscribe',
         correlationId: newId(),
@@ -461,7 +453,6 @@ class WebSocketManager {
       this.baseReconnectDelay * Math.pow(2, this.reconnectAttempts),
       this.maxReconnectDelay
     );
-    console.log(`[WSManager] Reconnecting in ${delay}ms...`);
     this.reconnectTimeout = setTimeout(() => {
       this.reconnectTimeout = null;
       this.reconnectAttempts++;
@@ -489,7 +480,6 @@ class WebSocketManager {
    * account context is.
    */
   public restart(): void {
-    console.log('[WSManager] Restarting stream...');
     this.disconnect();
     this.connect();
   }

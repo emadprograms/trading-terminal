@@ -13,7 +13,6 @@ const ROUTES: readonly AllowedRoute[] = [
  * Handles /api/market/v1/... -> Capital.com /api/v1/...
  */
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  console.log('[StabilityTrace] Market handler started');
   try {
     const urlPath = req.url?.split('?')[0] || '';
     const fullUrl = req.url || '';
@@ -28,10 +27,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const finalPath = queryIndex >= 0 ? `${targetPath}${fullUrl.substring(queryIndex)}` : targetPath;
 
     if (!authorizeRoute(req, res, finalPath, ROUTES)) return;
-    console.log(`[StabilityTrace] Market handler: method=${req.method}, targetPath="${finalPath}"`);
 
     await proxyRequest(req, res, finalPath);
-    console.log('[StabilityTrace] Market handler completed');
   } catch (err) {
     console.error('[StabilityTrace] Market handler CRASH:', err);
     if (!res.headersSent) {

@@ -116,7 +116,6 @@ export function useChartData({
     if (!ticker) return;
     wsManager.subscribe(ticker);
     return () => {
-      console.log(`[useChartData] Cleanup: Unsubscribing from ${ticker}`);
       wsManager.unsubscribe(ticker);
     };
   }, [ticker]);
@@ -150,7 +149,6 @@ export function useChartData({
   // Initial data fetch + Sync
   useEffect(() => {
     if (!isAuthenticated) {
-      console.log(`[useChartData] Waiting for authentication before syncing ${ticker}...`);
       return;
     }
 
@@ -176,7 +174,6 @@ export function useChartData({
           targetCandles,
           (cachedData) => {
             if (cancelled) return;
-            console.log(`[useChartData] Instant cache hit for ${ticker}`);
             if (cachedData && cachedData.length > 0) {
               earliestLoadedDateRef.current = cachedData[0].time;
             }
@@ -190,7 +187,6 @@ export function useChartData({
         
         if (cancelled) return;
         
-        console.log(`[useChartData] Synced ${data?.length || 0} bars for ${ticker}`);
         if (data && data.length > 0) {
           earliestLoadedDateRef.current = data[0].time;
           hasReachedHistoryEndRef.current = false;
@@ -242,7 +238,6 @@ export function useChartData({
     let cancelled = false;
 
     const triggerSync = async (reason: string, skipSubscribe = false) => {
-      console.log(`[useChartData] Visibility/Network/WS event (${reason}): Triggering sync for ${ticker} (${timeframe})`);
       setIsLoadingHistory(true);
       const targetCandles = 1000;
       
@@ -259,7 +254,6 @@ export function useChartData({
         
         if (cancelled) return;
         
-        console.log(`[useChartData] Sync triggered by ${reason} completed. Received ${data?.length || 0} bars.`);
         if (data && data.length > 0) {
           const sameContext = dataTickerRef.current === ticker && dataTimeframeRef.current === timeframe;
           const firstTime = data[0].time;

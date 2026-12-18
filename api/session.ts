@@ -22,7 +22,6 @@ const READ_RESPONSE_HEADERS: ReadonlySet<string> = new Set(['content-type', 'con
  */
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   const method = req.method || 'GET';
-  console.log('[StabilityTrace] Session handler started');
 
   try {
     // Determine the sub-path (e.g., /api/session/v1/session -> /v1/session)
@@ -41,7 +40,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       : (process.env.CAPITAL_API_KEY_DEMO || process.env.CAPITAL_API_KEY || '');
     const targetUrl = `${baseUrl}${targetPath}`;
 
-    console.log(`[StabilityTrace] Session: ${method} -> ${targetUrl}, env=${environment}`);
 
     let bodyBuffer: Buffer | undefined;
     if (['POST', 'PUT', 'PATCH'].includes(method)) {
@@ -60,7 +58,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       try {
         const parsed = JSON.parse(bodyBuffer.toString());
         if (!parsed.identifier || !parsed.password) {
-          console.log('[StabilityTrace] Injecting credentials from environment');
           const enriched = {
             ...parsed,
             identifier: parsed.identifier || process.env.CAPITAL_USER || process.env.VITE_CAPITAL_USER,
@@ -73,7 +70,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       }
     }
     
-    console.log('[StabilityTrace] Final body length:', finalBody ? finalBody.length : 0);
 
     const requestHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -92,7 +88,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     if (cst) requestHeaders['CST'] = cst;
     if (securityToken) requestHeaders['X-SECURITY-TOKEN'] = securityToken;
 
-    console.log(`[StabilityTrace] Session Auth: API_KEY=${apiKey ? 'PRESENT' : 'MISSING'}, CST=${cst ? 'PRESENT' : 'MISSING'}`);
 
     const { statusCode, headers, body } = await request(targetUrl, {
       method: method as any,
@@ -101,7 +96,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       dispatcher: sharedAgent,
     });
 
-    console.log(`[StabilityTrace] Capital.com session response: ${statusCode}`);
 
     if (method === 'GET') {
       // The app only needs the body of a read: no tokens or cookies go back, and nothing
@@ -121,7 +115,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       res.end();
     }
 
-    console.log('[StabilityTrace] Session handler completed');
   } catch (err) {
     console.error('[StabilityTrace] Session handler CRASH:', err);
     if (!res.headersSent) {

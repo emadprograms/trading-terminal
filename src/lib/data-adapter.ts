@@ -39,9 +39,7 @@ export function transformCapitalCandleToRawBar(candle: CapitalCandle, useAsk = f
 }
 
 export function transformCapitalCandles(candles: CapitalCandle[], useAsk = false): RawBar[] {
-  console.log("data-adapter input candles:", JSON.stringify(candles.slice(0, 2)));
   const transformed = candles.map(c => transformCapitalCandleToRawBar(c, useAsk));
-  console.log("data-adapter output bars:", JSON.stringify(transformed.slice(0, 2)));
   
   // Sort in ascending order by time string (which is lexicographically sortable)
   transformed.sort((a, b) => a.time.localeCompare(b.time));

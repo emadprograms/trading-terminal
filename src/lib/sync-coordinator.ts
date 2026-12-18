@@ -55,7 +55,6 @@ export class SyncCoordinator {
   private pendingFetches: Map<string, Promise<RawBar[]>> = new Map();
 
   public async prefetchWatchlist(timeframes: Timeframe[], targetCandles: number = 1000) {
-    console.log(`[SyncCoordinator] Queuing background prefetch for Watchlist (${timeframes.join(', ')})...`);
     const symbols = useWatchlistStore.getState().symbols;
     
     for (const tf of timeframes) {
@@ -125,7 +124,6 @@ export class SyncCoordinator {
     }
 
     this.isPrefetching = false;
-    console.log(`[SyncCoordinator] Watchlist prefetch queue complete.`);
   }
 
   private companionFetches: Map<string, Promise<void>> = new Map();
@@ -195,7 +193,6 @@ export class SyncCoordinator {
       let history = this.cache.get(cacheKey);
 
       if (history && history.length > 0) {
-        console.log(`[SyncCoordinator] Cache hit for ${ticker}. Returning immediately.`);
         if (onCacheHit) onCacheHit(history);
       } else {
         history = undefined; // treat empty arrays as missing
@@ -214,7 +211,6 @@ export class SyncCoordinator {
         if (abortSignal) {
           await new Promise(r => setTimeout(r, 150));
           if (abortSignal.aborted) {
-            console.log(`[SyncCoordinator] Initial fetch aborted for ${ticker} due to rapid switching`);
             return [];
           }
         }
@@ -257,11 +253,9 @@ export class SyncCoordinator {
         let bridgeData: RawBar[] | undefined = undefined;
         
         if (!wasFreshlyFetched) {
-          console.log(`[SyncCoordinator] Gap detected for ${ticker} (${Math.round((firstWsTimeMs - lastRestTimeMs) / 60000)} mins). Fetching bridge...`);
           const bridgeTo = new Date(firstWsTimeMs).toISOString();
           bridgeData = await fetchHistoricalChunk(ticker, bridgeTo, 1000, timeframe);
         } else {
-          console.log(`[SyncCoordinator] Gap detected for ${ticker} but data was freshly fetched. Skipping redundant bridge fetch.`);
         }
         
         if (bridgeData && bridgeData.length > 0) {
@@ -277,7 +271,6 @@ export class SyncCoordinator {
             }
           }
           this.cache.set(cacheKey, history);
-          console.log(`[SyncCoordinator] Bridge complete for ${ticker}. Cache updated.`);
         }
 
         // Recalculate gap after bridge attempt
@@ -289,14 +282,12 @@ export class SyncCoordinator {
         const maxOutageGapMs = Math.max(intervalMs * 10, 2 * 60 * 60 * 1000); // at least 2 hours or 10 intervals
         if (buffer.length > 0 && firstWsTimeMs - newLastRestTimeMs > maxOutageGapMs) {
           const finalGapMins = Math.round((firstWsTimeMs - newLastRestTimeMs) / 60000);
-          console.log(`[SyncCoordinator] Bridge failed to close massive gap for ${ticker}: ${finalGapMins} minutes remaining. Considered an outage.`);
           
           throw new DataStitchingError(
             "Timestamp continuity broken", 
             `Unrecoverable outage gap of ${finalGapMins} minutes between REST history and WebSocket ticks.`
           );
         } else if (buffer.length > 0 && firstWsTimeMs - newLastRestTimeMs > thresholdMs) {
-          console.log(`[SyncCoordinator] Gap of ${Math.round((firstWsTimeMs - newLastRestTimeMs) / 60000)} mins for ${ticker} accepted as valid sparse data (0-volume intervals).`);
         }
       }
 
@@ -310,7 +301,6 @@ export class SyncCoordinator {
           const lastIntraTimeMs = parseBarTimeMs(lastIntra.time);
           
           if (firstWsTimeMs - lastIntraTimeMs > 30 * 60000) {
-            console.log(`[SyncCoordinator] Companion 30min gap detected for ${ticker}. Fetching bridge...`);
             if (!abortSignal || !abortSignal.aborted) {
               const bridgeTo = new Date(firstWsTimeMs).toISOString();
               const bridgeData = await fetchHistoricalChunk(ticker, bridgeTo, 1000, '30min');
@@ -329,7 +319,6 @@ export class SyncCoordinator {
                 }
                 
                 this.cache.set(intraKey, newIntra);
-                console.log(`[SyncCoordinator] Companion bridge complete for ${ticker}. Added ${bridgeData.length} bars.`);
               }
             }
           }

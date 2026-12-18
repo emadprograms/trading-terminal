@@ -13,7 +13,6 @@ export const AccountSelector: React.FC = () => {
   const { data, isLoading } = useQuery({
     queryKey: ['accounts-list', environment],
     queryFn: async () => {
-      console.log('[AccountSelector] Fetching accounts list...');
       return await accountApi.fetchAccounts();
     },
     enabled: isAuthenticated,

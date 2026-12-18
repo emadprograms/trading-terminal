@@ -23,7 +23,6 @@ export const EnvToggle: React.FC<EnvToggleProps> = ({ login, isLoggingIn }) => {
 
   const handleToggle = async (env: 'DEMO' | 'LIVE') => {
     if (env === environment) return;
-    console.log(`[UAT] Switching environment to: ${env}`);
     try {
       await login({ environment: env });
     } catch (error) {

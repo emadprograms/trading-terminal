@@ -365,7 +365,6 @@ async function performReauth(): Promise<boolean> {
     if (selectedAccountId && accountId !== selectedAccountId) {
       toast.error(`Re-logged in, but account ${selectedAccountId} could not be restored. Active account is now ${accountId}. Orders were not re-sent.`)
     }
-    console.log('[API] Session re-established.')
     return true
   } catch (error) {
     console.error('[API] Re-authentication failed:', error)

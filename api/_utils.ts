@@ -1,4 +1,3 @@
-console.log('[StabilityTrace] Loading _utils.ts');
 import { Agent, request } from 'undici';
 import type { IncomingMessage, ServerResponse } from 'http';
 import {
@@ -13,7 +12,6 @@ import {
 /**
  * Shared undici Agent configured to force HTTP/1.1.
  */
-console.log('[StabilityTrace] Initializing sharedAgent');
 export const sharedAgent = new Agent({
   allowH2: false,
 });
@@ -61,7 +59,6 @@ export async function readBody(req: IncomingMessage): Promise<Buffer | undefined
  */
 export async function proxyRequest(req: IncomingMessage, res: ServerResponse, path: string, preParsedBody?: Buffer) {
   const method = req.method || 'GET';
-  console.log(`[StabilityTrace] proxyRequest called for path: ${path}, method: ${method}`);
   
   // Each handler enforces its own allow-list before calling this. Backstop: never
   // forward anything outside the broker's REST API or a path that can escape it.
@@ -87,7 +84,6 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
 
   try {
     const targetUrl = `${baseUrl}${path}`;
-    console.log(`[StabilityTrace] Proxying ${method} ${path} -> ${targetUrl}`);
     
     // Build headers for Capital.com
     const requestHeaders: Record<string, string> = {
@@ -108,23 +104,16 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
     if (cst) requestHeaders['CST'] = cst;
     if (securityToken) requestHeaders['X-SECURITY-TOKEN'] = securityToken;
 
-    // INSTRUMENTATION: Log header presence for debugging
-    console.log(`[StabilityTrace] Upstream Auth: CST=${cst ? 'PRESENT' : 'MISSING'}, X-SECURITY-TOKEN=${securityToken ? 'PRESENT' : 'MISSING'}, X-CAP-API-KEY=PRESENT`);
-
     // Determine body handling
     let requestBody: any = undefined;
     if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
       if (preParsedBody) {
-        console.log('[StabilityTrace] Using pre-parsed request body');
         requestBody = preParsedBody;
       } else {
-        console.log('[StabilityTrace] Reading request body');
         requestBody = await readBody(req);
       }
-      console.log(`[StabilityTrace] Body size: ${requestBody?.length || 0} bytes`);
     }
 
-    console.log('[StabilityTrace] Sending request to Capital.com via undici');
     const { statusCode, headers, body } = await request(targetUrl, {
       method: method as any,
       headers: requestHeaders,
@@ -132,7 +121,6 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
       dispatcher: sharedAgent,
     });
 
-    console.log(`[StabilityTrace] Capital.com Response: ${statusCode}`);
 
     forwardUpstreamHeaders(res, headers);
     res.statusCode = statusCode;
@@ -144,7 +132,6 @@ export async function proxyRequest(req: IncomingMessage, res: ServerResponse, pa
       res.end();
     }
     
-    console.log('[StabilityTrace] Response streamed to client');
   } catch (error) {
     console.error(`[StabilityTrace] [Proxy Error] ${path}:`, error);
     if (!res.headersSent) {

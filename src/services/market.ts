@@ -61,9 +61,6 @@ export const marketApi = {
     const responseData = await response.json() as any;
     
     // DEBUG LOGGING
-    console.log(`[MarketAPI] URL: ${response.url}`);
-    console.log(`[MarketAPI] Response Status: ${response.status}`);
-    console.log(`[MarketAPI] Candles received: ${responseData.prices?.length ?? 0}`);
 
     if (!response.ok) {
       throw new Error(`API Error ${response.status}: ${JSON.stringify(responseData)}`);

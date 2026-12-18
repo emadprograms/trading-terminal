@@ -10,7 +10,6 @@ const ROUTES: readonly AllowedRoute[] = [{ methods: ['GET'], path: /^\/api\/v1\/
  * Handles /api/accounts/v1/accounts -> Capital.com /api/v1/accounts
  */
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
-  console.log('[StabilityTrace] Accounts handler started');
   try {
     const urlPath = req.url?.split('?')[0] || '';
     const fullUrl = req.url || '';
@@ -24,10 +23,8 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     const finalPath = queryIndex >= 0 ? `${targetPath}${fullUrl.substring(queryIndex)}` : targetPath;
 
     if (!authorizeRoute(req, res, finalPath, ROUTES)) return;
-    console.log(`[StabilityTrace] Accounts handler: method=${req.method}, subPath="${subPath}", finalPath="${finalPath}"`);
 
     await proxyRequest(req, res, finalPath);
-    console.log('[StabilityTrace] Accounts handler completed');
   } catch (err) {
     console.error('[StabilityTrace] Accounts handler CRASH:', err);
     if (!res.headersSent) {

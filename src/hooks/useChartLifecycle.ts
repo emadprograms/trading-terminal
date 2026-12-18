@@ -298,9 +298,7 @@ export function useChartLifecycle({
   }, [timeframe]);
 
   useEffect(() => {
-    console.log(`[StabilityTrace] ScrollEffect: isHydrated=${isHydrated}, dataLength=${chartData.length}`);
     if (isHydrated && chartData.length > 0) {
-      console.log(`[StabilityTrace] Triggering scrollToRealTime`);
       scrollToRealTime();
     }
   }, [isHydrated, scrollToRealTime]);
