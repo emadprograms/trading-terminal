@@ -36,7 +36,8 @@ export default defineConfig({
     port: 3001,
     reuseExistingServer: !process.env.CI,
     timeout: 120 * 1000,
-    env: webServerEnv(process.env),
+    // The browser tests never touch the setup saved on this Mac (~/.trading-terminal).
+    env: { ...webServerEnv(process.env), TERMINAL_STATE_DIR: '.playwright/state' },
   },
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL || 'http://localhost:3001',

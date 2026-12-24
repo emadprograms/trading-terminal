@@ -11,30 +11,33 @@ const isPoint = (p: any) => !!p && isNum(p.price) && isTime(p.time);
 const cleanLabel = (label: unknown) =>
   (LEVEL_LABELS as readonly unknown[]).includes(label) ? { label: label as RayDrawing['label'] } : {};
 
-/** Reads saved drawings; anything malformed is dropped rather than breaking the chart. */
+/** Anything malformed is dropped rather than breaking the chart. */
+export function parseDrawings(parsed: unknown): AllDrawings {
+  if (!parsed || typeof parsed !== 'object') return {};
+  const out: AllDrawings = {};
+  for (const [ticker, value] of Object.entries(parsed as Record<string, any>)) {
+    const rays: RayDrawing[] = Array.isArray(value?.rays)
+      ? value.rays.filter(isPoint).map((r: any) => ({ price: r.price, time: r.time, ...cleanLabel(r.label) }))
+      : [];
+    const rects: RectDrawing[] = Array.isArray(value?.rects)
+      ? value.rects
+          .filter((r: any) => isPoint(r?.p1) && isPoint(r?.p2))
+          .map((r: any) => ({
+            p1: { price: r.p1.price, time: r.p1.time },
+            p2: { price: r.p2.price, time: r.p2.time },
+            ...cleanLabel(r.label),
+          }))
+      : [];
+    if (rays.length > 0 || rects.length > 0) out[ticker] = { rays, rects };
+  }
+  return out;
+}
+
+/** Reads saved drawings from this browser. */
 export function loadDrawings(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): AllDrawings {
   try {
     const raw = storage?.getItem(DRAWINGS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object') return {};
-    const out: AllDrawings = {};
-    for (const [ticker, value] of Object.entries(parsed as Record<string, any>)) {
-      const rays: RayDrawing[] = Array.isArray(value?.rays)
-        ? value.rays.filter(isPoint).map((r: any) => ({ price: r.price, time: r.time, ...cleanLabel(r.label) }))
-        : [];
-      const rects: RectDrawing[] = Array.isArray(value?.rects)
-        ? value.rects
-            .filter((r: any) => isPoint(r?.p1) && isPoint(r?.p2))
-            .map((r: any) => ({
-              p1: { price: r.p1.price, time: r.p1.time },
-              p2: { price: r.p2.price, time: r.p2.time },
-              ...cleanLabel(r.label),
-            }))
-        : [];
-      if (rays.length > 0 || rects.length > 0) out[ticker] = { rays, rects };
-    }
-    return out;
+    return raw ? parseDrawings(JSON.parse(raw)) : {};
   } catch {
     return {};
   }
@@ -48,9 +51,31 @@ export function saveDrawings(drawings: AllDrawings, storage: Pick<Storage, 'setI
       if ((d.rays?.length ?? 0) > 0 || (d.rects?.length ?? 0) > 0) kept[ticker] = d as TickerDrawings;
     }
     storage?.setItem(DRAWINGS_STORAGE_KEY, JSON.stringify(kept));
+    saveListeners.forEach((listener) => listener());
   } catch {
     // Storage full or blocked: drawings still work for this session.
   }
+}
+
+type DrawingsListener = (drawings: AllDrawings) => void;
+const saveListeners = new Set<() => void>();
+const pageListeners = new Set<DrawingsListener>();
+
+/** Called after drawings were saved in this browser. Returns a function that stops it. */
+export function onDrawingsSaved(listener: () => void): () => void {
+  saveListeners.add(listener);
+  return () => saveListeners.delete(listener);
+}
+
+/** Take over drawings saved on the Mac: saved in this browser and shown on the open charts. */
+export function applySavedDrawings(value: unknown): void {
+  try {
+    globalThis.localStorage?.setItem(DRAWINGS_STORAGE_KEY, JSON.stringify(value ?? {}));
+  } catch {
+    // Storage full or blocked: the open charts below still get them.
+  }
+  const clean = parseDrawings(value);
+  pageListeners.forEach((listener) => listener(clean));
 }
 
 export function useDrawings() {
@@ -61,6 +86,11 @@ export function useDrawings() {
   useEffect(() => {
     if (drawings !== loaded) saveDrawings(drawings);
   }, [drawings, loaded]);
+
+  useEffect(() => {
+    pageListeners.add(setDrawings);
+    return () => { pageListeners.delete(setDrawings); };
+  }, []);
 
   const handleUpdateDrawings = useCallback((ticker: string, type: 'rays' | 'rects', items: any[]) => {
     setDrawings(prev => {
