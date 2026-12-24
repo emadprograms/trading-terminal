@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { ChartHeader } from '../../src/components/ChartHeader';
 import { Timeframe, DrawType, GroupColor } from '../../src/types';
 import React from 'react';
+import { useSettingsStore } from '../../src/store/useSettingsStore';
 
 describe('ChartHeader', () => {
   const defaultProps = {
@@ -91,6 +92,17 @@ describe('ChartHeader', () => {
     fireEvent.click(ethToggle);
 
     expect(defaultProps.setShowEth).toHaveBeenCalledWith(true);
+  });
+
+  it("turns yesterday's high, low and close off and on from the dropdown", () => {
+    useSettingsStore.setState({ showPriorDay: true });
+    render(<ChartHeader {...defaultProps} />);
+    fireEvent.click(screen.getByTitle('Settings & Tools'));
+    fireEvent.click(screen.getByText("Yesterday's High/Low/Close"));
+    expect(useSettingsStore.getState().showPriorDay).toBe(false);
+    fireEvent.click(screen.getByTitle('Settings & Tools'));
+    fireEvent.click(screen.getByText("Yesterday's High/Low/Close"));
+    expect(useSettingsStore.getState().showPriorDay).toBe(true);
   });
 
   it('activates Horizontal Ray tool when clicked in dropdown', () => {

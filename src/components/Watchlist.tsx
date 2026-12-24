@@ -8,6 +8,9 @@ import { useMarketDetails } from '../hooks/usePricePrecision';
 import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore';
 import { marketApi } from '../services/market';
 import { MarketSearchResult } from '../types';
+import { useSettingsStore } from '../store/useSettingsStore';
+import { usePriorDay } from '../store/usePriorDayStore';
+import { gapFlag } from '../lib/priorDay';
 
 export const Watchlist: React.FC = () => {
   const [newSymbol, setNewSymbol] = useState('');
@@ -296,8 +299,9 @@ export const Watchlist: React.FC = () => {
                   <Bookmark size={12} fill="currentColor" strokeWidth={0} />
                 </div>
 
-                <div style={{ flex: 1, fontWeight: 600, fontSize: '13px', color: 'var(--text-primary)' }}>
+                <div style={{ flex: 1, fontWeight: 600, fontSize: '13px', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
                   {symbol}
+                  <WatchlistGapFlag symbol={symbol} />
                 </div>
                 
                 <WatchlistQuote symbol={symbol} />
@@ -338,6 +342,39 @@ export const Watchlist: React.FC = () => {
     </div>
   );
 };
+
+/**
+ * "Gap up" when today's open is above yesterday's high, "Gap down" when it is below yesterday's low.
+ * Before the open the live price is used. Off with the Yesterday's High/Low/Close switch.
+ */
+const WatchlistGapFlag: React.FC<{ symbol: string }> = React.memo(({ symbol }) => {
+  const enabled = useSettingsStore((s) => s.showPriorDay);
+  const prior = usePriorDay(symbol, enabled);
+  const flag = usePriceStore((s) => {
+    const p = s.prices[symbol];
+    return gapFlag(prior, p ? (p.bid + p.ask) / 2 : null);
+  });
+  if (!enabled || !flag) return null;
+  const up = flag === 'up';
+  const basis = prior?.todayOpen != null ? 'Opened' : 'Trading';
+  return (
+    <span
+      data-testid={`gap-flag-${symbol}`}
+      title={up ? `${basis} above yesterday's high (${prior!.high})` : `${basis} below yesterday's low (${prior!.low})`}
+      style={{
+        fontSize: '9px',
+        fontWeight: 700,
+        padding: '1px 4px',
+        borderRadius: '3px',
+        whiteSpace: 'nowrap',
+        color: up ? 'var(--accent-green)' : 'var(--accent-red)',
+        background: up ? 'rgba(38, 166, 154, 0.15)' : 'rgba(239, 83, 80, 0.15)',
+      }}
+    >
+      {up ? 'Gap up' : 'Gap down'}
+    </span>
+  );
+});
 
 /** Bid over ask for one symbol. Subscribes to that symbol's quote only. */
 const WatchlistQuote: React.FC<{ symbol: string }> = React.memo(({ symbol }) => {

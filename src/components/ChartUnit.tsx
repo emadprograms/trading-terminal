@@ -17,6 +17,9 @@ import { useWatchlistStore } from '../store/useWatchlistStore';
 import { StitchingErrorBanner } from './StitchingErrorBanner';
 import { useChartAlerts } from '../hooks/chart/useChartAlerts';
 import { useAlertStore } from '../store/useAlertStore';
+import { useSettingsStore } from '../store/useSettingsStore';
+import { usePriorDay } from '../store/usePriorDayStore';
+import { usePriorDayLines } from '../hooks/chart/usePriorDayLines';
 
 /** Shared fallback: a fresh object per render would look like changed drawings. */
 const NO_DRAWINGS: TickerDrawings = { rays: [], rects: [] };
@@ -145,6 +148,11 @@ export default function ChartUnit({
     priceSeriesRef,
     isReady: chart.isHydrated,
   });
+
+  // Yesterday's high, low and close (switch in the chart's settings menu).
+  const showPriorDay = useSettingsStore((s) => s.showPriorDay);
+  const priorDay = usePriorDay(data.ticker, showPriorDay);
+  usePriorDayLines(priceSeriesRef, showPriorDay ? priorDay : null, chart.isHydrated, chart.pluginVersion);
 
   // Report the ticker this chart really shows (tickers[id] || initialTicker) so the
   // Alerts panel targets it; the workspace store alone does not know initialTicker.

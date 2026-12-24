@@ -51,6 +51,8 @@ export function ChartHeader({
   const watchlistSymbols = useWatchlistStore((state) => state.symbols);
   const priceLinesSetting = useSettingsStore((state) => state.chartSettings[ticker]?.priceLines || 'both');
   const updateChartSettings = useSettingsStore((state) => state.updateChartSettings);
+  const showPriorDay = useSettingsStore((state) => state.showPriorDay);
+  const setShowPriorDay = useSettingsStore((state) => state.setShowPriorDay);
 
   const tickerRef = useRef<HTMLDivElement>(null);
   const tfRef = useRef<HTMLDivElement>(null);
@@ -195,6 +197,19 @@ export function ChartHeader({
                 >
                   <span>Volume Profile (VP)</span>
                   <div className={`switch-track ${showVP ? 'active' : ''}`} style={{zoom: 0.8}}>
+                    <div className="switch-thumb" />
+                  </div>
+                </div>
+                <div 
+                  className={`dropdown-item ${showPriorDay ? 'active' : ''}`}
+                  title="Lines on every chart, and the gap flag in the watchlist"
+                  onClick={() => {
+                    setShowPriorDay(!showPriorDay);
+                    setIsSettingsOpen(false);
+                  }}
+                >
+                  <span>Yesterday's High/Low/Close</span>
+                  <div className={`switch-track ${showPriorDay ? 'active' : ''}`} style={{zoom: 0.8}}>
                     <div className="switch-thumb" />
                   </div>
                 </div>

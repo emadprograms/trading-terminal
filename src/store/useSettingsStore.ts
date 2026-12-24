@@ -54,6 +54,9 @@ interface SettingsState {
   /** Width in px of the open right panel (Order or Watchlist), set by dragging its left edge. */
   rightPanelWidth: number;
   setRightPanelWidth: (width: number) => void;
+  /** Yesterday's high, low and close lines on every chart, and the gap flag in the watchlist. */
+  showPriorDay: boolean;
+  setShowPriorDay: (on: boolean) => void;
 }
 
 export const RIGHT_PANEL_DEFAULT_WIDTH = 220;
@@ -98,6 +101,8 @@ export const useSettingsStore = create<SettingsState>()(
       setWatchlistPanelOpen: (open) => set(open ? { watchlistPanelOpen: true, orderPanelOpen: false } : { watchlistPanelOpen: false }),
       rightPanelWidth: RIGHT_PANEL_DEFAULT_WIDTH,
       setRightPanelWidth: (width) => set({ rightPanelWidth: clampRightPanelWidth(width) }),
+      showPriorDay: true,
+      setShowPriorDay: (on) => set({ showPriorDay: on }),
       
       updateOrderSettings: (ticker, settings) => {
         set((state) => {

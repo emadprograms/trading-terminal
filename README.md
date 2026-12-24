@@ -13,6 +13,7 @@ The app is a React single-page application served by Vite. The same local Vite s
 - Keyboard order entry and position management.
 - Watchlists synced with Capital.com, price alerts, trade log and order history.
 - Candle-close alerts: in the Alerts form, set **Fires on** to **Candle close** and the alert only fires when a candle on the chart's timeframe closes past the level. A wick through the level that closes back does not fire.
+- Yesterday's high, low and close as dotted lines on every chart (regular hours for US stocks), and a Gap up / Gap down flag in the watchlist when today's open (or the price before the open) is outside yesterday's range. One switch in the chart's settings menu turns both off.
 - Ray and rectangle drawings, saved across reloads; right-click one to label it OP, CPI, CZI, MAG or Zone. Volume profile and session shading.
 - Regular-hours filtering for US shares and ETFs, with a toggle for extended hours. With extended hours hidden, recent daily candles are built from regular-hours 30-minute bars.
 
