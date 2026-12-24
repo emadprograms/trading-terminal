@@ -1,6 +1,6 @@
 import path from 'node:path';
-import { createServer, loadEnv, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
-import { createApiMiddleware } from './api-middleware';
+import { createServer, loadEnv, type Logger, type Plugin, type ResolvedConfig, type ViteDevServer } from 'vite';
+import { createApiMiddleware, type ModuleLoader } from './api-middleware';
 import { withholdServerSecrets } from './client-env';
 import { parseTailnetHosts } from './tailnet';
 
@@ -12,6 +12,8 @@ import { parseTailnetHosts } from './tailnet';
  *
  * Only the app itself may call /api (request-guard.ts); TAILNET_HOST adds
  * this machine's Tailscale names (tailnet.ts).
+ *
+ * The same process watches the price alerts while no page is open (alert-service.ts).
  *
  * Handlers receive the raw Node req/res with the ORIGINAL url (e.g.
  * `/api/session/v1/session`); they strip `/api/<name>` themselves to build the
@@ -68,6 +70,23 @@ async function createPreviewLoader(root: string): Promise<ViteDevServer> {
   });
 }
 
+interface HttpServer {
+  listening: boolean;
+  once(event: 'listening' | 'close', run: () => void): unknown;
+}
+
+/**
+ * Start the alert watcher once the server listens. Loaded like the api/ handlers rather than
+ * imported here: it shares code with the app, which should not become part of the Vite config.
+ */
+function watchAlerts(httpServer: HttpServer | null, root: string, load: ModuleLoader, logger: Logger): void {
+  httpServer?.once('listening', () => {
+    load(path.join(root, 'scripts/alert-service.ts'))
+      .then((module) => (module.runAlertWatcher as (server: HttpServer, log: Logger) => void)(httpServer, logger))
+      .catch((err) => logger.warn(`[alerts] not watching with the page closed: ${err instanceof Error ? err.message : err}`));
+  });
+}
+
 export function apiPlugin(): Plugin {
   let apiDir = '';
 
@@ -96,6 +115,7 @@ export function apiPlugin(): Plugin {
           tailnetHosts,
         ),
       );
+      watchAlerts(server.httpServer, server.config.root, (file) => server.ssrLoadModule(file), server.config.logger);
     },
 
     // api/*.ts only run server-side: edits are picked up on the next request
@@ -110,21 +130,23 @@ export function apiPlugin(): Plugin {
       server.httpServer.once('close', () => {
         loader?.then((vite) => vite.close());
       });
+      const load: ModuleLoader = async (file) => {
+        loader ??= createPreviewLoader(server.config.root).catch((err) => {
+          loader = undefined; // retry on the next request
+          throw err;
+        });
+        return (await loader).ssrLoadModule(file);
+      };
       server.middlewares.use(
         createApiMiddleware(
           server.config.root,
-          async (file) => {
-            loader ??= createPreviewLoader(server.config.root).catch((err) => {
-              loader = undefined; // retry on the next request
-              throw err;
-            });
-            return (await loader).ssrLoadModule(file);
-          },
+          load,
           server.config.logger,
           undefined,
           tailnetHosts,
         ),
       );
+      watchAlerts(server.httpServer, server.config.root, load, server.config.logger);
     },
   };
 }

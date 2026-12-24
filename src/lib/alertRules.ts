@@ -1,4 +1,5 @@
 import { getBucketTime } from './live-bars';
+import { formatLevel } from './pricePrecision';
 import { TF_MINUTES, type Timeframe } from '../types';
 
 /**
@@ -175,6 +176,9 @@ function closeCandle(alert: Alert, now: number, fired: Alert[]): Alert {
     return out;
   };
   if (!isPrice(close)) return reset(alert);
+  // A repeating alert that already rang for this close, on another page or in the watcher.
+  if (alertRepeat(alert) === 'every' && alert.lastFiredAt !== undefined && alert.candleTime !== undefined
+    && candleOf(alert, alert.lastFiredAt) > alert.candleTime) return reset({ ...alert, lastPrice: close });
   return reset(crossStep(alert, close, now, fired));
 }
 
@@ -268,4 +272,28 @@ export function localAlert(
     if (same && known.candleTime !== undefined) out.candleTime = known.candleTime;
   }
   return out;
+}
+
+/** A firing seen elsewhere is announced here too, unless it is older than this. */
+export const REMOTE_FIRE_FRESH_MS = 2 * 60_000;
+
+/** Alerts that were still active in `before` and that someone else fired a moment ago. */
+export function firedElsewhere(before: ReadonlyMap<string, Alert>, after: Alert[], now: number): Alert[] {
+  return after.filter((alert) => {
+    if (!alert.triggered || !alert.direction || !isPrice(alert.triggerPrice)) return false;
+    if (now - (alert.triggeredAt ?? 0) > REMOTE_FIRE_FRESH_MS) return false;
+    const known = before.get(alert.id);
+    return alert.sourceId ? !known && before.has(alert.sourceId) : known !== undefined && !known.triggered;
+  });
+}
+
+/** What a fired alert says, e.g. "EURUSD ask crossed above 1.1000 (now 1.1002)". */
+export function alertMessage(alert: Alert, price: number, direction: CrossDirection, precision: number): string {
+  if (alertTrigger(alert) === 'close') {
+    // e.g. "AAPL 5m candle closed above 180.00 (close 180.12, bid)".
+    const closed = direction === 'down' ? 'closed below' : 'closed above';
+    return `${alert.epic} ${timeframeLabel(alert.timeframe)} candle ${closed} ${formatLevel(alert.targetPrice, precision)} (close ${price.toFixed(precision)}, ${alertSide(alert)})`;
+  }
+  const verb = direction === 'down' ? 'crossed below' : 'crossed above';
+  return `${alert.epic} ${alertSide(alert)} ${verb} ${formatLevel(alert.targetPrice, precision)} (now ${price.toFixed(precision)})`;
 }

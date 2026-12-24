@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { isStateKey, sharedStateStore } from '../scripts/state-store.js';
+import { notePage } from '../scripts/open-pages.js';
 import { sendJson } from './_security.js';
 
 /**
@@ -50,6 +51,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const store = sharedStateStore();
 
   if (req.method === 'GET') {
+    notePage(req);
     const since = Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('since') ?? 0);
     sendJson(res, 200, store.read(Number.isSafeInteger(since) && since > 0 ? since : 0));
     return;

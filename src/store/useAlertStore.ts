@@ -4,7 +4,7 @@ import { usePriceStore } from './usePriceStore';
 import { wsManager } from '../lib/ws-manager';
 import { newId } from '../lib/newId';
 import {
-  DEFAULT_CLOSE_TIMEFRAME, alertRepeat, alertCrossing, alertSide, alertTrigger, closeDueCandles, isCrossing, isPrice,
+  DEFAULT_CLOSE_TIMEFRAME, alertRepeat, alertCrossing, alertSide, alertTrigger, closeDueCandles, firedElsewhere, isCrossing, isPrice,
   isRepeat, isTimeframe, isTrigger, localAlert, sharedAlert, stepAlerts, withFired,
   type Alert, type AlertCrossing, type AlertRepeat, type AlertTrigger, type CrossDirection, type PriceSide,
 } from '../lib/alertRules';
@@ -271,9 +271,6 @@ export function savedAlerts(): SavedAlerts {
   return { alerts: alerts.map((a) => sharedAlert(a) as Alert), defaultSide, defaultRepeat, defaultCrossing, defaultTrigger };
 }
 
-/** An alert another device or the watcher fired is announced here too, unless it is older than this. */
-export const REMOTE_FIRE_FRESH_MS = 2 * 60_000;
-
 /**
  * Take over the shared alerts. Never fires an alert by itself: one that is new here starts from
  * the current price. One that fired elsewhere a moment ago shows its message here as well.
@@ -291,13 +288,8 @@ export function applySavedAlerts(value: unknown, now = Date.now()): void {
   });
 
   if (typeof window === 'undefined') return;
-  for (const alert of alerts) {
-    if (!alert.triggered || !alert.direction || !isPrice(alert.triggerPrice)) continue;
-    if (now - (alert.triggeredAt ?? 0) > REMOTE_FIRE_FRESH_MS) continue;
-    const before = known.get(alert.id);
-    const news = alert.sourceId ? !before && known.has(alert.sourceId) : before !== undefined && !before.triggered;
-    if (!news) continue;
-    const detail: AlertTriggeredDetail = { alert, currentPrice: alert.triggerPrice, direction: alert.direction };
+  for (const alert of firedElsewhere(known, alerts, now)) {
+    const detail: AlertTriggeredDetail = { alert, currentPrice: alert.triggerPrice!, direction: alert.direction! };
     window.dispatchEvent(new CustomEvent(ALERT_TRIGGERED_EVENT, { detail }));
   }
 }

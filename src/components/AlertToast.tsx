@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ALERT_TRIGGERED_EVENT, alertSide, alertTrigger, timeframeLabel, type AlertTriggeredDetail } from '../store/useAlertStore';
+import { ALERT_TRIGGERED_EVENT, type AlertTriggeredDetail } from '../store/useAlertStore';
+import { alertMessage } from '../lib/alertRules';
 import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore';
-import { formatLevel } from '../lib/pricePrecision';
 import { askNotificationPermission, showAlertNotification } from '../lib/alertNotification';
 
 const TOAST_MS = 5000;
@@ -15,15 +15,7 @@ export const ALERT_CHIME = [
 ] as const;
 
 export function formatAlertMessage({ alert, currentPrice, direction }: AlertTriggeredDetail): string {
-  const verb = direction === 'down' ? 'crossed below' : 'crossed above';
-  const precision = selectPrecision(useInstrumentStore.getState(), alert.epic, currentPrice);
-  if (alertTrigger(alert) === 'close') {
-    // e.g. "AAPL 5m candle closed above 180.00 (close 180.12, bid)".
-    const closed = direction === 'down' ? 'closed below' : 'closed above';
-    return `${alert.epic} ${timeframeLabel(alert.timeframe)} candle ${closed} ${formatLevel(alert.targetPrice, precision)} (close ${currentPrice.toFixed(precision)}, ${alertSide(alert)})`;
-  }
-  // Names the price that fired it, e.g. "EURUSD ask crossed above 1.1000 (now 1.1002)".
-  return `${alert.epic} ${alertSide(alert)} ${verb} ${formatLevel(alert.targetPrice, precision)} (now ${currentPrice.toFixed(precision)})`;
+  return alertMessage(alert, currentPrice, direction, selectPrecision(useInstrumentStore.getState(), alert.epic, currentPrice));
 }
 
 interface ToastItem {
