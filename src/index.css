@@ -820,6 +820,7 @@ body {
 .market-session.session-pre { --session-color: #f5c542; }
 .market-session.session-regular { --session-color: var(--accent-green); }
 .market-session.session-post { --session-color: #42a5f5; }
+.market-session.session-overnight { --session-color: #7e8db8; }
 .market-session.session-closed { --session-color: #5f6670; }
 
 /* The session's name is hidden until hover or focus, then shows at once to the left of the dot.

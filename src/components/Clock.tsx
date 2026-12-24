@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { resolveClockTimeZone } from '../lib/clockTimeZones';
+import { marketSession } from '../lib/marketSession';
 
 export const Clock: React.FC = () => {
   const [time, setTime] = useState(new Date());
@@ -38,8 +39,9 @@ export const Clock: React.FC = () => {
   let boxShadow = 'none';
   let color = 'var(--text-secondary)';
 
-  // US Market opens at 9:30 AM EST
-  if (nyHour === 9) {
+  // US Market opens at 9:30 AM EST, on trading days only
+  const beforeOpen = marketSession(time) === 'pre';
+  if (nyHour === 9 && beforeOpen) {
     if (nyMinute >= 25 && nyMinute < 29) {
       borderStyle = '1px solid rgba(239, 83, 80, 0.5)';
       boxShadow = '0 0 8px rgba(239, 83, 80, 0.3)';
@@ -68,7 +70,7 @@ export const Clock: React.FC = () => {
       boxShadow,
       borderRadius: '6px',
       transition: 'all 0.5s ease',
-      fontWeight: (nyHour === 9 && nyMinute >= 25 && nyMinute < 30) ? 700 : 600
+      fontWeight: (beforeOpen && nyHour === 9 && nyMinute >= 25 && nyMinute < 30) ? 700 : 600
     }}>
       {tag ? `${timeString} ${tag}` : timeString}
     </div>

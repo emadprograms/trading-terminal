@@ -141,7 +141,9 @@ describe('market session dot beside the clock', () => {
     ['2026-12-15T13:00:00Z', 'pre', 'Pre-market'], // 8:00 New York
     ['2026-12-15T15:00:00Z', 'regular', 'Regular hours'], // 10:00
     ['2026-12-15T22:00:00Z', 'post', 'Post-market'], // 17:00
-    ['2026-12-16T03:00:00Z', 'closed', 'Market closed'], // 22:00
+    ['2026-12-16T03:00:00Z', 'overnight', 'Overnight'], // 22:00
+    ['2026-12-19T15:00:00Z', 'closed', 'Market closed'], // Saturday
+    ['2026-12-25T15:00:00Z', 'closed', 'Market closed: Christmas Day'],
   ])('at %s shows %s with its name for hover', (iso, session, label) => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(iso));

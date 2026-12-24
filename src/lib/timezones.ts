@@ -1,5 +1,6 @@
 import { useInstrumentDetailsStore } from '../store/useInstrumentDetailsStore';
 import { isUsEquity, type InstrumentDetails } from './instrumentClass';
+import { EARLY_CLOSE_MINUTES, EARLY_LATE_SESSION_END_MINUTES, marketDay } from './usMarketCalendar';
 
 export type TickerTz = 'UTC' | 'America/New_York';
 export type SessionType = 'PRE' | 'RTH' | 'POST' | 'OTHER';
@@ -49,15 +50,21 @@ function getNewYorkOffsetMinutes(timestamp: number): number {
   return offset;
 }
 
-/** The US equity session a moment falls in, by the New York clock. */
+/**
+ * The US equity session a moment falls in, by the New York clock and the exchange calendar: no
+ * sessions on a holiday, and on an early close regular hours end at 13:00 and post-market at 17:00.
+ */
 export function getUsSessionType(timestamp: number): SessionType {
-  const date = new Date(timestamp * 1000);
-  const totalMinutesUTC = date.getUTCHours() * 60 + date.getUTCMinutes();
-  let totalMinutes = totalMinutesUTC + getNewYorkOffsetMinutes(timestamp);
-  if (totalMinutes < 0) totalMinutes += 1440;
-  if (totalMinutes >= 1440) totalMinutes -= 1440;
+  const localMinutes = Math.floor(timestamp / 60) + getNewYorkOffsetMinutes(timestamp);
+  const day = Math.floor(localMinutes / 1440);
+  const totalMinutes = localMinutes - day * 1440;
 
+  const special = marketDay(day);
+  if (special?.kind === 'holiday') return 'OTHER';
   if (totalMinutes >= 240 && totalMinutes < 570) return 'PRE';
+  if (special?.kind === 'early' && totalMinutes >= EARLY_CLOSE_MINUTES) {
+    return totalMinutes < EARLY_LATE_SESSION_END_MINUTES ? 'POST' : 'OTHER';
+  }
   if (totalMinutes >= 570 && totalMinutes < 960) return 'RTH';
   if (totalMinutes >= 960 && totalMinutes < 1200) return 'POST';
   return 'OTHER';

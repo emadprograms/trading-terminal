@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { MARKET_SESSION_LABELS, marketSession } from '../lib/marketSession';
+import { marketSession, marketSessionLabel } from '../lib/marketSession';
 
 /**
  * A small dot beside the clock that shows the US market session: yellow pre-market, green regular
- * hours, blue post-market, grey when the market is closed. (It used to show the connection, but the
+ * hours, blue post-market, dim blue overnight, grey when the market is closed. Its name also says
+ * when the day is a holiday or closes early. (It used to show the connection, but the
  * account figures already say "No Active Session" when there is none.)
  * Hovering it (or focusing it) shows the session's name next to the dot. The bar clips anything
  * above it, so the word opens sideways inside the bar instead of as a pop-up tooltip.
@@ -17,7 +18,7 @@ export const MarketSessionDot: React.FC = () => {
   }, []);
 
   const session = marketSession(now);
-  const label = MARKET_SESSION_LABELS[session];
+  const label = marketSessionLabel(now);
 
   return (
     <span
