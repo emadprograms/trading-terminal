@@ -57,8 +57,12 @@ export function recordRisks(positions: readonly Position[]): void {
   useJournalStore.setState((s) => ({ risks: { ...s.risks, [account]: { ...s.risks[account], ...added } } }));
 }
 
+/** The spread worked out for a trade holds as long as its fills are the same. */
+const sameFills = (a: JournalTrade, b: { size: number; openTime: string; closeTime: string }): boolean =>
+  a.size === b.size && a.openTime === b.openTime && a.closeTime === b.closeTime;
+
 const sameTrade = (a: JournalTrade, b: JournalTrade): boolean =>
-  (['epic', 'direction', 'size', 'openTime', 'closeTime', 'entryPrice', 'exitPrice', 'pnl', 'plannedRisk', 'note'] as const)
+  (['epic', 'direction', 'size', 'openTime', 'closeTime', 'entryPrice', 'exitPrice', 'pnl', 'plannedRisk', 'spreadCost', 'note'] as const)
     .every((key) => a[key] === b[key]);
 
 /** Add or correct closed trades. A note already written stays. */
@@ -80,6 +84,7 @@ export function recordTrades(trades: readonly Trade[]): void {
       ...(risk !== undefined ? { plannedRisk: risk } : {}),
       ...(before?.note ? { note: before.note } : {}),
     };
+    if (before?.spreadCost !== undefined && sameFills(before, record)) record.spreadCost = before.spreadCost;
     if (!before || !sameTrade(before, record)) changed[t.dealId] = record;
   }
   if (Object.keys(changed).length === 0) return;
@@ -91,6 +96,15 @@ export function recordTrades(trades: readonly Trade[]): void {
       trades: { ...s.trades, [account]: { ...s.trades[account], ...changed } },
       risks: { ...s.risks, [account]: openRisks },
     };
+  });
+}
+
+/** Note what the spread cost on a trade, unless the trade was corrected in the meantime. */
+export function setSpreadCost(account: string, trade: JournalTrade, cost: number): void {
+  useJournalStore.setState((s) => {
+    const current = s.trades[account]?.[trade.dealId];
+    if (!current || !sameFills(current, trade)) return s;
+    return { trades: { ...s.trades, [account]: { ...s.trades[account], [trade.dealId]: { ...current, spreadCost: cost } } } };
   });
 }
 

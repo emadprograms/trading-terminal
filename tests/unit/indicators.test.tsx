@@ -61,7 +61,7 @@ describe('VWAP', () => {
     expect(vwapPoints(run('2026-12-22T14:30:00Z', 3, 5, () => ({ volume: 0 })), [], '5min', true, 'AAPL')).toEqual([]);
   });
 
-  it('draws a separate line per day, only what is on screen, with its value on the axis', () => {
+  it('draws a separate line per day, only what is on screen, without a label on the price axis', () => {
     const plugin = new VwapPlugin();
     const requestUpdate = vi.fn();
     plugin.attached({
@@ -78,9 +78,8 @@ describe('VWAP', () => {
     };
     plugin._draw({ context, mediaSize: { width: 1, height: 1 } } as any);
     expect(calls).toEqual(['M10', 'L20', 'L30', 'M40', 'L50', 'L60']);
-    expect(plugin.priceAxisViews()[0].text()).toBe('VWAP 7.50');
     plugin.setPoints([]);
-    expect(plugin.priceAxisViews()).toEqual([]);
+    expect('priceAxisViews' in plugin).toBe(false);
   });
 });
 

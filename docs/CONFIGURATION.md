@@ -165,11 +165,11 @@ The setup is saved in `~/.trading-terminal/state.json` and shared by every brows
 | Key | Contents | Default |
 |-----|----------|---------|
 | `trading-terminal-settings` | Order and chart settings per ticker | Trade size `1`, stop distance `0`, guaranteed stop off, price lines `both` |
-| `workspace-storage` | Chart tickers, timeframes, link groups, theme | Theme `oled`, each link group on `SPY` |
+| `workspace-storage` | Chart tickers, timeframes, indicators, link groups, theme | Theme `oled`, each link group on `SPY`, no indicators |
 | `watchlist-storage` | Watchlist symbols, marks, pending remote changes | `SPY`, `QQQ`, `IWM`, `AAPL`, `MSFT`, `TSLA`, `NVDA` |
 | `price-alerts` | Price alerts | Empty |
 | `trading-terminal-drawings` | Rays and boxes per ticker | Empty |
-| `trade-journal` | Closed trades with planned risk and notes, per account | Empty |
+| `trade-journal` | Closed trades with planned risk, spread paid and notes, per account | Empty |
 | `daily-loss-limit` | Whether today's daily loss limit was reached | Not reached |
 | `setup-sync` | Which parts are shared with the Mac, and changes not sent yet | Empty |
 | `lastUsedTicker` | Last active ticker | `SPY` |

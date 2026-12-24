@@ -6,6 +6,7 @@ import { HorizontalRayPlugin } from '../../lib/HorizontalRayPlugin';
 import { RectanglePlugin } from '../../lib/RectanglePlugin';
 import { TradePlugin } from '../../lib/TradePlugin';
 import { VwapPlugin } from '../../lib/VwapPlugin';
+import { IndicatorPlugin } from '../../lib/IndicatorPlugin';
 import { BoundaryLinePlugin } from '../../lib/BoundaryLinePlugin';
 import type { RayDrawing, RectDrawing, TickerDrawings, Timeframe } from '../../types';
 
@@ -34,6 +35,7 @@ export function useChartPlugins({
   const rectPluginRef = useRef<RectanglePlugin | null>(null);
   const tradePluginRef = useRef<TradePlugin | null>(null);
   const vwapPluginRef = useRef<VwapPlugin | null>(null);
+  const indicatorPluginRef = useRef<IndicatorPlugin | null>(null);
   const boundaryPluginRef = useRef<BoundaryLinePlugin | null>(null);
 
   const [pluginVersion, setPluginVersion] = useState(0);
@@ -63,6 +65,10 @@ export function useChartPlugins({
 
     boundaryPluginRef.current = new BoundaryLinePlugin(null);
     series.attachPrimitive(boundaryPluginRef.current);
+
+    // Last, so the RSI and MACD strips cover whatever else reaches down there.
+    indicatorPluginRef.current = new IndicatorPlugin();
+    series.attachPrimitive(indicatorPluginRef.current);
     
     rayPluginRef.current.setRays(drawings.rays || []);
     rectPluginRef.current.setRects(drawings.rects || []);
@@ -78,6 +84,7 @@ export function useChartPlugins({
             try { series.detachPrimitive(tradePluginRef.current!); } catch(e) {}
             try { series.detachPrimitive(vwapPluginRef.current!); } catch(e) {}
             try { series.detachPrimitive(boundaryPluginRef.current!); } catch(e) {}
+            try { series.detachPrimitive(indicatorPluginRef.current!); } catch(e) {}
         }
     };
   }, [priceSeriesRef]); // REMOVED ticker and timeframe so plugins are reused
@@ -121,6 +128,7 @@ export function useChartPlugins({
     rectPluginRef, 
     tradePluginRef, 
     vwapPluginRef,
+    indicatorPluginRef,
     updateShadingConfig,
     pluginVersion
   };

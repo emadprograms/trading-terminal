@@ -75,7 +75,7 @@ export function setupParts(): SetupPart[] {
   return [
     settingsPart('settings', true, ['chartSettings', 'showPriorDay', 'showVwap', 'showAtr'], LIMITS),
     settingsPart('orders', false, ['orderSettings', 'bracketDefaults'], SIZING),
-    storePart('layout', false, useWorkspaceStore, ['tickers', 'groups', 'groupTickers', 'timeframes']),
+    storePart('layout', false, useWorkspaceStore, ['tickers', 'groups', 'groupTickers', 'timeframes', 'indicators']),
     storePart('appearance', true, useWorkspaceStore, ['theme', 'bottomBarFigures', 'clockTimeZone']),
     {
       key: 'alerts',

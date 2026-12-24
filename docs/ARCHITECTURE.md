@@ -160,7 +160,7 @@ Session tokens (`useSessionStore`), live prices, candle history and executions a
 |---|---|
 | `trade-storage` | Positions and pending orders (finished orders are pruned) |
 | `trade-storage-owner` | Environment and account that `trade-storage` belongs to |
-| `workspace-storage` | Chart tickers, link groups, timeframes, theme, profit and loss on or off |
+| `workspace-storage` | Chart tickers, link groups, timeframes, indicators, theme, profit and loss on or off |
 | `trading-terminal-settings` | Per-symbol order and chart settings, default stop loss and take profit, right panel width and which right panel is open |
 | `watchlist-storage` | Watchlist state, including changes waiting to sync |
 | `price-alerts` | Price alerts |

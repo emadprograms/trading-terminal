@@ -22,6 +22,7 @@ import { usePricePrecision } from '../hooks/usePricePrecision';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePriorDay } from '../store/usePriorDayStore';
 import { usePriorDayLines } from '../hooks/chart/usePriorDayLines';
+import { useChartIndicators, useIndicatorChoices } from '../hooks/chart/useChartIndicators';
 
 /** Shared fallback: a fresh object per render would look like changed drawings. */
 const NO_DRAWINGS: TickerDrawings = { rays: [], rects: [] };
@@ -156,13 +157,23 @@ export default function ChartUnit({
   const priorDay = usePriorDay(data.ticker, showPriorDay);
   usePriorDayLines(priceSeriesRef, showPriorDay ? priorDay : null, chart.isHydrated, chart.pluginVersion);
 
-  const showVwap = useSettingsStore((s) => s.showVwap);
+  const choices = useIndicatorChoices(id.toString());
+  const stripShare = useChartIndicators({
+    choices, theme, chartRef,
+    volumeSeriesRef: chart.volumeSeriesRef,
+    pluginRef: chart.indicatorPluginRef,
+    pluginVersion: chart.pluginVersion,
+  });
+
+  const showVwap = choices.vwap.on;
   const vwap = useVwap(data.ticker, data.timeframe, data.chartData, showVwap);
   React.useEffect(() => {
     chart.vwapPluginRef?.current?.setPoints(vwap);
-  }, [vwap, chart.vwapPluginRef, chart.pluginVersion]);
+    chart.vwapPluginRef?.current?.setLight(theme === 'light');
+    chart.indicatorPluginRef?.current?.setVwap(vwap[vwap.length - 1]?.value ?? null);
+  }, [vwap, theme, chart.vwapPluginRef, chart.indicatorPluginRef, chart.pluginVersion]);
 
-  const showAtr = useSettingsStore((s) => s.showAtr);
+  const showAtr = choices.atr.on;
   const atr = useAtr(data.ticker, data.timeframe, showAtr);
   const pricePrecision = usePricePrecision(data.ticker);
 
@@ -201,6 +212,7 @@ export default function ChartUnit({
       onClick={() => setSelectedId(id.toString())}
     >
       <ChartHeader 
+        chartId={id.toString()}
         ticker={data.ticker}
         setTicker={data.setTicker}
         timeframe={data.timeframe}
@@ -259,7 +271,10 @@ export default function ChartUnit({
 
         
         {showAtr && atr !== null && (
-          <div className="chart-atr" data-testid="chart-atr" title="Average true range of the last 14 closed candles">
+          <div className="chart-atr" data-testid="chart-atr" style={{
+            ...(stripShare ? { bottom: `calc(32px + ${stripShare * 100}%)` } : {}),
+            ...(theme === 'light' ? { color: '#1f2937' } : {}),
+          }} title="Average true range of the last 14 closed candles">
             ATR {timeframeLabel(data.timeframe)} {atr.toFixed(pricePrecision)}
           </div>
         )}

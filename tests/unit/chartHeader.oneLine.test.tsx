@@ -83,7 +83,9 @@ describe('chart header stays on one line', () => {
 
   it('only tightens further when the chart is very narrow', () => {
     const blocks = containerBlocks();
-    expect(Object.keys(blocks).map(Number).sort((a, b) => b - a)).toEqual([580, 500, 440, 390]);
+    expect(Object.keys(blocks).map(Number).sort((a, b) => b - a)).toEqual([580, 500, 480, 440, 390]);
+    // No room for the Indicators button: the gear menu opens its list.
+    expect(declarations('.indicator-control > .custom-select', blocks[480])[0].display).toBe('none');
     expect(declarations('.trade-spread', blocks[500])[0].display).toBe('none');
     expect(declarations('.trade-btn', blocks[580])[0]['min-width']).toBe('0');
     expect(declarations('.chart-header .header-divider', blocks[580])[0].display).toBe('none');

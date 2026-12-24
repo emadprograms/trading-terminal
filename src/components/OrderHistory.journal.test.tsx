@@ -83,7 +83,7 @@ describe('trade journal', () => {
       useTradeStore.setState({ positions: [], executions: [...trade('A', 100, 104), ...trade('B', 100, 98), ...trade('C', 100, 106, 10)] });
     });
     const totals = () => screen.getByLabelText('Journal totals').textContent;
-    expect(totals()).toBe('Closed trades3Total+$80.00Win rate67% (2 of 3)Average win+$50.00Average loss-$20.00Average R+2.00R (over 1)');
+    expect(totals()).toBe('Closed trades3Total+$80.00Win rate67% (2 of 3)Average win+$50.00Average loss-$20.00Average R+2.00R (over 1)Spread paidnot known yet');
     fireEvent.change(screen.getByLabelText('Journal period'), { target: { value: '7d' } });
     expect(totals()).toContain('Closed trades2Total+$20.00Win rate50% (1 of 2)');
     expect(screen.getByText(/\+2\.00R · CLOSED/)).toBeInTheDocument();
@@ -109,8 +109,8 @@ describe('trade journal', () => {
       [{ ...base, dealId: '1', epic: 'AAPL', pnl: 10 }, { ...base, dealId: '2', epic: 'DE40', pnl: -4 }, { ...base, dealId: '3', epic: 'AAPL', pnl: 0 }],
       (epic) => (epic === 'DE40' ? 'EUR' : 'USD'));
     expect(stats.money).toEqual([
-      { currency: 'USD', total: 10, averageWin: 10, averageLoss: null },
-      { currency: 'EUR', total: -4, averageWin: null, averageLoss: -4 },
+      { currency: 'USD', total: 10, averageWin: 10, averageLoss: null, spreadCost: null },
+      { currency: 'EUR', total: -4, averageWin: null, averageLoss: -4, spreadCost: null },
     ]);
     expect(stats.winRate).toBeCloseTo(1 / 3);
     expect(journalStats([], () => 'USD')).toMatchObject({ winRate: null, averageR: null, money: [] });
@@ -122,8 +122,8 @@ describe('trade journal', () => {
       entryPrice: 100, exitPrice: 98.1, pnl: 19.000000000000057, plannedRisk: 10, note: '=HYPERLINK("x"), "late"',
     }], () => 'USD');
     expect(csv.split('\r\n')).toEqual([
-      'Opened (New York),Closed (New York),Symbol,Side,Size,Entry,Exit,P&L,Currency,Planned risk,R,Note',
-      `2026-12-22 09:31:05,2026-12-22 10:00:00,AAPL,Sell,10,100,98.1,19,USD,10,1.9,"'=HYPERLINK(""x""), ""late"""`,
+      'Opened (New York),Closed (New York),Symbol,Side,Size,Entry,Exit,P&L,Spread paid (in P&L),Currency,Planned risk,R,Note',
+      `2026-12-22 09:31:05,2026-12-22 10:00:00,AAPL,Sell,10,100,98.1,19,,USD,10,1.9,"'=HYPERLINK(""x""), ""late"""`,
       '',
     ]);
   });

@@ -144,6 +144,7 @@ export function useChartLifecycle({
     rectPluginRef,
     tradePluginRef,
     vwapPluginRef,
+    indicatorPluginRef,
     updateShadingConfig,
     pluginVersion,
   } = useChartPlugins({
@@ -762,6 +763,7 @@ export function useChartLifecycle({
     volumeSeriesRef: initVolumeSeriesRef,
     tradePluginRef,
     vwapPluginRef,
+    indicatorPluginRef,
     pluginVersion,
     isViewModified,
     resetView,

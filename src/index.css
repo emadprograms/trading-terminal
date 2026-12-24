@@ -98,6 +98,34 @@ body {
   color: var(--text-secondary);
 }
 
+/* Indicators of one chart. */
+.indicator-menu { min-width: 210px; }
+.indicator-menu .dropdown-item { cursor: default; padding: 0 12px 0 0; }
+.indicator-menu .dropdown-item > button {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0 7px 12px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.indicator-length {
+  width: 52px;
+  padding: 2px 4px;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.75rem;
+}
+.custom-select.has-indicators { color: var(--accent-green); }
+
 /* Trade journal: totals, notes and export in the Orders tab. */
 .journal-period,
 .journal-export {
@@ -588,7 +616,7 @@ body {
   border-radius: 10px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   z-index: 1100;
-  overflow: hidden;
+  overflow: hidden auto;
   display: flex;
   flex-direction: column;
   animation: dropdownIn 0.15s ease-out;
@@ -600,6 +628,7 @@ body {
 }
 
 .dropdown-section {
+  flex-shrink: 0;
   padding: 4px 0;
 }
 
@@ -1740,6 +1769,11 @@ select:focus, input:focus {
   .trade-size { min-width: 24px; padding: 0 5px; }
   /* A size such as 0.0001 takes the room of the TP / SL distances, so they shorten sooner. */
   .has-long-size .trade-bracket.is-on { box-sizing: border-box; width: calc(2ch + 8px); overflow: hidden; text-align: left; }
+}
+
+@container chart-card (max-width: 480px) {
+  /* No room for the button: the gear menu opens the same list. */
+  .indicator-control > .custom-select { display: none; }
 }
 
 @container chart-card (max-width: 500px) {

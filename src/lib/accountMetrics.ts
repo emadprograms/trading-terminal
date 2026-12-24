@@ -91,6 +91,9 @@ export function formatPnl(value: number, currency?: string, style: 'symbol' | 'c
   return currency ? `${plain} ${currency}` : plain;
 }
 
+/** An amount paid: like formatPnl, without a sign. */
+export const formatCost = (value: number, currency?: string): string => formatPnl(Math.abs(value), currency).slice(1);
+
 /** Formats in the account's currency; never assumes one the payload did not name. */
 export function formatMoney(value: number, currency?: string): string {
   if (currency) {

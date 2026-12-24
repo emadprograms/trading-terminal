@@ -4,7 +4,7 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useNettingStore } from '../store/useNettingStore';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import { useCurrencyLookup } from '../hooks/useInstrumentCurrency';
-import { formatPnl } from '../lib/accountMetrics';
+import { formatCost, formatPnl } from '../lib/accountMetrics';
 import { inPeriod, journalCsv, journalStats, resultInR, type JournalPeriod, type JournalTrade } from '../lib/journal';
 import { useJournalStore } from '../store/useJournalStore';
 import { useSessionStore } from '../store/useSessionStore';
@@ -139,6 +139,10 @@ export const OrderHistory: React.FC = () => {
               <dt>Average R</dt>
               <dd>{stats.averageR === null ? '---' : `${signedR(stats.averageR)}${stats.tradesWithR < stats.trades ? ` (over ${stats.tradesWithR})` : ''}`}</dd>
             </div>
+            <div title="What the spread cost, from Capital.com's one-minute prices. It is already in the total: do not take it off again.">
+              <dt>Spread paid</dt>
+              <dd>{stats.tradesWithSpread === 0 ? 'not known yet' : `${stats.money.filter(m => m.spreadCost !== null).map(m => formatCost(m.spreadCost!, m.currency)).join(', ')}${stats.tradesWithSpread < stats.trades ? ` (known for ${stats.tradesWithSpread} of ${stats.trades})` : ''}`}</dd>
+            </div>
           </dl>
         )}
         
@@ -175,6 +179,11 @@ export const OrderHistory: React.FC = () => {
                     <span>Open: {formatTime(trade.openTime)}</span>
                     {trade.closeTime && <span>Close: {formatTime(trade.closeTime)}</span>}
                   </div>
+                  {entry && (
+                    <div style={{ fontSize: '10px', color: '#64748b' }} title="Already in the result above. Missing when Capital.com has no prices for that minute, or for about a minute after the close.">
+                      Spread paid: {entry.spreadCost === undefined ? 'not known' : formatCost(entry.spreadCost, currencyOf(trade.epic))}
+                    </div>
+                  )}
                   {entry && <Note trade={entry} />}
                 </div>
               );

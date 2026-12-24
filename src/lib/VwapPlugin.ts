@@ -1,41 +1,42 @@
 import type {
-  IChartApi, ISeriesApi, ISeriesPrimitive, ISeriesPrimitiveAxisView, ISeriesPrimitivePaneRenderer,
+  IChartApi, ISeriesApi, ISeriesPrimitive, ISeriesPrimitivePaneRenderer,
   ISeriesPrimitivePaneView, SeriesAttachedParameter, SeriesPrimitivePaneViewZOrder, Time,
 } from 'lightweight-charts';
 import type { ChartScope, ChartTarget } from '../types';
 import type { VwapPoint } from './indicators';
 
-export const VWAP_COLOR = '#c792ea';
+export const vwapColor = (light: boolean): string => (light ? '#7b1fa2' : '#c792ea');
 
 /**
  * Draws the VWAP line. A drawing on the price series rather than a second line series, so it adds
- * no bars of its own and never changes the price scale.
+ * no bars of its own and never changes the price scale. Its value is in the legend (IndicatorPlugin),
+ * not on the price axis: the library misplaces the labels above a drawing's own label, which hid
+ * BID and ASK.
  */
 export class VwapPlugin implements ISeriesPrimitive<Time> {
   _points: VwapPoint[] = [];
+  _light = false;
   _chart: IChartApi | null = null;
   _series: ISeriesApi<'Candlestick'> | null = null;
   _requestUpdate: () => void = () => {};
   _paneViews: ISeriesPrimitivePaneView[];
-  _axisViews: ISeriesPrimitiveAxisView[];
 
   constructor() {
     const renderer: ISeriesPrimitivePaneRenderer = {
       draw: (target) => (target as unknown as ChartTarget).useMediaCoordinateSpace((scope) => this._draw(scope)),
     };
     this._paneViews = [{ zOrder: (): SeriesPrimitivePaneViewZOrder => 'normal', renderer: () => renderer }];
-    this._axisViews = [{
-      coordinate: () => this._lastY() ?? 0,
-      text: () => `VWAP ${this._series?.priceFormatter().format(this._last()!.value) ?? ''}`,
-      textColor: () => '#000000',
-      backColor: () => VWAP_COLOR,
-      visible: () => this._lastY() !== null,
-    }];
   }
 
   setPoints(points: VwapPoint[]): void {
     if (points === this._points) return;
     this._points = points;
+    this._requestUpdate();
+  }
+
+  setLight(light: boolean): void {
+    if (light === this._light) return;
+    this._light = light;
     this._requestUpdate();
   }
 
@@ -56,17 +57,6 @@ export class VwapPlugin implements ISeriesPrimitive<Time> {
   paneViews(): readonly ISeriesPrimitivePaneView[] {
     return this._paneViews;
   }
-  priceAxisViews(): readonly ISeriesPrimitiveAxisView[] {
-    return this._points.length ? this._axisViews : [];
-  }
-
-  _last(): VwapPoint | undefined {
-    return this._points[this._points.length - 1];
-  }
-  _lastY(): number | null {
-    const last = this._last();
-    return last && this._series ? this._series.priceToCoordinate(last.value) : null;
-  }
 
   _draw({ context: ctx }: ChartScope): void {
     if (!this._chart || !this._series || this._points.length === 0) return;
@@ -76,7 +66,7 @@ export class VwapPlugin implements ISeriesPrimitive<Time> {
     const from = range.from as number;
     const to = range.to as number;
     ctx.save();
-    ctx.strokeStyle = VWAP_COLOR;
+    ctx.strokeStyle = vwapColor(this._light);
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     let day = '';

@@ -57,7 +57,7 @@ export const DailyLossSetting: React.FC = () => {
         </p>
       )}
       <p className="settings-note">
-        Counts today's closed trades plus your open positions, on DEMO and LIVE. Fees are not included. At the limit new orders
+        Counts today's closed trades plus your open positions, on DEMO and LIVE. The spread is already in those results; overnight fees are not. At the limit new orders
         are refused until midnight New York time, even if the loss shrinks again. Closing always works. Raising the limit lifts the block.
       </p>
     </div>

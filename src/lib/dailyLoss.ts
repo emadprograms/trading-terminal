@@ -3,7 +3,8 @@ import { dayKey } from './priorDay';
 
 /**
  * The day's profit or loss for the daily loss limit: trades closed today plus what the open
- * positions are worth now. Prices only, so overnight fees and other charges are not in it.
+ * positions are worth now. Prices only: the spread is in it, because
+ * fills and open positions use bid and ask prices; overnight fees and other charges are not.
  *
  * The day runs from midnight to midnight in New York, so one US session (pre-market to
  * after-hours) is always one day. A position held over midnight counts with its whole open result.

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import type { GroupColor } from '../types';
+import { clampLength, type ChartIndicators, type IndicatorChoice, type IndicatorKey } from '../lib/chartIndicators';
 import { DEFAULT_CLOCK_TIME_ZONE, normalizeClockTimeZone } from '../lib/clockTimeZones';
 
 /** Account figures that can be shown in the bottom bar. Chosen in Settings > Appearance > Bottom bar. */
@@ -16,6 +17,7 @@ interface WorkspaceState {
   groups: Record<string, GroupColor>; // chartId -> group color
   groupTickers: Record<string, string>; // group color -> ticker
   timeframes: Record<string, import('../types').Timeframe>; // chartId -> timeframe
+  indicators: Record<string, ChartIndicators>; // chartId -> its indicators
   theme: 'light' | 'dark' | 'oled';
   /** Which account figures show in the bottom bar. */
   bottomBarFigures: BottomBarFigures;
@@ -28,6 +30,7 @@ interface WorkspaceState {
   setGroup: (id: string, group: GroupColor) => void;
   setGroupTicker: (group: GroupColor, ticker: string) => void;
   setTimeframe: (id: string, tf: import('../types').Timeframe) => void;
+  setIndicator: (id: string, key: IndicatorKey, patch: IndicatorChoice) => void;
   cycleTheme: () => void;
   setTheme: (theme: 'light' | 'dark' | 'oled') => void;
   setBottomBarFigure: (figure: BottomBarFigure, shown: boolean) => void;
@@ -53,6 +56,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
       groups: {},
       groupTickers: { red: 'SPY', blue: 'SPY', green: 'SPY', yellow: 'SPY' },
       timeframes: {},
+      indicators: {},
       theme: 'oled',
       bottomBarFigures: { ...DEFAULT_BOTTOM_BAR_FIGURES },
       clockTimeZone: DEFAULT_CLOCK_TIME_ZONE,
@@ -123,6 +127,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         }));
       },
       
+      setIndicator: (id, key, patch) => set((state) => {
+        const chart = state.indicators?.[id];
+        const next = { ...chart?.[key], ...patch };
+        if (next.length !== undefined) next.length = clampLength(next.length, 14);
+        return { indicators: { ...state.indicators, [id]: { ...chart, [key]: next } } };
+      }),
+
       setTheme: (theme) => set({ theme }),
 
       setBottomBarFigure: (figure, shown) =>
@@ -140,7 +151,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
     {
       name: 'workspace-storage', // unique name for localStorage key
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, theme: state.theme, bottomBarFigures: state.bottomBarFigures, clockTimeZone: state.clockTimeZone }),
+      partialize: (state) => ({ groups: state.groups, groupTickers: state.groupTickers, tickers: state.tickers, timeframes: state.timeframes, indicators: state.indicators, theme: state.theme, bottomBarFigures: state.bottomBarFigures, clockTimeZone: state.clockTimeZone }),
       // Older saves kept only a PnL on/off (showPnl); carry it over and show every other figure.
       // Margin level is no longer a figure, so a choice for it left in an older save is dropped.
       merge: (persisted, current) => {
