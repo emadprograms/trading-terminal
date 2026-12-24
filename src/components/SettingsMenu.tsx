@@ -8,6 +8,7 @@ import { DEFAULT_BRACKET_DEFAULTS, type DefaultBrackets } from '../lib/orderTick
 import { CLOCK_TIME_ZONES } from '../lib/clockTimeZones';
 import { EnvToggle } from './EnvToggle';
 import { AccountSelector } from './AccountSelector';
+import { DailyLossSetting } from './DailyLossSetting';
 
 const START_WITH: { value: DefaultBrackets; label: string }[] = [
   { value: 'both', label: 'SL and TP' },
@@ -254,6 +255,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
               </div>
               <p className="settings-note">On LIVE, an order over either limit is refused, from the buttons, the order panel and the hotkeys. Leave empty for no limit. DEMO has no limits.</p>
             </div>
+            <DailyLossSetting />
           </section>
         </div>,
         document.body,

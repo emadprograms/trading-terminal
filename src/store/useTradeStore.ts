@@ -17,6 +17,7 @@ import {
   markRecentlyClosed, unmarkRecentlyClosed, isRecentlyClosed, resetTradeSyncState, mapRawWorkingOrder,
   planHistoryRead, recordFullHistoryRead,
 } from './tradeSync';
+import { dailyLossProblem } from './dailyLossGuard';
 import { isOutcomeUnknownError } from '../services/client';
 import { CounterOrderError, TradeApiError, isUnconfirmed } from '../services/tradeError';
 import {
@@ -60,6 +61,8 @@ interface TradeState {
   executingOperations: Set<string>;
   closingDealIds: Set<string>;
   executions: Execution[];
+  /** When the broker's fills of the last 24 hours were last read; null before the first read. */
+  recentHistoryReadAt: number | null;
   historyLookbackDays: number;
   pendingNavigation: { openTime: string; closeTime: string; epic: string } | null;
   
@@ -80,7 +83,8 @@ interface TradeState {
   clearBuffer: () => void;
   startWatchdog: (dealReference: string) => void;
 
-  placeOrder: (params: (MarketOrderParams | LimitOrderParams) & { bid?: number, ofr?: number, level?: number }) => Promise<string>;
+  /** `closing`: the order is part of closing a position, so the daily loss limit never stops it. */
+  placeOrder: (params: (MarketOrderParams | LimitOrderParams) & { bid?: number, ofr?: number, level?: number, closing?: boolean }) => Promise<string>;
   // Close / cancel / amend actions resolve with a report or reject with a TradeActionError.
   // Ignoring the promise is safe: the store has shown the failure (unless notify: false).
   flattenPosition: (dealId: string, options?: TradeActionOptions) => Promise<TradeActionReport>;
@@ -1084,6 +1088,7 @@ async function readHistory(set: TradeSet, days: number): Promise<void> {
         const chunk = await tradeApi.fetchActivityHistoryRange(from, to);
         if (Array.isArray(chunk)) {
           allActivities.push(...chunk);
+          if (i === 0 && generation === tradeGeneration) set({ recentHistoryReadAt: Date.now() });
         }
       } catch (error) {
         complete = false;
@@ -1119,6 +1124,7 @@ export const useTradeStore = create<TradeState>()(
       executingOperations: new Set<string>(),
       closingDealIds: new Set<string>(),
       executions: [],
+      recentHistoryReadAt: null,
       historyLookbackDays: 7,
       pendingNavigation: null,
 
@@ -1140,8 +1146,10 @@ export const useTradeStore = create<TradeState>()(
           return { executingOperations: ops };
         });
         try {
-          const { bid, ofr, type, ...apiParams } = params;
+          const { bid, ofr, type, closing, ...apiParams } = params;
           const orderType = type || 'MARKET';
+          const lossLimit = closing ? null : dailyLossProblem({ ...params, type: orderType }, get());
+          if (lossLimit) throw new Error(lossLimit);
           const isWorkingOrder = isWorkingOrderType(orderType);
 
           // A guaranteed stop needs an actual stop: Capital.com rejects guaranteedStop:true without one.
@@ -1390,7 +1398,8 @@ export const useTradeStore = create<TradeState>()(
                           direction: netDirection === 'BUY' ? 'SELL' : 'BUY',
                           type: 'MARKET',
                           bid: currentPriceObj?.bid,
-                          ofr: currentPriceObj?.ask
+                          ofr: currentPriceObj?.ask,
+                          closing: true,
                         });
                     } catch (trimError: any) {
                         // The trim may have executed: never follow it with a full flatten.
@@ -1821,6 +1830,7 @@ export const useTradeStore = create<TradeState>()(
           executingOperations: new Set<string>(),
           closingDealIds: new Set<string>(),
           executions: [],
+          recentHistoryReadAt: null,
           pendingNavigation: null,
         });
       },

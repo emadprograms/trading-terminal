@@ -21,6 +21,7 @@ import { BottomBar } from './components/BottomBar';
 import { AlertToast } from './components/AlertToast';
 import { RightDock } from './components/RightDock';
 import { FeedWarning } from './components/FeedWarning';
+import { useDailyLossLimit } from './hooks/useDailyLossLimit';
 
 export default function App() {
   const { tickers } = useDatabase();
@@ -65,6 +66,8 @@ export default function App() {
       login().catch((err) => console.error('[App] Auto-login failed:', err));
     }
   }, [isAuthenticated, isLoggingIn, login]);
+
+  useDailyLossLimit();
 
   const {
     layoutMode,

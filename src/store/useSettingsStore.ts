@@ -39,9 +39,11 @@ export interface SizingRules {
   liveMaxShares: number;
   /** LIVE only: most one order may be worth (size x price). 0 = no limit. */
   liveMaxValue: number;
+  /** DEMO and LIVE: new orders are refused once the day's loss reaches this. 0 = no limit. */
+  dailyLossLimit: number;
 }
 
-export const DEFAULT_SIZING_RULES: SizingRules = { byRisk: false, riskDollars: 0, liveMaxShares: 0, liveMaxValue: 0 };
+export const DEFAULT_SIZING_RULES: SizingRules = { byRisk: false, riskDollars: 0, liveMaxShares: 0, liveMaxValue: 0, dailyLossLimit: 0 };
 
 export type PriceLinePreference = 'bid' | 'ask' | 'both' | 'none';
 
