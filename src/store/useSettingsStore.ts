@@ -29,6 +29,20 @@ export interface BracketDefaults {
 
 export { DEFAULT_BRACKET_DEFAULTS };
 
+/** How order sizes are set, and the limits on LIVE orders. Shared by every symbol. */
+export interface SizingRules {
+  /** Size from a dollar risk instead of the fixed size saved per symbol. */
+  byRisk: boolean;
+  /** Dollars lost if the stop is hit; shares = this / stop distance. */
+  riskDollars: number;
+  /** LIVE only: most shares one order may have. 0 = no limit. */
+  liveMaxShares: number;
+  /** LIVE only: most one order may be worth (size x price). 0 = no limit. */
+  liveMaxValue: number;
+}
+
+export const DEFAULT_SIZING_RULES: SizingRules = { byRisk: false, riskDollars: 0, liveMaxShares: 0, liveMaxValue: 0 };
+
 export type PriceLinePreference = 'bid' | 'ask' | 'both' | 'none';
 
 export interface ChartSettings {
@@ -57,6 +71,8 @@ interface SettingsState {
   /** Yesterday's high, low and close lines on every chart, and the gap flag in the watchlist. */
   showPriorDay: boolean;
   setShowPriorDay: (on: boolean) => void;
+  sizingRules: SizingRules;
+  updateSizingRules: (patch: Partial<SizingRules>) => void;
 }
 
 export const RIGHT_PANEL_DEFAULT_WIDTH = 220;
@@ -103,6 +119,8 @@ export const useSettingsStore = create<SettingsState>()(
       setRightPanelWidth: (width) => set({ rightPanelWidth: clampRightPanelWidth(width) }),
       showPriorDay: true,
       setShowPriorDay: (on) => set({ showPriorDay: on }),
+      sizingRules: DEFAULT_SIZING_RULES,
+      updateSizingRules: (patch) => set((state) => ({ sizingRules: { ...DEFAULT_SIZING_RULES, ...state.sizingRules, ...patch } })),
       
       updateOrderSettings: (ticker, settings) => {
         set((state) => {

@@ -24,6 +24,14 @@ export interface OrderTicketInput {
   quoteReceivedAt?: number;
   /** For tests: the current time. */
   now?: number;
+  /** The size was worked out from a dollar risk: it needs a stop, and 0 means the risk is too small. */
+  sizedByRisk?: boolean;
+  /** The dollar risk the size came from (with sizedByRisk). */
+  riskDollars?: number;
+  /** LIVE only: the most shares one order may have (0 or unset: no limit). */
+  maxShares?: number;
+  /** LIVE only: the most one order may be worth, size x entry price (0 or unset: no limit). */
+  maxValue?: number;
 }
 
 /**
@@ -63,7 +71,7 @@ export function bracketPrices(input: OrderTicketInput): { stopPrice?: number; ta
 /** Why the order can't be sent yet, in plain words, or null when it can. */
 export function ticketProblem(input: OrderTicketInput): string | null {
   if (!input.epic) return 'Select a chart to trade its symbol.';
-  if (!(input.size > 0)) return 'Set a size above 0.';
+  if (!input.sizedByRisk && !(input.size > 0)) return 'Set a size above 0.';
   if (input.type !== 'MARKET' && !(input.level && input.level > 0)) return 'Set a price for the order.';
   if (input.type === 'MARKET' && entryPrice(input) === undefined) return 'Waiting for a live price.';
   if (input.type === 'MARKET' && input.quoteReceivedAt !== undefined) {
@@ -72,12 +80,59 @@ export function ticketProblem(input: OrderTicketInput): string | null {
       return `No price update for ${Math.round(age / 1000)}s: the price feed may have stopped. No order was sent.`;
     }
   }
+  if (input.sizedByRisk && !(input.riskDollars && input.riskDollars > 0)) {
+    return 'Set your dollar risk per trade first. No order was sent.';
+  }
+  if (input.sizedByRisk && !(input.stopDistance && input.stopDistance > 0)) {
+    return input.stopOn
+      ? 'Waiting for a price to size the stop loss. No order was sent.'
+      : 'Sizing by dollar risk needs a stop loss: turn the stop on. No order was sent.';
+  }
+  if (input.sizedByRisk && !(input.size > 0)) {
+    return 'Your dollar risk is less than one share with this stop. No order was sent.';
+  }
+  const capProblem = liveCapProblem(input);
+  if (capProblem) return capProblem;
   if (input.stopOn && !(input.stopDistance && input.stopDistance > 0)) return 'Waiting for a price to size the stop loss. No order was sent.';
   if (input.targetOn && !(input.takeProfitDistance && input.takeProfitDistance > 0)) return 'Waiting for a price to size the take profit. No order was sent.';
   if (input.guaranteedStop && !(input.stopDistance && input.stopDistance > 0)) return 'A guaranteed stop needs a stop loss.';
   const stopInSpread = stopInsideSpread(input);
   if (stopInSpread) return stopInSpread;
   return null;
+}
+
+/** Why the order breaks a LIVE limit (max shares or max value per order), or null. */
+export function liveCapProblem(input: Pick<OrderTicketInput, 'size' | 'maxShares' | 'maxValue' | 'direction' | 'type' | 'level' | 'bid' | 'ask'>): string | null {
+  if (input.maxShares && input.maxShares > 0 && input.size > input.maxShares) {
+    return `Size ${input.size} is over your LIVE limit of ${input.maxShares} shares per order. No order was sent.`;
+  }
+  const entry = entryPrice(input);
+  if (input.maxValue && input.maxValue > 0 && entry !== undefined) {
+    const value = input.size * entry;
+    if (value > input.maxValue) {
+      return `This order is worth $${value.toFixed(2)}, over your LIVE limit of $${input.maxValue} per order. No order was sent.`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Shares for a dollar risk: the risk divided by the stop distance (the loss per share if the
+ * stop is hit), rounded down to whole shares so the loss never goes over the risk.
+ * 0 when there is no stop or the risk buys less than one share.
+ */
+export function sizeFromRisk(riskDollars: number, stopDistance: number): number {
+  if (!(riskDollars > 0) || !(stopDistance > 0)) return 0;
+  // The nudge keeps float noise (50 / 0.5 = 99.99999) from losing a share.
+  return Math.max(0, Math.floor(riskDollars / stopDistance + 1e-9));
+}
+
+/** Dollars lost at the stop, dollars made at the target, and reward to risk, for one order. */
+export function orderRisk(size: number, stopDistance: number, takeProfitDistance: number): { risk: number; reward: number; rr: number } | null {
+  if (!(size > 0) || !(stopDistance > 0)) return null;
+  const risk = size * stopDistance;
+  const reward = takeProfitDistance > 0 ? size * takeProfitDistance : 0;
+  return { risk, reward, rr: reward > 0 ? reward / risk : 0 };
 }
 
 /**
@@ -264,4 +319,37 @@ const TYPE_WORD: Record<string, string> = { MARKET: 'MKT', LIMIT: 'LMT', STOP: '
 export function submitLabel(input: Pick<OrderTicketInput, 'direction' | 'size' | 'epic' | 'type'>): string {
   const side = input.direction === 'BUY' ? 'Buy' : 'Sell';
   return `${side} ${input.size} ${input.epic} ${TYPE_WORD[input.type] ?? input.type}`;
+}
+
+export interface SizingInput {
+  byRisk: boolean;
+  riskDollars: number;
+  liveMaxShares: number;
+  liveMaxValue: number;
+}
+
+/**
+ * The size an order sends: the fixed size saved for the symbol, or, when sizing by dollar risk,
+ * the shares that lose `riskDollars` at the stop. `fraction` is 0.5 for the half-size hotkeys.
+ */
+export function sizeForOrder(
+  fixedSize: number,
+  rules: Partial<SizingInput> | undefined,
+  stopDistance: number,
+  fraction = 1,
+): { size: number; sizedByRisk: boolean; riskDollars?: number } {
+  if (rules?.byRisk) {
+    const riskDollars = (rules.riskDollars ?? 0) * fraction;
+    return { size: sizeFromRisk(riskDollars, stopDistance), sizedByRisk: true, riskDollars };
+  }
+  return { size: fixedSize * fraction, sizedByRisk: false };
+}
+
+/** The per-order limits that apply: only on LIVE, and only those set above 0. */
+export function liveLimits(environment: string | undefined, rules: Partial<SizingInput> | undefined): { maxShares?: number; maxValue?: number } {
+  if (environment !== 'LIVE' || !rules) return {};
+  return {
+    maxShares: rules.liveMaxShares && rules.liveMaxShares > 0 ? rules.liveMaxShares : undefined,
+    maxValue: rules.liveMaxValue && rules.liveMaxValue > 0 ? rules.liveMaxValue : undefined,
+  };
 }

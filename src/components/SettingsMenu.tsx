@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Settings } from 'lucide-react';
-import { useSettingsStore } from '../store/useSettingsStore';
+import { DEFAULT_SIZING_RULES, useSettingsStore } from '../store/useSettingsStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { useWorkspaceStore, type BottomBarFigure } from '../store/useWorkspaceStore';
 import { DEFAULT_BRACKET_DEFAULTS, type DefaultBrackets } from '../lib/orderTicket';
@@ -53,6 +53,8 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
   const environment = useSessionStore((s) => s.environment);
   const bracketDefaults = { ...DEFAULT_BRACKET_DEFAULTS, ...useSettingsStore((s) => s.bracketDefaults) };
   const updateBracketDefaults = useSettingsStore((s) => s.updateBracketDefaults);
+  const sizingRules = { ...DEFAULT_SIZING_RULES, ...useSettingsStore((s) => s.sizingRules) };
+  const updateSizingRules = useSettingsStore((s) => s.updateSizingRules);
   const theme = useWorkspaceStore((s) => s.theme);
   const setTheme = useWorkspaceStore((s) => s.setTheme);
   const bottomBarFigures = useWorkspaceStore((s) => s.bottomBarFigures);
@@ -214,6 +216,43 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                 The spread is added, so with a {money(EXAMPLE_SPREAD)} spread the stop is {money(exampleFullStop)} from the entry and the target {money(exampleTarget)}.
                 Points typed for a symbol in the order panel are used instead.
               </p>
+            </div>
+            <div className="settings-group" role="group" aria-labelledby="settings-sizing">
+              <span className="settings-group-title" id="settings-sizing">Order size</span>
+              <div className="settings-seg" role="radiogroup" aria-labelledby="settings-sizing">
+                <button type="button" role="radio" aria-checked={!sizingRules.byRisk} className={!sizingRules.byRisk ? 'active' : ''}
+                  onClick={() => updateSizingRules({ byRisk: false })}>Fixed shares</button>
+                <button type="button" role="radio" aria-checked={sizingRules.byRisk} className={sizingRules.byRisk ? 'active' : ''}
+                  onClick={() => updateSizingRules({ byRisk: true })}>Dollar risk</button>
+              </div>
+              {sizingRules.byRisk && (
+                <label className="settings-field">
+                  <span>Risk per trade ($)</span>
+                  <input type="number" min={0} step={5} value={sizingRules.riskDollars > 0 ? sizingRules.riskDollars : ''} placeholder="Set a dollar risk"
+                    onChange={(e) => updateSizingRules({ riskDollars: Math.max(0, Number(e.target.value) || 0) })} />
+                </label>
+              )}
+              <p className="settings-note">
+                {sizingRules.byRisk
+                  ? 'Shares = risk / stop distance, rounded down. Needs the stop loss on. Example: a $50 risk with a $2.00 stop buys 25 shares.'
+                  : 'Every order sends the size set for its symbol in the order panel.'}
+              </p>
+            </div>
+            <div className="settings-group" role="group" aria-labelledby="settings-live-limits">
+              <span className="settings-group-title" id="settings-live-limits">LIVE limits per order</span>
+              <div className="settings-row">
+                <label className="settings-field">
+                  <span>Max shares</span>
+                  <input type="number" min={0} step={1} value={sizingRules.liveMaxShares > 0 ? sizingRules.liveMaxShares : ''} placeholder="No limit"
+                    onChange={(e) => updateSizingRules({ liveMaxShares: Math.max(0, Number(e.target.value) || 0) })} />
+                </label>
+                <label className="settings-field">
+                  <span>Max value ($)</span>
+                  <input type="number" min={0} step={100} value={sizingRules.liveMaxValue > 0 ? sizingRules.liveMaxValue : ''} placeholder="No limit"
+                    onChange={(e) => updateSizingRules({ liveMaxValue: Math.max(0, Number(e.target.value) || 0) })} />
+                </label>
+              </div>
+              <p className="settings-note">On LIVE, an order over either limit is refused, from the buttons, the order panel and the hotkeys. Leave empty for no limit. DEMO has no limits.</p>
             </div>
           </section>
         </div>,

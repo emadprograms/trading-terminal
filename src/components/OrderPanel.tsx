@@ -7,7 +7,9 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
 import { useSelectedChartEpic } from '../hooks/useSelectedChartEpic';
-import { bracketPrices, buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, midPrice, resolveBrackets, spreadOf, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
+import { bracketPrices, buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, liveLimits, midPrice, orderRisk, resolveBrackets, sizeForOrder, spreadOf, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
+import { useSessionStore } from '../store/useSessionStore';
+import { RiskSizeField, riskSummary } from './RiskSizeField';
 import type { OrderType, Position } from '../types/trade';
 
 const NO_POSITIONS: Position[] = [];
@@ -48,7 +50,8 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
   const settings = useSettingsStore((s) => (epic ? s.orderSettings[epic] : undefined));
   const updateSettings = useSettingsStore((s) => s.updateOrderSettings);
   const bracketDefaults = { ...DEFAULT_BRACKET_DEFAULTS, ...useSettingsStore((s) => s.bracketDefaults) };
-  const size = settings?.tradeSize ?? 1;
+  const sizingRules = useSettingsStore((s) => s.sizingRules);
+  const environment = useSessionStore((s) => s.environment);
   // Points typed for this symbol; 0 means the automatic rule sizes it while its toggle is on.
   const savedStop = settings?.stopDistance ?? 0;
   const savedTarget = settings?.takeProfitDistance ?? 0;
@@ -78,8 +81,12 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
   const level = orderType === 'MARKET' ? undefined : Number(levelText) || undefined;
   // Same rule as the chart's buttons: a market order is sized from the mid, a working order from its level.
   const brackets = resolveBrackets(settings, bracketDefaults, orderType === 'MARKET' ? midPrice(bid, ask) : level, precision, spreadOf(bid, ask));
+  // Fixed size for the symbol, or the shares that lose the dollar risk at this stop.
+  const { size, sizedByRisk, riskDollars } = sizeForOrder(settings?.tradeSize ?? 1, sizingRules, brackets.stopDistance);
+  const risk = orderRisk(size, brackets.stopDistance, brackets.takeProfitDistance);
   const ticket = {
-    epic, direction: side, type: orderType, size, level,
+    epic, direction: side, type: orderType, size, level, sizedByRisk, riskDollars,
+    ...liveLimits(environment, sizingRules),
     stopDistance: brackets.stopDistance,
     takeProfitDistance: brackets.takeProfitDistance,
     guaranteedStop: brackets.guaranteedStop,
@@ -167,8 +174,14 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
         )}
 
         <div className="order-field">
-          <label htmlFor="order-size">Size</label>
-          <SizeEditor epic={epic} inputId="order-size" />
+          {sizingRules?.byRisk ? (
+            <RiskSizeField inputId="order-risk" size={size} />
+          ) : (
+            <>
+              <label htmlFor="order-size">Size</label>
+              <SizeEditor epic={epic} inputId="order-size" />
+            </>
+          )}
         </div>
 
         <div className="order-field">
@@ -209,6 +222,8 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
           <span className="order-toggle-track" aria-hidden="true"><span className="order-toggle-thumb" /></span>
           Guaranteed stop
         </label>
+
+        {risk && <p className="order-risk" data-testid="order-risk">{riskSummary(risk)}</p>}
 
         {problem && <p className="order-problem" role="status">{problem}</p>}
 

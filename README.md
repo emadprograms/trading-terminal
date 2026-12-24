@@ -112,7 +112,7 @@ These place market orders using the ticker's configured order size, stop distanc
 | `Alt + A` | Sell, full size |
 | `Alt + S` | Sell, half size |
 
-Adding `Shift` to any of these doubles the configured stop distance. If the typed character does not match the key's QWERTY position (for example on an AZERTY layout), no order is placed and a warning is shown.
+Adding `Shift` to any of these doubles the configured stop distance. With **Settings > Orders > Order size > Dollar risk**, the size is the risk divided by the stop distance (rounded down to whole shares; half size uses half the risk), so a doubled stop gives half the shares. On LIVE, an order over the **LIVE limits per order** (max shares, max value) is refused. If the typed character does not match the key's QWERTY position (for example on an AZERTY layout), no order is placed and a warning is shown.
 
 ### Position management
 
@@ -124,6 +124,7 @@ A double-tap is two clean presses of the modifier on its own, in quick successio
 | Double `Shift` | Scratch one position: close the one with the worst entry price in the net direction, without reversing the net position |
 | Double `Alt` | Flatten half: reduce the net position by half, closing worst entries first and trimming the remainder with an opposite market order. Closes the whole symbol if the half is too small or the broker rejects its size |
 | `Alt + B` | Stop to breakeven: move the stop loss of each open position on the chart's ticker to its entry price. Only once price is past the entry |
+| `Alt + Shift + F` | Flatten all: close every open position on every symbol (same as FLATTEN ALL in the Log tab) |
 
 ### Chart and navigation
 

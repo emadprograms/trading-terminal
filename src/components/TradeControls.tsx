@@ -5,7 +5,9 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
 import { SizeEditor } from './SizeEditor';
-import { buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, midPrice, resolveBrackets, spreadOf, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
+import { buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, liveLimits, midPrice, orderRisk, resolveBrackets, sizeForOrder, spreadOf, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
+import { useSessionStore } from '../store/useSessionStore';
+import { RiskSizeField, riskSummary } from './RiskSizeField';
 
 /** The executingOperations keys (useTradeStore) that belong to one symbol. */
 const SYMBOL_OPERATIONS = ['placeOrder', 'flattenSymbol', 'flattenHalf'];
@@ -43,6 +45,8 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   const settings = useSettingsStore(state => state.orderSettings[ticker]);
   const bracketDefaults = { ...DEFAULT_BRACKET_DEFAULTS, ...useSettingsStore(state => state.bracketDefaults) };
   const updateOrderSettings = useSettingsStore(state => state.updateOrderSettings);
+  const sizingRules = useSettingsStore(state => state.sizingRules);
+  const environment = useSessionStore(state => state.environment);
   const priceData = usePriceStore((state) => state.prices[ticker]);
   const placeOrder = useTradeStore((state) => state.placeOrder);
   // Exact keys: a substring test would let US5000 disable US500.
@@ -66,6 +70,9 @@ export function TradeControls({ ticker }: TradeControlsProps) {
     return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey); };
   }, [sizeOpen]);
   const brackets = resolveBrackets(settings, bracketDefaults, midPrice(bid, ask), precision, spreadOf(bid, ask));
+  // Fixed size for the symbol, or the shares that lose the dollar risk at this stop.
+  const { size, sizedByRisk, riskDollars } = sizeForOrder(settings?.tradeSize ?? 1, sizingRules, brackets.stopDistance);
+  const risk = orderRisk(size, brackets.stopDistance, brackets.takeProfitDistance);
 
   const handleOrder = (direction: Side) => {
     // A double-click must never send two orders. The broker can answer before the second click
@@ -81,7 +88,10 @@ export function TradeControls({ ticker }: TradeControlsProps) {
       epic: ticker,
       direction,
       type: 'MARKET' as const,
-      size: settings?.tradeSize ?? 1,
+      size,
+      sizedByRisk,
+      riskDollars,
+      ...liveLimits(environment, sizingRules),
       stopDistance: brackets.stopDistance,
       takeProfitDistance: brackets.takeProfitDistance,
       guaranteedStop: brackets.guaranteedStop,
@@ -111,7 +121,6 @@ export function TradeControls({ ticker }: TradeControlsProps) {
 
   const formatPrice = (p?: number) => (p === undefined || p === null ? '---' : p.toFixed(precision));
   const spread = bid !== undefined && ask !== undefined ? Math.max(0, ask - bid).toFixed(precision) : null;
-  const size = settings?.tradeSize ?? 1;
   const fmtDistance = (d: number) => (d > 0 ? d.toFixed(precision) : '--');
   // Turning the stop off also turns the guaranteed stop off, so it can't come back on unseen.
   const toggleStop = () => updateOrderSettings(ticker, brackets.stopOn ? { stopOn: false, guaranteedStop: false } : { stopOn: true });
@@ -175,10 +184,10 @@ export function TradeControls({ ticker }: TradeControlsProps) {
       <div className="trade-size-wrap" ref={sizeRef}>
         <button
           type="button"
-          className={`trade-size ${size > 0 ? '' : 'is-empty'} ${sizeOpen ? 'is-open' : ''}`}
+          className={`trade-size ${size > 0 ? '' : 'is-empty'} ${sizeOpen ? 'is-open' : ''} ${sizedByRisk ? 'is-risk' : ''}`}
           aria-label={`Order size ${size}`}
           aria-expanded={sizeOpen}
-          title="Size the sell and buy buttons send. Click to change it."
+          title={`${sizedByRisk ? `Sized by a $${sizingRules.riskDollars} risk. ` : ''}Size the sell and buy buttons send${risk ? ` (${riskSummary(risk)})` : ''}. Click to change it.`}
           onClick={() => setSizeOpen((open) => !open)}
         >
           {size}
@@ -186,9 +195,16 @@ export function TradeControls({ ticker }: TradeControlsProps) {
         {sizeOpen && (
           <div className="trade-size-menu" role="dialog" aria-label={`Order size for ${ticker}`}>
             <div className="order-field">
-              <label htmlFor={`chart-size-${ticker}`}>Size</label>
-              <SizeEditor epic={ticker} inputId={`chart-size-${ticker}`} />
+              {sizingRules.byRisk ? (
+                <RiskSizeField inputId={`chart-risk-${ticker}`} size={size} />
+              ) : (
+                <>
+                  <label htmlFor={`chart-size-${ticker}`}>Size</label>
+                  <SizeEditor epic={ticker} inputId={`chart-size-${ticker}`} />
+                </>
+              )}
             </div>
+            {risk && <small className="order-hint" data-testid="chart-risk-summary">{riskSummary(risk)}</small>}
           </div>
         )}
       </div>

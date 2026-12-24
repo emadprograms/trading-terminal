@@ -1633,6 +1633,9 @@ select:focus, input:focus {
 
 .order-problem { font-size: 0.7rem; color: #fbbf24; }
 
+/* Dollar risk, reward and reward-to-risk of the order about to be sent. */
+.order-risk { font-family: var(--font-mono); font-size: 0.68rem; color: var(--text-secondary, #94a3b8); margin: 0; }
+
 .order-submit {
   height: 38px;
   border-radius: 8px;

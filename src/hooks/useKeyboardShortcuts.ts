@@ -4,7 +4,8 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { toast } from 'sonner';
-import { buildOrderRequest, midPrice, resolveBrackets, spreadOf, ticketProblem, ORDER_SENT_TEXT } from '../lib/orderTicket';
+import { buildOrderRequest, liveLimits, midPrice, resolveBrackets, sizeForOrder, spreadOf, ticketProblem, ORDER_SENT_TEXT } from '../lib/orderTicket';
+import { useSessionStore } from '../store/useSessionStore';
 import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore';
 
 interface UseKeyboardShortcutsParams {
@@ -370,12 +371,7 @@ export function useKeyboardShortcuts({
           const ticker = currentTickerRef.current;
           const settings = useSettingsStore.getState().getOrderSettings(ticker);
           const isFullSize = tradeKey.key === 'q' || tradeKey.key === 'a';
-          const size = isFullSize ? settings.tradeSize : settings.tradeSize / 2;
-
-          if (size <= 0) {
-            toast.error('Invalid trade size');
-            return;
-          }
+          const sizingRules = useSettingsStore.getState().sizingRules;
 
           const priceData = usePriceStore.getState().prices[ticker];
           const direction: 'BUY' | 'SELL' = tradeKey.key === 'q' || tradeKey.key === 'w' ? 'BUY' : 'SELL';
@@ -390,6 +386,13 @@ export function useKeyboardShortcuts({
           );
           const stopMultiplier = e.shiftKey ? 2 : 1;
           const stopDistance = brackets.stopDistance * stopMultiplier;
+          // Fixed size, or shares for the dollar risk at this stop (the wider Shift stop gives fewer).
+          const { size, sizedByRisk, riskDollars } = sizeForOrder(settings.tradeSize, sizingRules, stopDistance, isFullSize ? 1 : 0.5);
+
+          if (size <= 0 && !sizedByRisk) {
+            toast.error('Invalid trade size');
+            return;
+          }
 
           // Same checks and the same take profit as the chart's BUY / SELL buttons.
           const ticket = {
@@ -405,6 +408,9 @@ export function useKeyboardShortcuts({
             bid: priceData?.bid,
             ask: priceData?.ask,
             quoteReceivedAt: priceData?.receivedAt,
+            sizedByRisk,
+            riskDollars,
+            ...liveLimits(useSessionStore.getState().environment, sizingRules),
           };
           const problem = ticketProblem(ticket);
           if (problem) {
@@ -425,6 +431,25 @@ export function useKeyboardShortcuts({
         const isKeyE = e.code === 'KeyE' || e.keyCode === 69 || keyLower === 'e' || keyLower === '´';
         const isKeyR = e.code === 'KeyR' || e.keyCode === 82 || keyLower === 'r' || keyLower === '‰';
         const isKeyB = e.code === 'KeyB' || e.keyCode === 66 || keyLower === 'b' || keyLower === '∫';
+        const isKeyF = e.code === 'KeyF' || e.keyCode === 70 || keyLower === 'f' || keyLower === 'ƒ';
+
+        // Alt+Shift+F: close every open position, on every symbol (same as FLATTEN ALL in the Log tab).
+        if (isKeyF && isAltOnlyChord && e.shiftKey) {
+          e.preventDefault();
+          const store = useTradeStore.getState();
+          if ((store.positions?.length ?? 0) === 0) {
+            toast.info('No open positions to close.', { id: 'flatten-all-hotkey' });
+            return;
+          }
+          const report = store.flattenAll({ notify: false });
+          toast.promise(report, {
+            id: 'flatten-all-hotkey',
+            loading: 'Closing all positions...',
+            success: (result) => result?.message ?? 'Done',
+            error: (error) => error?.message || 'Request failed',
+          });
+          return;
+        }
 
         // Alt+B: every open position on this chart's symbol gets its stop moved to its entry.
         if (isKeyB && isAltOnlyChord && !e.shiftKey) {
