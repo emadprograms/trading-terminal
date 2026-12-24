@@ -431,6 +431,7 @@ export function useKeyboardShortcuts({
         const isKeyE = e.code === 'KeyE' || e.keyCode === 69 || keyLower === 'e' || keyLower === '´';
         const isKeyR = e.code === 'KeyR' || e.keyCode === 82 || keyLower === 'r' || keyLower === '‰';
         const isKeyB = e.code === 'KeyB' || e.keyCode === 66 || keyLower === 'b' || keyLower === '∫';
+        const isKeyX = e.code === 'KeyX' || e.keyCode === 88 || keyLower === 'x' || keyLower === '˛';
         const isKeyF = e.code === 'KeyF' || e.keyCode === 70 || keyLower === 'f' || keyLower === 'ƒ';
 
         // Alt+Shift+F: close every open position, on every symbol (same as FLATTEN ALL in the Log tab).
@@ -445,6 +446,19 @@ export function useKeyboardShortcuts({
           toast.promise(report, {
             id: 'flatten-all-hotkey',
             loading: 'Closing all positions...',
+            success: (result) => result?.message ?? 'Done',
+            error: (error) => error?.message || 'Request failed',
+          });
+          return;
+        }
+
+        // Alt+Shift+X: close every open position and cancel every resting order. Always asks the
+        // broker, so it also clears what was opened or placed on another device.
+        if (isKeyX && isAltOnlyChord && e.shiftKey) {
+          e.preventDefault();
+          toast.promise(useTradeStore.getState().flattenEverything({ notify: false }), {
+            id: 'flatten-everything-hotkey',
+            loading: 'Closing all positions and cancelling all orders...',
             success: (result) => result?.message ?? 'Done',
             error: (error) => error?.message || 'Request failed',
           });

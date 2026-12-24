@@ -124,7 +124,8 @@ A double-tap is two clean presses of the modifier on its own, in quick successio
 | Double `Shift` | Scratch one position: close the one with the worst entry price in the net direction, without reversing the net position |
 | Double `Alt` | Flatten half: reduce the net position by half, closing worst entries first and trimming the remainder with an opposite market order. Closes the whole symbol if the half is too small or the broker rejects its size |
 | `Alt + B` | Stop to breakeven: move the stop loss of each open position on the chart's ticker to its entry price. Only once price is past the entry |
-| `Alt + Shift + F` | Flatten all: close every open position on every symbol (same as FLATTEN ALL in the Log tab) |
+| `Alt + Shift + F` | Flatten all: close every open position on every symbol (same as FLATTEN ALL in the Log tab). Limit and stop orders keep working |
+| `Alt + Shift + X` | Flatten everything: close every open position **and** cancel every limit and stop order, then check with the broker that nothing is left. It also catches an order that fills while it is being cancelled |
 
 ### Chart and navigation
 

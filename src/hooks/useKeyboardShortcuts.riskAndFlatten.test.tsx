@@ -17,11 +17,13 @@ const press = (init: KeyboardEventInit) => window.dispatchEvent(new KeyboardEven
 describe('hotkeys: dollar-risk size, LIVE limit, flatten all', () => {
   const placeOrder = vi.fn();
   const flattenAll = vi.fn();
+  const flattenEverything = vi.fn();
   beforeEach(() => {
     vi.clearAllMocks();
     placeOrder.mockResolvedValue('deal');
+    flattenEverything.mockResolvedValue({ status: 'DONE', message: 'ok' });
     flattenAll.mockResolvedValue({ status: 'DONE', message: 'Closed 2 positions.' });
-    (useTradeStore.getState as any).mockReturnValue({ placeOrder, flattenAll, positions: [{ dealId: 'a' }, { dealId: 'b' }] });
+    (useTradeStore.getState as any).mockReturnValue({ placeOrder, flattenAll, flattenEverything, positions: [{ dealId: 'a' }, { dealId: 'b' }] });
     useSettingsStore.setState({
       orderSettings: { AAPL: { tradeSize: 3, stopDistance: 2, takeProfitDistance: 0, guaranteedStop: false, stopOn: true, targetOn: false } },
       bracketDefaults: { startWith: 'none', stopPercent: 0.5, rewardRisk: 2 },
@@ -54,6 +56,18 @@ describe('hotkeys: dollar-risk size, LIVE limit, flatten all', () => {
   it('Alt+Shift+F closes every open position', () => {
     press({ key: 'F', code: 'KeyF', shiftKey: true });
     expect(flattenAll).toHaveBeenCalledWith({ notify: false });
+    expect(flattenEverything).not.toHaveBeenCalled();
+    expect(placeOrder).not.toHaveBeenCalled();
+  });
+
+  it('Alt+Shift+X flattens everything, orders included; Alt+X and Ctrl+Alt+Shift+X do nothing', () => {
+    press({ key: 'x', code: 'KeyX' });
+    press({ key: 'X', code: 'KeyX', shiftKey: true, ctrlKey: true });
+    expect(flattenEverything).not.toHaveBeenCalled();
+    press({ key: '˛', code: 'KeyX', shiftKey: true }); // what macOS types
+    expect(flattenEverything).toHaveBeenCalledTimes(1);
+    expect(flattenEverything).toHaveBeenCalledWith({ notify: false });
+    expect(flattenAll).not.toHaveBeenCalled();
     expect(placeOrder).not.toHaveBeenCalled();
   });
 

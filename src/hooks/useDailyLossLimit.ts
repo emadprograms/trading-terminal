@@ -41,7 +41,7 @@ export function useDailyLossLimit(): void {
         duration: Infinity,
         closeButton: true,
         description: 'New orders are blocked until midnight New York time. Closing still works.'
-          + (resting ? ` ${resting} resting order(s) can still fill: cancel them in the Log tab.` : ''),
+          + (resting ? ` ${resting} resting order(s) can still fill. Alt+Shift+X cancels them and closes everything.` : ''),
       });
     };
     if (!active) {
