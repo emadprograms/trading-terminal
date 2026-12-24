@@ -52,6 +52,10 @@ export function ChartHeader({
   const priceLinesSetting = useSettingsStore((state) => state.chartSettings[ticker]?.priceLines || 'both');
   const updateChartSettings = useSettingsStore((state) => state.updateChartSettings);
   const showPriorDay = useSettingsStore((state) => state.showPriorDay);
+  const showVwap = useSettingsStore((state) => state.showVwap);
+  const setShowVwap = useSettingsStore((state) => state.setShowVwap);
+  const showAtr = useSettingsStore((state) => state.showAtr);
+  const setShowAtr = useSettingsStore((state) => state.setShowAtr);
   const setShowPriorDay = useSettingsStore((state) => state.setShowPriorDay);
 
   const tickerRef = useRef<HTMLDivElement>(null);
@@ -210,6 +214,32 @@ export function ChartHeader({
                 >
                   <span>Yesterday's High/Low/Close</span>
                   <div className={`switch-track ${showPriorDay ? 'active' : ''}`} style={{zoom: 0.8}}>
+                    <div className="switch-thumb" />
+                  </div>
+                </div>
+                <div 
+                  className={`dropdown-item ${showVwap ? 'active' : ''}`}
+                  title="Volume-weighted average price on every intraday chart, from 9:30 New York time for US stocks"
+                  onClick={() => {
+                    setShowVwap(!showVwap);
+                    setIsSettingsOpen(false);
+                  }}
+                >
+                  <span>VWAP</span>
+                  <div className={`switch-track ${showVwap ? 'active' : ''}`} style={{zoom: 0.8}}>
+                    <div className="switch-thumb" />
+                  </div>
+                </div>
+                <div 
+                  className={`dropdown-item ${showAtr ? 'active' : ''}`}
+                  title="Average true range of the last 14 candles, in the corner of every chart"
+                  onClick={() => {
+                    setShowAtr(!showAtr);
+                    setIsSettingsOpen(false);
+                  }}
+                >
+                  <span>ATR (14)</span>
+                  <div className={`switch-track ${showAtr ? 'active' : ''}`} style={{zoom: 0.8}}>
                     <div className="switch-thumb" />
                   </div>
                 </div>

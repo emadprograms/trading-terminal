@@ -4,7 +4,9 @@ import { Settings } from 'lucide-react';
 import { DEFAULT_SIZING_RULES, useSettingsStore } from '../store/useSettingsStore';
 import { useSessionStore } from '../store/useSessionStore';
 import { useWorkspaceStore, type BottomBarFigure } from '../store/useWorkspaceStore';
-import { DEFAULT_BRACKET_DEFAULTS, type DefaultBrackets } from '../lib/orderTicket';
+import type { Timeframe } from '../types';
+import { timeframeLabel } from '../store/useAlertStore';
+import { DEFAULT_ATR_MULTIPLE, DEFAULT_BRACKET_DEFAULTS, type DefaultBrackets } from '../lib/orderTicket';
 import { CLOCK_TIME_ZONES } from '../lib/clockTimeZones';
 import { EnvToggle } from './EnvToggle';
 import { AccountSelector } from './AccountSelector';
@@ -32,6 +34,8 @@ const THEMES: { value: 'oled' | 'dark' | 'light'; label: string }[] = [
 
 /** Price used for the worked example under the stop and target sizes. */
 const EXAMPLE_PRICE = 200;
+const EXAMPLE_ATR = 1;
+const ATR_TIMEFRAMES: Timeframe[] = ['5min', '15min', '30min', '1H', '1D'];
 /** Spread used in the settings example, to show it being added to the stop. */
 const EXAMPLE_SPREAD = 0.1;
 
@@ -62,7 +66,9 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
   const setBottomBarFigure = useWorkspaceStore((s) => s.setBottomBarFigure);
   const clockTimeZone = useWorkspaceStore((s) => s.clockTimeZone);
   const setClockTimeZone = useWorkspaceStore((s) => s.setClockTimeZone);
-  const exampleStop = (EXAMPLE_PRICE * bracketDefaults.stopPercent) / 100;
+  const byAtr = bracketDefaults.stopBy === 'atr';
+  const atrMultiple = bracketDefaults.atrMultiple ?? DEFAULT_ATR_MULTIPLE;
+  const exampleStop = byAtr ? EXAMPLE_ATR * atrMultiple : (EXAMPLE_PRICE * bracketDefaults.stopPercent) / 100;
   const exampleFullStop = exampleStop + EXAMPLE_SPREAD;
   const exampleTarget = exampleFullStop * bracketDefaults.rewardRisk;
   const money = (n: number) => '$' + Number(n.toFixed(2));
@@ -200,12 +206,35 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                 ))}
               </div>
               <p className="settings-note">You can still switch SL or TP on one chart with the buttons beside Buy and Sell.</p>
+              <span className="settings-label" id="settings-stop-by">Stop loss sized from</span>
+              <div className="settings-seg" role="radiogroup" aria-labelledby="settings-stop-by">
+                <button type="button" role="radio" aria-checked={!byAtr} className={!byAtr ? 'active' : ''}
+                  onClick={() => updateBracketDefaults({ stopBy: 'percent' })}>% of price</button>
+                <button type="button" role="radio" aria-checked={byAtr} className={byAtr ? 'active' : ''}
+                  onClick={() => updateBracketDefaults({ stopBy: 'atr' })}>ATR (14)</button>
+              </div>
               <div className="settings-row">
-                <label className="settings-field">
-                  <span>Stop loss distance (% of price)</span>
-                  <input type="number" min={0} step={0.05} value={bracketDefaults.stopPercent}
-                    onChange={(e) => updateBracketDefaults({ stopPercent: Math.max(0, Number(e.target.value) || 0) })} />
-                </label>
+                {byAtr ? (
+                  <>
+                    <label className="settings-field">
+                      <span>Stop loss distance (x ATR)</span>
+                      <input type="number" min={0} step={0.1} value={atrMultiple}
+                        onChange={(e) => updateBracketDefaults({ atrMultiple: Math.max(0, Number(e.target.value) || 0) })} />
+                    </label>
+                    <label className="settings-field">
+                      <span>ATR candles</span>
+                      <select value={bracketDefaults.atrTimeframe ?? '5min'} onChange={(e) => updateBracketDefaults({ atrTimeframe: e.target.value as Timeframe })}>
+                        {ATR_TIMEFRAMES.map((tf) => <option key={tf} value={tf}>{timeframeLabel(tf)}</option>)}
+                      </select>
+                    </label>
+                  </>
+                ) : (
+                  <label className="settings-field">
+                    <span>Stop loss distance (% of price)</span>
+                    <input type="number" min={0} step={0.05} value={bracketDefaults.stopPercent}
+                      onChange={(e) => updateBracketDefaults({ stopPercent: Math.max(0, Number(e.target.value) || 0) })} />
+                  </label>
+                )}
                 <label className="settings-field">
                   <span>Take profit distance (x the stop)</span>
                   <input type="number" min={0} step={0.5} value={bracketDefaults.rewardRisk}
@@ -213,7 +242,9 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                 </label>
               </div>
               <p className="settings-note" data-testid="settings-example">
-                Example: on a {money(EXAMPLE_PRICE)} stock the stop sits {money(exampleStop)} beyond the closing price (the bid for a buy, the ask for a sell).
+                Example: {byAtr
+                  ? `with an ATR of ${money(EXAMPLE_ATR)}`
+                  : `on a ${money(EXAMPLE_PRICE)} stock`} the stop sits {money(exampleStop)} beyond the closing price (the bid for a buy, the ask for a sell).
                 The spread is added, so with a {money(EXAMPLE_SPREAD)} spread the stop is {money(exampleFullStop)} from the entry and the target {money(exampleTarget)}.
                 Points typed for a symbol in the order panel are used instead.
               </p>

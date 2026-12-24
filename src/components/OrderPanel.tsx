@@ -8,6 +8,7 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
 import { useSelectedChartEpic } from '../hooks/useSelectedChartEpic';
 import { sizeRules } from '../lib/instrumentClass';
+import { useStopAtr } from '../store/useIndicatorBarsStore';
 import { useInstrumentDetailsStore } from '../store/useInstrumentDetailsStore';
 import { bracketPrices, buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, liveLimits, midPrice, orderRisk, resolveBrackets, sizeForOrder, spreadOf, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 import { useSessionStore } from '../store/useSessionStore';
@@ -87,13 +88,15 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
 
   const level = orderType === 'MARKET' ? undefined : Number(levelText) || undefined;
   // Same rule as the chart's buttons: a market order is sized from the mid, a working order from its level.
-  const brackets = resolveBrackets(settings, bracketDefaults, orderType === 'MARKET' ? midPrice(bid, ask) : level, precision, spreadOf(bid, ask));
+  const stopAtr = useStopAtr(epic);
+  const brackets = resolveBrackets(settings, bracketDefaults, orderType === 'MARKET' ? midPrice(bid, ask) : level, precision, spreadOf(bid, ask), stopAtr);
   // Fixed size for the symbol, or the shares that lose the dollar risk at this stop.
   const steps = sizeRules(useInstrumentDetailsStore((s) => s.details[epic]));
   const { size, sizedByRisk, riskDollars, minSize } = sizeForOrder(settings?.tradeSize ?? 1, sizingRules, brackets.stopDistance, 1, steps);
   const risk = orderRisk(size, brackets.stopDistance, brackets.takeProfitDistance);
   const ticket = {
     epic, direction: side, type: orderType, size, level, sizedByRisk, riskDollars, minSize,
+    stopByAtr: bracketDefaults.stopBy === 'atr',
     ...liveLimits(environment, sizingRules),
     stopDistance: brackets.stopDistance,
     takeProfitDistance: brackets.takeProfitDistance,

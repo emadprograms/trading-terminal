@@ -16,7 +16,9 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useWatchlistStore } from '../store/useWatchlistStore';
 import { StitchingErrorBanner } from './StitchingErrorBanner';
 import { useChartAlerts } from '../hooks/chart/useChartAlerts';
-import { useAlertStore } from '../store/useAlertStore';
+import { timeframeLabel, useAlertStore } from '../store/useAlertStore';
+import { useAtr, useVwap } from '../store/useIndicatorBarsStore';
+import { usePricePrecision } from '../hooks/usePricePrecision';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePriorDay } from '../store/usePriorDayStore';
 import { usePriorDayLines } from '../hooks/chart/usePriorDayLines';
@@ -154,6 +156,16 @@ export default function ChartUnit({
   const priorDay = usePriorDay(data.ticker, showPriorDay);
   usePriorDayLines(priceSeriesRef, showPriorDay ? priorDay : null, chart.isHydrated, chart.pluginVersion);
 
+  const showVwap = useSettingsStore((s) => s.showVwap);
+  const vwap = useVwap(data.ticker, data.timeframe, data.chartData, showVwap);
+  React.useEffect(() => {
+    chart.vwapPluginRef?.current?.setPoints(vwap);
+  }, [vwap, chart.vwapPluginRef, chart.pluginVersion]);
+
+  const showAtr = useSettingsStore((s) => s.showAtr);
+  const atr = useAtr(data.ticker, data.timeframe, showAtr);
+  const pricePrecision = usePricePrecision(data.ticker);
+
   // Report the ticker this chart really shows (tickers[id] || initialTicker) so the
   // Alerts panel targets it; the workspace store alone does not know initialTicker.
   React.useEffect(() => {
@@ -246,6 +258,12 @@ export default function ChartUnit({
         />
 
         
+        {showAtr && atr !== null && (
+          <div className="chart-atr" data-testid="chart-atr" title="Average true range of the last 14 closed candles">
+            ATR {timeframeLabel(data.timeframe)} {atr.toFixed(pricePrecision)}
+          </div>
+        )}
+
         <DrawingLabelMenu
           chartContainerRef={chartContainerRef}
           chartRef={chartRef}

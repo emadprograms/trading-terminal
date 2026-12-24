@@ -30,6 +30,8 @@ export interface OrderTicketInput {
   riskDollars?: number;
   /** The smallest size the risk may buy (with sizedByRisk); 1 when not given. */
   minSize?: number;
+  /** The automatic stop is sized from the ATR, which may still be loading. */
+  stopByAtr?: boolean;
   /** LIVE only: the most shares one order may have (0 or unset: no limit). */
   maxShares?: number;
   /** LIVE only: the most one order may be worth, size x entry price (0 or unset: no limit). */
@@ -70,6 +72,9 @@ export function bracketPrices(input: OrderTicketInput): { stopPrice?: number; ta
   return { stopPrice: stop, targetPrice: target };
 }
 
+const waitingForStop = (input: OrderTicketInput) =>
+  `Waiting for ${input.stopByAtr ? 'the ATR' : 'a price'} to size the stop loss. No order was sent.`;
+
 /** Why the order can't be sent yet, in plain words, or null when it can. */
 export function ticketProblem(input: OrderTicketInput): string | null {
   if (!input.epic) return 'Select a chart to trade its symbol.';
@@ -87,7 +92,7 @@ export function ticketProblem(input: OrderTicketInput): string | null {
   }
   if (input.sizedByRisk && !(input.stopDistance && input.stopDistance > 0)) {
     return input.stopOn
-      ? 'Waiting for a price to size the stop loss. No order was sent.'
+      ? waitingForStop(input)
       : 'Sizing by dollar risk needs a stop loss: turn the stop on. No order was sent.';
   }
   if (input.sizedByRisk && !(input.size > 0)) {
@@ -97,7 +102,7 @@ export function ticketProblem(input: OrderTicketInput): string | null {
   }
   const capProblem = liveCapProblem(input);
   if (capProblem) return capProblem;
-  if (input.stopOn && !(input.stopDistance && input.stopDistance > 0)) return 'Waiting for a price to size the stop loss. No order was sent.';
+  if (input.stopOn && !(input.stopDistance && input.stopDistance > 0)) return waitingForStop(input);
   if (input.targetOn && !(input.takeProfitDistance && input.takeProfitDistance > 0)) return 'Waiting for a price to size the take profit. No order was sent.';
   if (input.guaranteedStop && !(input.stopDistance && input.stopDistance > 0)) return 'A guaranteed stop needs a stop loss.';
   const stopInSpread = stopInsideSpread(input);
@@ -222,7 +227,14 @@ export interface BracketDefaultsInput {
   stopPercent: number;
   /** Take profit as a multiple of the stop distance, e.g. 2. */
   rewardRisk: number;
+  /** Size the automatic stop from the ATR instead of a percent of price. */
+  stopBy?: 'percent' | 'atr';
+  /** With stopBy 'atr': how many ATRs. */
+  atrMultiple?: number;
 }
+
+/** ATRs in an automatic stop until the trader changes it. */
+export const DEFAULT_ATR_MULTIPLE = 1.5;
 
 /** Until the trader changes them: both on, stop 0.5% of price, target 2x the stop. */
 export const DEFAULT_BRACKET_DEFAULTS: BracketDefaultsInput = { startWith: 'both', stopPercent: 0.5, rewardRisk: 2 };
@@ -282,6 +294,10 @@ const roundUpTo = (value: number, decimals: number) => {
  * target keeps the reward at `rewardRisk` times the real risk. A target sits beyond the entry,
  * on the far side of the spread, so it can't trigger at once.
  *
+ * With `stopBy: 'atr'` the same distance is `atrMultiple` x `atr` instead of a percent of the price;
+ * the spread and the target work the same way. While the ATR is not known the distance is 0, and
+ * ticketProblem refuses an order whose stop is on but has no distance.
+ *
  * `refPrice` is the price the order is sized from: the mid for a market order, the level for a
  * working order. `spread` is ask minus bid now (for a working order, the best guess of the
  * spread at the fill). `decimals` rounds the automatic distances to the symbol's price steps.
@@ -292,6 +308,7 @@ export function resolveBrackets(
   refPrice: number | undefined,
   decimals = 5,
   spread = 0,
+  atr?: number,
 ): ResolvedBrackets {
   const defaults = { ...DEFAULT_BRACKET_DEFAULTS, ...defaultsIn };
   const stopOn = isStopOn(settings, defaults.startWith);
@@ -300,9 +317,10 @@ export function resolveBrackets(
   const savedTarget = settings?.takeProfitDistance && settings.takeProfitDistance > 0 ? settings.takeProfitDistance : 0;
   const spreadAllowance = spread > 0 && Number.isFinite(spread) ? spread : 0;
   // Rounded up to a price step after adding the spread, so rounding never pulls the stop back into it.
-  const autoStop = refPrice && refPrice > 0 && defaults.stopPercent > 0
-    ? roundUpTo(roundTo((refPrice * defaults.stopPercent) / 100, decimals) + spreadAllowance, decimals)
-    : 0;
+  const autoBase = defaults.stopBy === 'atr'
+    ? (atr ?? 0) * (defaults.atrMultiple ?? DEFAULT_ATR_MULTIPLE)
+    : refPrice && refPrice > 0 ? (refPrice * defaults.stopPercent) / 100 : 0;
+  const autoStop = autoBase > 0 ? roundUpTo(roundTo(autoBase, decimals) + spreadAllowance, decimals) : 0;
   const stopBasis = savedStop || autoStop;
   const autoTarget = stopBasis > 0 && defaults.rewardRisk > 0 ? roundTo(stopBasis * defaults.rewardRisk, decimals) : 0;
   const stopDistance = stopOn ? stopBasis : 0;

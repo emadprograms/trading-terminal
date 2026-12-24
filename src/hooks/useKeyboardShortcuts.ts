@@ -4,6 +4,8 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { toast } from 'sonner';
+import { stopAtr } from '../store/useIndicatorBarsStore';
+import { getTzForTicker } from '../lib/timezones';
 import { sizeRules } from '../lib/instrumentClass';
 import { useInstrumentDetailsStore } from '../store/useInstrumentDetailsStore';
 import { buildOrderRequest, liveLimits, midPrice, resolveBrackets, sizeForOrder, spreadOf, ticketProblem, ORDER_SENT_TEXT } from '../lib/orderTicket';
@@ -385,6 +387,7 @@ export function useKeyboardShortcuts({
             midPrice(priceData?.bid, priceData?.ask),
             selectPrecision(useInstrumentStore.getState(), ticker, priceData?.bid, priceData?.ask),
             spreadOf(priceData?.bid, priceData?.ask),
+            stopAtr(ticker, getTzForTicker(ticker) === 'America/New_York'),
           );
           const stopMultiplier = e.shiftKey ? 2 : 1;
           const stopDistance = brackets.stopDistance * stopMultiplier;
@@ -414,6 +417,7 @@ export function useKeyboardShortcuts({
             sizedByRisk,
             riskDollars,
             minSize,
+            stopByAtr: useSettingsStore.getState().bracketDefaults?.stopBy === 'atr',
             ...liveLimits(useSessionStore.getState().environment, sizingRules),
           };
           const problem = ticketProblem(ticket);

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { Timeframe } from '../types';
 import { DEFAULT_BRACKET_DEFAULTS, type DefaultBrackets } from '../lib/orderTicket';
 
 export interface OrderSettings {
@@ -25,6 +26,11 @@ export interface BracketDefaults {
   stopPercent: number;
   /** Take profit distance as a multiple of the stop distance (reward to risk), e.g. 2. */
   rewardRisk: number;
+  /** What the automatic stop is sized from: a percent of price (also when unset) or the ATR. */
+  stopBy?: 'percent' | 'atr';
+  /** With stopBy 'atr': the stop is this many times the ATR (14) of `atrTimeframe` candles. */
+  atrMultiple?: number;
+  atrTimeframe?: Timeframe;
 }
 
 export { DEFAULT_BRACKET_DEFAULTS };
@@ -73,6 +79,12 @@ interface SettingsState {
   /** Yesterday's high, low and close lines on every chart, and the gap flag in the watchlist. */
   showPriorDay: boolean;
   setShowPriorDay: (on: boolean) => void;
+  /** The VWAP line on every intraday chart. */
+  showVwap: boolean;
+  setShowVwap: (on: boolean) => void;
+  /** The ATR (14) figure in the corner of every chart. */
+  showAtr: boolean;
+  setShowAtr: (on: boolean) => void;
   sizingRules: SizingRules;
   updateSizingRules: (patch: Partial<SizingRules>) => void;
 }
@@ -121,6 +133,10 @@ export const useSettingsStore = create<SettingsState>()(
       setRightPanelWidth: (width) => set({ rightPanelWidth: clampRightPanelWidth(width) }),
       showPriorDay: true,
       setShowPriorDay: (on) => set({ showPriorDay: on }),
+      showVwap: false,
+      setShowVwap: (on) => set({ showVwap: on }),
+      showAtr: false,
+      setShowAtr: (on) => set({ showAtr: on }),
       sizingRules: DEFAULT_SIZING_RULES,
       updateSizingRules: (patch) => set((state) => ({ sizingRules: { ...DEFAULT_SIZING_RULES, ...state.sizingRules, ...patch } })),
       

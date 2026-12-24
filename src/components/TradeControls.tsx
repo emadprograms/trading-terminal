@@ -6,8 +6,10 @@ import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
 import { SizeEditor } from './SizeEditor';
 import { sizeRules } from '../lib/instrumentClass';
+import { useStopAtr } from '../store/useIndicatorBarsStore';
 import { useInstrumentDetailsStore } from '../store/useInstrumentDetailsStore';
-import { buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, liveLimits, midPrice, orderRisk, resolveBrackets, sizeForOrder, spreadOf, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
+import { timeframeLabel } from '../store/useAlertStore';
+import { buildOrderRequest, DEFAULT_ATR_MULTIPLE, DEFAULT_BRACKET_DEFAULTS, liveLimits, midPrice, orderRisk, resolveBrackets, sizeForOrder, spreadOf, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 import { useSessionStore } from '../store/useSessionStore';
 import { RiskSizeField, riskSummary } from './RiskSizeField';
 
@@ -75,7 +77,8 @@ export function TradeControls({ ticker }: TradeControlsProps) {
     window.addEventListener('keydown', onKey);
     return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey); };
   }, [sizeOpen]);
-  const brackets = resolveBrackets(settings, bracketDefaults, midPrice(bid, ask), precision, spreadOf(bid, ask));
+  const stopAtr = useStopAtr(ticker);
+  const brackets = resolveBrackets(settings, bracketDefaults, midPrice(bid, ask), precision, spreadOf(bid, ask), stopAtr);
   // Fixed size for the symbol, or the shares that lose the dollar risk at this stop.
   const steps = sizeRules(useInstrumentDetailsStore((state) => state.details[ticker]));
   const { size, sizedByRisk, riskDollars, minSize } = sizeForOrder(settings?.tradeSize ?? 1, sizingRules, brackets.stopDistance, 1, steps);
@@ -99,6 +102,7 @@ export function TradeControls({ ticker }: TradeControlsProps) {
       sizedByRisk,
       riskDollars,
       minSize,
+      stopByAtr: bracketDefaults.stopBy === 'atr',
       ...liveLimits(environment, sizingRules),
       stopDistance: brackets.stopDistance,
       takeProfitDistance: brackets.takeProfitDistance,
@@ -134,8 +138,11 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   // Turning the stop off also turns the guaranteed stop off, so it can't come back on unseen.
   const toggleStop = () => updateOrderSettings(ticker, brackets.stopOn ? { stopOn: false, guaranteedStop: false } : { stopOn: true });
   const toggleTarget = () => updateOrderSettings(ticker, { targetOn: !brackets.targetOn });
+  const byAtr = bracketDefaults.stopBy === 'atr';
   const stopHow = brackets.stopAuto
-    ? `${bracketDefaults.stopPercent}% of price${brackets.spreadAllowance > 0 ? ` + spread ${brackets.spreadAllowance.toFixed(precision)}` : ''}, so ${bracketDefaults.stopPercent}% beyond the closing price`
+    ? byAtr
+      ? `${bracketDefaults.atrMultiple ?? DEFAULT_ATR_MULTIPLE} x the ${timeframeLabel(bracketDefaults.atrTimeframe ?? '5min')} ATR${stopAtr ? ` of ${stopAtr.toFixed(precision)}` : ', still loading'}${brackets.spreadAllowance > 0 ? ` + spread ${brackets.spreadAllowance.toFixed(precision)}` : ''}`
+      : `${bracketDefaults.stopPercent}% of price${brackets.spreadAllowance > 0 ? ` + spread ${brackets.spreadAllowance.toFixed(precision)}` : ''}, so ${bracketDefaults.stopPercent}% beyond the closing price`
     : 'points set in the order panel';
   const targetHow = brackets.targetAuto ? `${bracketDefaults.rewardRisk} x the stop` : 'points set in the order panel';
 

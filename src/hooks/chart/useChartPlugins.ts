@@ -5,6 +5,7 @@ import { VolumeProfilePlugin } from '../../lib/VolumeProfilePlugin';
 import { HorizontalRayPlugin } from '../../lib/HorizontalRayPlugin';
 import { RectanglePlugin } from '../../lib/RectanglePlugin';
 import { TradePlugin } from '../../lib/TradePlugin';
+import { VwapPlugin } from '../../lib/VwapPlugin';
 import { BoundaryLinePlugin } from '../../lib/BoundaryLinePlugin';
 import type { RayDrawing, RectDrawing, TickerDrawings, Timeframe } from '../../types';
 
@@ -32,6 +33,7 @@ export function useChartPlugins({
   const rayPluginRef = useRef<HorizontalRayPlugin | null>(null);
   const rectPluginRef = useRef<RectanglePlugin | null>(null);
   const tradePluginRef = useRef<TradePlugin | null>(null);
+  const vwapPluginRef = useRef<VwapPlugin | null>(null);
   const boundaryPluginRef = useRef<BoundaryLinePlugin | null>(null);
 
   const [pluginVersion, setPluginVersion] = useState(0);
@@ -56,6 +58,9 @@ export function useChartPlugins({
     tradePluginRef.current = new TradePlugin();
     series.attachPrimitive(tradePluginRef.current);
     
+    vwapPluginRef.current = new VwapPlugin();
+    series.attachPrimitive(vwapPluginRef.current);
+
     boundaryPluginRef.current = new BoundaryLinePlugin(null);
     series.attachPrimitive(boundaryPluginRef.current);
     
@@ -71,6 +76,7 @@ export function useChartPlugins({
             try { series.detachPrimitive(rayPluginRef.current!); } catch(e) {}
             try { series.detachPrimitive(rectPluginRef.current!); } catch(e) {}
             try { series.detachPrimitive(tradePluginRef.current!); } catch(e) {}
+            try { series.detachPrimitive(vwapPluginRef.current!); } catch(e) {}
             try { series.detachPrimitive(boundaryPluginRef.current!); } catch(e) {}
         }
     };
@@ -114,6 +120,7 @@ export function useChartPlugins({
     rayPluginRef, 
     rectPluginRef, 
     tradePluginRef, 
+    vwapPluginRef,
     updateShadingConfig,
     pluginVersion
   };
