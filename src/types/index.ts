@@ -89,9 +89,14 @@ export interface ActiveTrade {
 
 // --- Drawings ---
 
+/** Names he gives his levels. A ray or a box can carry one of them. */
+export const LEVEL_LABELS = ['OP', 'CPI', 'CZI', 'MAG', 'Zone'] as const;
+export type LevelLabel = typeof LEVEL_LABELS[number];
+
 export interface RayDrawing {
   price: number;
   time: Time;
+  label?: LevelLabel;
 }
 
 export interface RectPoint {
@@ -102,6 +107,7 @@ export interface RectPoint {
 export interface RectDrawing {
   p1: RectPoint;
   p2: RectPoint;
+  label?: LevelLabel;
 }
 
 export interface TickerDrawings {

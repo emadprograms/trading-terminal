@@ -7,6 +7,7 @@ import { ChartHeader } from './ChartHeader';
 import { ChartCanvas } from './ChartCanvas';
 import { TradeControls } from './TradeControls';
 import { DrawingStatus } from './DrawingStatus';
+import { DrawingLabelMenu } from './DrawingLabelMenu';
 import { useWorkspaceStore } from '../store/useWorkspaceStore';
 import type { ChartUnitProps, TickerDrawings } from '../types';
 import type { IChartApi, ISeriesApi } from 'lightweight-charts';
@@ -237,6 +238,15 @@ export default function ChartUnit({
         />
 
         
+        <DrawingLabelMenu
+          chartContainerRef={chartContainerRef}
+          chartRef={chartRef}
+          priceSeriesRef={priceSeriesRef}
+          ticker={data.ticker}
+          drawings={allDrawings[data.ticker] || NO_DRAWINGS}
+          onUpdateDrawings={onUpdateDrawings}
+        />
+
         <DrawingStatus 
           isDrawingMode={keyboard.isDrawingMode}
           drawType={keyboard.drawType}

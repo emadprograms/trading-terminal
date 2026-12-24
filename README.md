@@ -13,7 +13,7 @@ The app is a React single-page application served by Vite. The same local Vite s
 - Keyboard order entry and position management.
 - Watchlists synced with Capital.com, price alerts, trade log and order history.
 - Candle-close alerts: in the Alerts form, set **Fires on** to **Candle close** and the alert only fires when a candle on the chart's timeframe closes past the level. A wick through the level that closes back does not fire.
-- Ray and rectangle drawings, volume profile and session shading.
+- Ray and rectangle drawings, saved across reloads; right-click one to label it OP, CPI, CZI, MAG or Zone. Volume profile and session shading.
 - Regular-hours filtering for US shares and ETFs, with a toggle for extended hours. With extended hours hidden, recent daily candles are built from regular-hours 30-minute bars.
 
 ## Installation
@@ -159,7 +159,7 @@ Playwright specs are separate from `npm test`. A bare `npx playwright test` runs
 | `scripts/` | Vite plugin, routing and request guard that serve `api/` locally |
 | `tests/` | Unit, integration, performance and Playwright tests (more unit tests sit beside source files) |
 
-Historical candles are cached in memory by `src/lib/sync-coordinator.ts` and stitched with live ticks. Settings, workspace, watchlist, alerts and trade state persist in the browser's `localStorage`; drawings do not survive a page reload.
+Historical candles are cached in memory by `src/lib/sync-coordinator.ts` and stitched with live ticks. Settings, workspace, watchlist, alerts, trade state and drawings (`trading-terminal-drawings`) persist in the browser's `localStorage`.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for how the pieces fit together.
 

@@ -19,7 +19,7 @@ export function DrawingStatus({ isDrawingMode, drawType, rectAnchor }: DrawingSt
     }}>
       <span>MODE: {drawType.toUpperCase()}</span>
       <span>{drawType === 'ray' ? 'Click to place ray' : (rectAnchor ? 'Click to finish rectangle' : 'Click to start rectangle')}</span>
-      <span>Alt/Ctrl+J: Ray · Alt/Ctrl+Shift+R: Rect · ESC/DEL</span>
+      <span>Alt/Ctrl+J: Ray · Alt/Ctrl+Shift+R: Rect · ESC/DEL · Right-click: label</span>
     </div>
   );
 }

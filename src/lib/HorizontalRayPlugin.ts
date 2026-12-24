@@ -16,12 +16,19 @@ import { barReader } from './seriesBars';
 export interface HorizontalRay {
     price: number;
     time: Time;
+    /** Level name (OP, CPI, ...) written above the line at its right end. */
+    label?: string;
 }
 
 interface RayPoint {
     x: Coordinate | null;
     y: Coordinate;
+    label?: string;
 }
+
+/** Colour of rays, boxes and their labels. */
+export const DRAWING_COLOR = '#ff9800';
+export const DRAWING_LABEL_FONT = '600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
 interface RayRenderData {
     rays: RayPoint[];
@@ -40,7 +47,7 @@ class HorizontalRayRenderer implements ISeriesPrimitivePaneRenderer {
             if (!this._data || !this._data.rays || this._data.rays.length === 0) return;
 
             ctx.save();
-            ctx.strokeStyle = '#ff9800';
+            ctx.strokeStyle = DRAWING_COLOR;
             ctx.lineWidth = 2; // Made thicker per request
             ctx.setLineDash([6, 4]); // Made dashed per request
             ctx.globalAlpha = 0.9;
@@ -54,6 +61,18 @@ class HorizontalRayRenderer implements ISeriesPrimitivePaneRenderer {
                 ctx.moveTo(ray.x, ray.y);
                 ctx.lineTo(rightEdge, ray.y);
                 ctx.stroke();
+            }
+
+            // Labels sit just above the line, right-aligned near the price scale.
+            ctx.setLineDash([]);
+            ctx.globalAlpha = 1;
+            ctx.font = DRAWING_LABEL_FONT;
+            ctx.fillStyle = DRAWING_COLOR;
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'bottom';
+            for (const ray of this._data.rays) {
+                if (ray.x === null || !ray.label) continue;
+                ctx.fillText(ray.label, rightEdge - 6, ray.y - 3);
             }
 
             ctx.restore();
@@ -136,7 +155,7 @@ export class HorizontalRayPlugin implements ISeriesPrimitive<Time> {
                 x = this._getClosestX(ray.time, timeScale);
             }
 
-            return { x, y } as RayPoint;
+            return { x, y, label: ray.label } as RayPoint;
         }).filter((r): r is RayPoint => r !== null);
 
         return {
