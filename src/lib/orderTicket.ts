@@ -28,6 +28,8 @@ export interface OrderTicketInput {
   sizedByRisk?: boolean;
   /** The dollar risk the size came from (with sizedByRisk). */
   riskDollars?: number;
+  /** The smallest size the risk may buy (with sizedByRisk); 1 when not given. */
+  minSize?: number;
   /** LIVE only: the most shares one order may have (0 or unset: no limit). */
   maxShares?: number;
   /** LIVE only: the most one order may be worth, size x entry price (0 or unset: no limit). */
@@ -89,7 +91,9 @@ export function ticketProblem(input: OrderTicketInput): string | null {
       : 'Sizing by dollar risk needs a stop loss: turn the stop on. No order was sent.';
   }
   if (input.sizedByRisk && !(input.size > 0)) {
-    return 'Your dollar risk is less than one share with this stop. No order was sent.';
+    return input.minSize && input.minSize !== 1
+      ? `Your dollar risk is less than the smallest size (${input.minSize}) with this stop. No order was sent.`
+      : 'Your dollar risk is less than one share with this stop. No order was sent.';
   }
   const capProblem = liveCapProblem(input);
   if (capProblem) return capProblem;
@@ -116,15 +120,23 @@ export function liveCapProblem(input: Pick<OrderTicketInput, 'size' | 'maxShares
   return null;
 }
 
+/** Whole units, unless the market takes smaller sizes (see instrumentClass.sizeRules). */
+export interface SizeSteps {
+  min: number;
+  step: number;
+}
+const WHOLE_UNITS: SizeSteps = { min: 1, step: 1 };
+
 /**
- * Shares for a dollar risk: the risk divided by the stop distance (the loss per share if the
- * stop is hit), rounded down to whole shares so the loss never goes over the risk.
- * 0 when there is no stop or the risk buys less than one share.
+ * Size for a dollar risk: the risk divided by the stop distance (the loss per share if the
+ * stop is hit), rounded down to the market's size step (whole shares for stocks) so the loss
+ * never goes over the risk. 0 when there is no stop or the risk buys less than the smallest size.
  */
-export function sizeFromRisk(riskDollars: number, stopDistance: number): number {
-  if (!(riskDollars > 0) || !(stopDistance > 0)) return 0;
-  // The nudge keeps float noise (50 / 0.5 = 99.99999) from losing a share.
-  return Math.max(0, Math.floor(riskDollars / stopDistance + 1e-9));
+export function sizeFromRisk(riskDollars: number, stopDistance: number, { min, step }: SizeSteps = WHOLE_UNITS): number {
+  if (!(riskDollars > 0) || !(stopDistance > 0) || !(step > 0)) return 0;
+  // The nudge keeps float noise (50 / 0.5 = 99.99999) from losing a step.
+  const size = parseFloat((Math.floor(riskDollars / stopDistance / step + 1e-9) * step).toFixed(8));
+  return size >= min - 1e-9 ? size : 0;
 }
 
 /** Dollars lost at the stop, dollars made at the target, and reward to risk, for one order. */
@@ -330,17 +342,19 @@ export interface SizingInput {
 
 /**
  * The size an order sends: the fixed size saved for the symbol, or, when sizing by dollar risk,
- * the shares that lose `riskDollars` at the stop. `fraction` is 0.5 for the half-size hotkeys.
+ * the size that loses `riskDollars` at the stop. `fraction` is 0.5 for the half-size hotkeys.
+ * `steps` are the market's size steps.
  */
 export function sizeForOrder(
   fixedSize: number,
   rules: Partial<SizingInput> | undefined,
   stopDistance: number,
   fraction = 1,
-): { size: number; sizedByRisk: boolean; riskDollars?: number } {
+  steps: SizeSteps = WHOLE_UNITS,
+): { size: number; sizedByRisk: boolean; riskDollars?: number; minSize?: number } {
   if (rules?.byRisk) {
     const riskDollars = (rules.riskDollars ?? 0) * fraction;
-    return { size: sizeFromRisk(riskDollars, stopDistance), sizedByRisk: true, riskDollars };
+    return { size: sizeFromRisk(riskDollars, stopDistance, steps), sizedByRisk: true, riskDollars, ...(steps.min !== 1 ? { minSize: steps.min } : {}) };
   }
   return { size: fixedSize * fraction, sizedByRisk: false };
 }

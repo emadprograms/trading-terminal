@@ -5,6 +5,8 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
 import { SizeEditor } from './SizeEditor';
+import { sizeRules } from '../lib/instrumentClass';
+import { useInstrumentDetailsStore } from '../store/useInstrumentDetailsStore';
 import { buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, liveLimits, midPrice, orderRisk, resolveBrackets, sizeForOrder, spreadOf, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 import { useSessionStore } from '../store/useSessionStore';
 import { RiskSizeField, riskSummary } from './RiskSizeField';
@@ -75,7 +77,8 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   }, [sizeOpen]);
   const brackets = resolveBrackets(settings, bracketDefaults, midPrice(bid, ask), precision, spreadOf(bid, ask));
   // Fixed size for the symbol, or the shares that lose the dollar risk at this stop.
-  const { size, sizedByRisk, riskDollars } = sizeForOrder(settings?.tradeSize ?? 1, sizingRules, brackets.stopDistance);
+  const steps = sizeRules(useInstrumentDetailsStore((state) => state.details[ticker]));
+  const { size, sizedByRisk, riskDollars, minSize } = sizeForOrder(settings?.tradeSize ?? 1, sizingRules, brackets.stopDistance, 1, steps);
   const risk = orderRisk(size, brackets.stopDistance, brackets.takeProfitDistance);
 
   const handleOrder = (direction: Side) => {
@@ -95,6 +98,7 @@ export function TradeControls({ ticker }: TradeControlsProps) {
       size,
       sizedByRisk,
       riskDollars,
+      minSize,
       ...liveLimits(environment, sizingRules),
       stopDistance: brackets.stopDistance,
       takeProfitDistance: brackets.takeProfitDistance,
@@ -201,7 +205,7 @@ export function TradeControls({ ticker }: TradeControlsProps) {
           <div className="trade-size-menu" role="dialog" aria-label={`Order size for ${ticker}`}>
             <div className="order-field">
               {sizingRules.byRisk ? (
-                <RiskSizeField inputId={`chart-risk-${ticker}`} size={size} />
+                <RiskSizeField inputId={`chart-risk-${ticker}`} size={size} minSize={minSize} />
               ) : (
                 <>
                   <label htmlFor={`chart-size-${ticker}`}>Size</label>

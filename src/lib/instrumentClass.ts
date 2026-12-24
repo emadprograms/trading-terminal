@@ -16,6 +16,22 @@ export interface InstrumentDetails {
   currency?: string;
   /** `instrument.openingHours`: per weekday "HH:MM - HH:MM" intervals, plus `zone`. */
   openingHours?: Record<string, unknown>;
+  /** `dealingRules.minDealSize`: the smallest order the broker takes. */
+  minSize?: number;
+  /** `dealingRules.minSizeIncrement`: order sizes go up in these steps. */
+  sizeStep?: number;
+}
+
+/**
+ * The steps a size worked out from a dollar risk may take. US shares stay in whole shares.
+ * Anything else (crypto, forex, indices) follows the broker's smallest size and step, so a
+ * $50 risk on BTC gives 0.02 and not 0. Whole units while the broker's rules are not known.
+ */
+export function sizeRules(details: InstrumentDetails | undefined): { min: number; step: number } {
+  if (!details || EQUITY_TYPES.has(details.type?.toUpperCase() ?? '')) return { min: 1, step: 1 };
+  const step = details.sizeStep || details.minSize;
+  if (!step) return { min: 1, step: 1 };
+  return { min: details.minSize || step, step };
 }
 
 /** Capital.com lists ETFs under SHARES; ETF is accepted in case it is ever told apart. */

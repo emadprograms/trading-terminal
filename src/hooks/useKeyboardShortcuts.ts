@@ -4,6 +4,8 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePriceStore } from '../store/usePriceStore';
 import { toast } from 'sonner';
+import { sizeRules } from '../lib/instrumentClass';
+import { useInstrumentDetailsStore } from '../store/useInstrumentDetailsStore';
 import { buildOrderRequest, liveLimits, midPrice, resolveBrackets, sizeForOrder, spreadOf, ticketProblem, ORDER_SENT_TEXT } from '../lib/orderTicket';
 import { useSessionStore } from '../store/useSessionStore';
 import { useInstrumentStore, selectPrecision } from '../store/useInstrumentStore';
@@ -387,7 +389,8 @@ export function useKeyboardShortcuts({
           const stopMultiplier = e.shiftKey ? 2 : 1;
           const stopDistance = brackets.stopDistance * stopMultiplier;
           // Fixed size, or shares for the dollar risk at this stop (the wider Shift stop gives fewer).
-          const { size, sizedByRisk, riskDollars } = sizeForOrder(settings.tradeSize, sizingRules, stopDistance, isFullSize ? 1 : 0.5);
+          const steps = sizeRules(useInstrumentDetailsStore.getState().details[ticker]);
+          const { size, sizedByRisk, riskDollars, minSize } = sizeForOrder(settings.tradeSize, sizingRules, stopDistance, isFullSize ? 1 : 0.5, steps);
 
           if (size <= 0 && !sizedByRisk) {
             toast.error('Invalid trade size');
@@ -410,6 +413,7 @@ export function useKeyboardShortcuts({
             quoteReceivedAt: priceData?.receivedAt,
             sizedByRisk,
             riskDollars,
+            minSize,
             ...liveLimits(useSessionStore.getState().environment, sizingRules),
           };
           const problem = ticketProblem(ticket);

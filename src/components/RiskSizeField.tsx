@@ -11,7 +11,7 @@ export function riskSummary(r: { risk: number; reward: number; rr: number }): st
  * The dollar risk per trade (shared by every symbol) and the shares it gives on this chart.
  * Shown in place of the size controls while sizing by dollar risk is on (Settings > Orders).
  */
-export function RiskSizeField({ inputId, size }: { inputId: string; size: number }) {
+export function RiskSizeField({ inputId, size, minSize = 1 }: { inputId: string; size: number; minSize?: number }) {
   const riskDollars = useSettingsStore((s) => s.sizingRules?.riskDollars ?? 0);
   const update = useSettingsStore((s) => s.updateSizingRules);
   return (
@@ -27,7 +27,9 @@ export function RiskSizeField({ inputId, size }: { inputId: string; size: number
         onChange={(e) => update({ riskDollars: Math.max(0, Number(e.target.value) || 0) })}
       />
       <small className="order-hint" data-testid="risk-size-shares">
-        {size > 0 ? `= ${size} shares at this stop` : 'Needs a stop loss and a risk of at least one share'}
+        {size > 0
+          ? `= ${size} ${minSize === 1 ? 'shares' : 'units'} at this stop`
+          : `Needs a stop loss and a risk of at least ${minSize === 1 ? 'one share' : `the smallest size, ${minSize}`}`}
       </small>
     </>
   );

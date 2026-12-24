@@ -20,6 +20,16 @@ export interface MarketDetails {
 const isPositive = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0;
 
+/** The broker's smallest order and size step (`dealingRules`), when it gives them. */
+function dealSizes(rules: any): Pick<InstrumentDetails, 'minSize' | 'sizeStep'> {
+  const minSize = Number(rules?.minDealSize?.value);
+  const sizeStep = Number(rules?.minSizeIncrement?.value);
+  return {
+    ...(isPositive(minSize) ? { minSize } : {}),
+    ...(isPositive(sizeStep) ? { sizeStep } : {}),
+  };
+}
+
 /**
  * Market Data Client for Capital.com
  */
@@ -118,6 +128,7 @@ export const marketApi = {
         type: typeof type === 'string' ? type : undefined,
         currency: typeof currency === 'string' && currency ? currency : undefined,
         openingHours: openingHours && typeof openingHours === 'object' ? openingHours : undefined,
+        ...dealSizes(entry?.dealingRules),
       };
     }
     return result;

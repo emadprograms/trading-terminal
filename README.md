@@ -112,7 +112,7 @@ These place market orders using the ticker's configured order size, stop distanc
 | `Alt + A` | Sell, full size |
 | `Alt + S` | Sell, half size |
 
-Adding `Shift` to any of these doubles the configured stop distance. With **Settings > Orders > Order size > Dollar risk**, the size is the risk divided by the stop distance (rounded down to whole shares; half size uses half the risk), so a doubled stop gives half the shares. On LIVE, an order over the **LIVE limits per order** (max shares, max value) is refused. If the typed character does not match the key's QWERTY position (for example on an AZERTY layout), no order is placed and a warning is shown.
+Adding `Shift` to any of these doubles the configured stop distance. With **Settings > Orders > Order size > Dollar risk**, the size is the risk divided by the stop distance (rounded down to whole shares, or to the broker's size step for crypto, forex and indices; half size uses half the risk), so a doubled stop gives half the shares. On LIVE, an order over the **LIVE limits per order** (max shares, max value) is refused. If the typed character does not match the key's QWERTY position (for example on an AZERTY layout), no order is placed and a warning is shown.
 
 ### Position management
 

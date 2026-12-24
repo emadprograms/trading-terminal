@@ -7,6 +7,8 @@ import { useTradeStore } from '../store/useTradeStore';
 import { useSettingsStore } from '../store/useSettingsStore';
 import { usePricePrecision } from '../hooks/usePricePrecision';
 import { useSelectedChartEpic } from '../hooks/useSelectedChartEpic';
+import { sizeRules } from '../lib/instrumentClass';
+import { useInstrumentDetailsStore } from '../store/useInstrumentDetailsStore';
 import { bracketPrices, buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, liveLimits, midPrice, orderRisk, resolveBrackets, sizeForOrder, spreadOf, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 import { useSessionStore } from '../store/useSessionStore';
 import { RiskSizeField, riskSummary } from './RiskSizeField';
@@ -87,10 +89,11 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
   // Same rule as the chart's buttons: a market order is sized from the mid, a working order from its level.
   const brackets = resolveBrackets(settings, bracketDefaults, orderType === 'MARKET' ? midPrice(bid, ask) : level, precision, spreadOf(bid, ask));
   // Fixed size for the symbol, or the shares that lose the dollar risk at this stop.
-  const { size, sizedByRisk, riskDollars } = sizeForOrder(settings?.tradeSize ?? 1, sizingRules, brackets.stopDistance);
+  const steps = sizeRules(useInstrumentDetailsStore((s) => s.details[epic]));
+  const { size, sizedByRisk, riskDollars, minSize } = sizeForOrder(settings?.tradeSize ?? 1, sizingRules, brackets.stopDistance, 1, steps);
   const risk = orderRisk(size, brackets.stopDistance, brackets.takeProfitDistance);
   const ticket = {
-    epic, direction: side, type: orderType, size, level, sizedByRisk, riskDollars,
+    epic, direction: side, type: orderType, size, level, sizedByRisk, riskDollars, minSize,
     ...liveLimits(environment, sizingRules),
     stopDistance: brackets.stopDistance,
     takeProfitDistance: brackets.takeProfitDistance,
@@ -180,7 +183,7 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
 
         <div className="order-field">
           {sizingRules?.byRisk ? (
-            <RiskSizeField inputId="order-risk" size={size} />
+            <RiskSizeField inputId="order-risk" size={size} minSize={minSize} />
           ) : (
             <>
               <label htmlFor="order-size">Size</label>
