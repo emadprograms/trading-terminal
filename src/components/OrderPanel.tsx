@@ -10,7 +10,7 @@ import { useSelectedChartEpic } from '../hooks/useSelectedChartEpic';
 import { sizeRules } from '../lib/instrumentClass';
 import { useStopAtr } from '../store/useIndicatorBarsStore';
 import { useInstrumentDetailsStore } from '../store/useInstrumentDetailsStore';
-import { bracketPrices, buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, liveLimits, midPrice, orderRisk, resolveBrackets, sizeForOrder, spreadOf, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
+import { DEFAULT_ATR_MULTIPLE, bracketPrices, buildOrderRequest, DEFAULT_BRACKET_DEFAULTS, liveLimits, midPrice, orderRisk, resolveBrackets, sizeForOrder, spreadOf, submitLabel, ticketProblem, ORDER_SENT_TEXT, ONE_CLICK_GUARD_MS, type Side } from '../lib/orderTicket';
 import { useSessionStore } from '../store/useSessionStore';
 import { RiskSizeField, riskSummary } from './RiskSizeField';
 import type { OrderType, Position } from '../types/trade';
@@ -107,6 +107,8 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
   };
   const problem = ticketProblem(ticket);
   const { stopPrice, targetPrice } = bracketPrices(ticket);
+  /** What the automatic stop is sized from, e.g. "0.5%" or "1.5x ATR". */
+  const autoStop = bracketDefaults.stopBy === 'atr' ? `${bracketDefaults.atrMultiple ?? DEFAULT_ATR_MULTIPLE}x ATR` : `${bracketDefaults.stopPercent}%`;
 
   const chooseType = (type: OrderType) => {
     setOrderType(type);
@@ -203,14 +205,14 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
               {brackets.stopOn ? 'On' : 'Off'}
             </label>
           </div>
-          <input id="order-stop" type="number" min={0} placeholder={brackets.stopOn ? `Auto ${bracketDefaults.stopPercent}%` : 'Off'} value={numberField(savedStop)} onChange={(e) => {
+          <input id="order-stop" type="number" min={0} placeholder={brackets.stopOn ? `Auto ${autoStop}` : 'Off'} value={numberField(savedStop)} onChange={(e) => {
             const next = Number(e.target.value) || 0;
             // Typing points switches a stop that was turned off back on.
             if (next > 0) { save(brackets.stopOn ? { stopDistance: next } : { stopDistance: next, stopOn: true }); return; }
             // Cleared: the stop stays as its toggle says, sized by the automatic rule (settings menu).
             save({ stopDistance: 0 });
           }} />
-          {stopPrice !== undefined && <small className="order-hint loss">Stop at {stopPrice.toFixed(precision)}{brackets.stopAuto ? ` (auto ${bracketDefaults.stopPercent}%${brackets.spreadAllowance > 0 ? ` + spread ${brackets.spreadAllowance.toFixed(precision)}` : ''})` : ''}</small>}
+          {stopPrice !== undefined && <small className="order-hint loss">Stop at {stopPrice.toFixed(precision)}{brackets.stopAuto ? ` (auto ${autoStop}${brackets.spreadAllowance > 0 ? ` + spread ${brackets.spreadAllowance.toFixed(precision)}` : ''})` : ''}</small>}
         </div>
 
         <div className="order-field">

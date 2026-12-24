@@ -147,7 +147,7 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   const targetHow = brackets.targetAuto ? `${bracketDefaults.rewardRisk} x the stop` : 'points set in the order panel';
 
   return (
-    <div className={`trade-controls ${isExecuting ? 'is-executing' : ''}`}>
+    <div className={`trade-controls ${isExecuting ? 'is-executing' : ''} ${String(size).length > 3 ? 'has-long-size' : ''}`}>
       <div className="trade-brackets" role="group" aria-label="SL and TP toggles">
         <button
           type="button"

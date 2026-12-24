@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { phoneSettings, sendToPhone, showOnMac } from '../../scripts/alert-notify';
 import { START_DELAY_MS, startAlertWatcher } from '../../scripts/alert-watcher';
-import { isOpenOnThisMac, notePage, PAGE_OPEN_MS } from '../../scripts/open-pages';
+import { isOpenOnThisMac, notePage, notePageClosed, PAGE_OPEN_MS } from '../../scripts/open-pages';
 import { StateStore } from '../../scripts/state-store';
 import { useInstrumentDetailsStore } from '../../src/store/useInstrumentDetailsStore';
 
@@ -243,5 +243,19 @@ describe('where a fired alert goes', () => {
     notePage({ socket: { remoteAddress: '100.70.0.1', localAddress: '100.70.0.1' } } as any, now);
     expect(isOpenOnThisMac(now)).toBe(true);
     expect(isOpenOnThisMac(now + PAGE_OPEN_MS + 1)).toBe(false);
+  });
+
+  it('counts a closed page as closed at once, unless another one is open', () => {
+    const now = Date.now() + 10 * PAGE_OPEN_MS;
+    const here = { socket: { remoteAddress: '127.0.0.1', localAddress: '127.0.0.1' } } as any;
+    const elsewhere = { socket: { remoteAddress: '100.70.0.9', localAddress: '100.70.0.1' } } as any;
+    notePage(here, now, 'a');
+    notePage(here, now, 'b');
+    notePageClosed(here, 'a');
+    expect(isOpenOnThisMac(now)).toBe(true);
+    notePageClosed(elsewhere, 'b'); // another device cannot close a page here
+    expect(isOpenOnThisMac(now)).toBe(true);
+    notePageClosed(here, 'b');
+    expect(isOpenOnThisMac(now)).toBe(false);
   });
 });

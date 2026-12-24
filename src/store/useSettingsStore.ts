@@ -31,7 +31,12 @@ export interface BracketDefaults {
   /** With stopBy 'atr': the stop is this many times the ATR (14) of `atrTimeframe` candles. */
   atrMultiple?: number;
   atrTimeframe?: Timeframe;
+  /** Move a stop to the entry by itself once the trade is up `breakevenAtR` times its risk. Unset is off. */
+  autoBreakeven?: boolean;
+  breakevenAtR?: number;
 }
+
+export const DEFAULT_BREAKEVEN_AT_R = 1;
 
 export { DEFAULT_BRACKET_DEFAULTS };
 

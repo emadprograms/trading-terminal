@@ -10,6 +10,8 @@ The app is a React single-page application served by Vite. The same local Vite s
 - Market, limit and stop orders with stop distance and guaranteed stop settings per ticker.
 - Drag a limit or stop order's line on the chart to move it to a new price. Its stop loss and take profit keep their distance and move with it.
 - Stop to breakeven: press `Alt + B`, or click **BE** on a position's tag on the chart, to move its stop loss to the entry price. It only moves once price is past the entry.
+- Automatic breakeven (**Settings > Orders**, off by default): once a trade is up a set number of times the risk of its first stop, its stop moves to the entry price by itself, once per trade, while the terminal is open.
+- A limit or stop price on the wrong side of the market (a buy limit above it, for example) is refused before it is sent.
 - Keyboard order entry and position management.
 - Watchlists synced with Capital.com, price alerts, trade log and order history.
 - Alerts with the page closed: while the server runs and the Mac is awake, it watches the active alerts itself. See [Alerts with the page closed](#alerts-with-the-page-closed).
@@ -117,7 +119,7 @@ Settings, order sizes, chart layout, theme, drawings, alerts, the trade journal 
 
 While `npm run dev` or `npm start` is running and the Mac is awake, the server follows the prices of your active alerts over its own read-only DEMO login and judges them by the same rules as the page (prices are Capital.com's DEMO prices, also when you trade LIVE). At most 40 symbols are followed.
 
-A fired alert is marked as fired on every device, and shown as a macOS notification when the terminal is not open in a browser on the Mac. To get it on your phone as well, install the ntfy app, subscribe to a long random topic name and set the same name as `ALERT_NTFY_TOPIC` in `.env.local`. The text of the alert then passes through the ntfy server, and anyone who knows the topic can read it. Nothing is sent to a phone without that setting.
+A fired alert is marked as fired on every device, and shown as a macOS notification when the terminal is not open in a browser on the Mac. That starts as soon as the last page is closed; after a browser crash it takes up to 90 seconds. To get it on your phone as well, install the ntfy app, subscribe to a long random topic name and set the same name as `ALERT_NTFY_TOPIC` in `.env.local`. The text of the alert then passes through the ntfy server, and anyone who knows the topic can read it. Nothing is sent to a phone without that setting.
 
 ## Screen Layout
 

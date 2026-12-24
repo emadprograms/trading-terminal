@@ -872,16 +872,18 @@ body {
 .market-session.session-overnight { --session-color: #7e8db8; }
 .market-session.session-closed { --session-color: #5f6670; }
 
-/* The session's name is hidden until hover or focus, then shows at once to the left of the dot.
-   It floats beside the dot inside the bar, so the clock never moves. */
+/* The session's name is hidden until hover or focus, then shows at once to the right of the dot, over
+   the clock, which never moves. There is less room on the left: a long name ("closes early at 1 PM
+   New York time") was cut off there. */
 .market-session-label {
   position: absolute;
-  right: 100%;
+  left: 100%;
+  z-index: 1;
   top: 50%;
   transform: translateY(-50%);
   padding: 2px 6px;
   border-radius: 4px;
-  background: rgba(20, 20, 20, 0.95);
+  background: rgb(20, 20, 20);
   border: 1px solid var(--border-color);
   white-space: nowrap;
   font-size: 0.72rem;
@@ -1736,6 +1738,8 @@ select:focus, input:focus {
   .trade-bracket { min-width: 0; padding: 1px 4px; }
   .trade-btn { min-width: 0; }
   .trade-size { min-width: 24px; padding: 0 5px; }
+  /* A size such as 0.0001 takes the room of the TP / SL distances, so they shorten sooner. */
+  .has-long-size .trade-bracket.is-on { box-sizing: border-box; width: calc(2ch + 8px); overflow: hidden; text-align: left; }
 }
 
 @container chart-card (max-width: 500px) {
@@ -1744,12 +1748,19 @@ select:focus, input:focus {
   .trade-btn { min-width: 0; padding: 0 6px; }
   .trade-btn.sell, .trade-btn.buy { padding: 0 6px; }
   .trade-btn-price { font-size: 0.72rem; }
+  .has-long-size .trade-btn.sell, .has-long-size .trade-btn.buy { padding: 0 4px; }
+  .has-long-size .trade-btn-price { font-size: 0.66rem; }
+  .has-long-size .trade-size { padding: 0 2px; font-size: 0.68rem; }
 }
 
 /* TP and SL without their distance: it stays in the tooltip and the order panel. */
 @container chart-card (max-width: 440px) {
   /* Room for two letters: the cut falls in the space after them. "No SL" is never cut. */
   .trade-bracket.is-on { box-sizing: border-box; width: calc(2ch + 8px); overflow: hidden; text-align: left; }
+  /* Room for "No SL" in full beside a long size. */
+  .trade-controls.has-long-size { gap: 2px; }
+  .has-long-size .trade-bracket { padding: 1px 2px; letter-spacing: 0; }
+  .has-long-size .trade-bracket.is-on { width: calc(2ch + 4px); }
 }
 
 @container chart-card (max-width: 390px) {

@@ -94,6 +94,15 @@ describe('chart header stays on one line', () => {
     expect(declarations('.trade-bracket', blocks[440])).toHaveLength(0);
   });
 
+  it('gives a long size such as 0.0001 its room, so TP / SL stays off the gear', () => {
+    const blocks = containerBlocks();
+    expect(declarations('.has-long-size .trade-bracket.is-on', blocks[580])[0].overflow).toBe('hidden');
+    expect(declarations('.has-long-size .trade-size', blocks[500])[0]['font-size']).toBe('0.68rem');
+    expect(declarations('.trade-controls.has-long-size', blocks[440])[0].gap).toBe('2px');
+    // The "No SL" warning is made tighter, never cut.
+    expect(declarations('.has-long-size .trade-bracket', blocks[440])[0].overflow).toBeUndefined();
+  });
+
   it('never hides the symbol, the timeframe, the prices or the maximize button', () => {
     for (const block of Object.values(containerBlocks())) {
       for (const sel of ['.header-ticker', '.trade-btn-price', '.trade-btn', '.btn-icon', '.chart-header .btn-icon', '.chart-header .custom-select']) {

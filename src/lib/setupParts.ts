@@ -111,6 +111,8 @@ export function setupParts(): SetupPart[] {
 }
 
 const REQUEST_TIMEOUT_MS = 10_000;
+/** Tells this page from another tab. (crypto.randomUUID is missing on a plain http:// address.) */
+const PAGE_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 async function call(method: string, query: string, body?: object, options: { signal?: AbortSignal; keepalive?: boolean } = {}): Promise<Response> {
   return fetch(`/api/state${query}`, {
@@ -126,7 +128,7 @@ const refused = (res: Response) => new Error(`/api/state answered ${res.status}`
 
 export const macSetupApi: SetupApi = {
   async read(since, signal) {
-    const res = await call('GET', `?since=${since}`, undefined, { signal });
+    const res = await call('GET', `?since=${since}&page=${PAGE_ID}`, undefined, { signal });
     if (!res.ok) throw refused(res);
     const body = await res.json() as RemoteState;
     if (typeof body?.id !== 'string' || typeof body.rev !== 'number' || typeof body.entries !== 'object' || !body.entries) throw new Error('/api/state answered something else');
@@ -141,5 +143,8 @@ export const macSetupApi: SetupApi = {
   async keepBrowserCopy(copy) {
     const res = await call('POST', '', { browserCopy: copy });
     if (!res.ok) throw refused(res);
+  },
+  async pageClosed() {
+    await call('POST', '', { pageClosed: PAGE_ID }, { keepalive: true });
   },
 };

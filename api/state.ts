@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { isStateKey, sharedStateStore } from '../scripts/state-store.js';
-import { notePage } from '../scripts/open-pages.js';
+import { notePage, notePageClosed } from '../scripts/open-pages.js';
 import { sendJson } from './_security.js';
 
 /**
@@ -10,6 +10,7 @@ import { sendJson } from './_security.js';
  *   GET  /api/state?since=<rev>            the parts changed after <rev>
  *   PUT  /api/state  {key, baseRev, value} save one part; 409 with the current one if it moved on
  *   POST /api/state  {browserCopy}         keep a copy of what a browser had before
+ *   POST /api/state  {pageClosed: <page>}  a page was closed, so alerts have to reach the Mac itself
  *
  * Writing needs a JSON content type, which a web page on another site cannot send without the
  * browser asking this server first (and it never agrees), on top of the Host and Origin check
@@ -51,8 +52,9 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const store = sharedStateStore();
 
   if (req.method === 'GET') {
-    notePage(req);
-    const since = Number(new URL(req.url ?? '/', 'http://localhost').searchParams.get('since') ?? 0);
+    const query = new URL(req.url ?? '/', 'http://localhost').searchParams;
+    notePage(req, Date.now(), (query.get('page') ?? '').slice(0, 64));
+    const since = Number(query.get('since') ?? 0);
     sendJson(res, 200, store.read(Number.isSafeInteger(since) && since > 0 ? since : 0));
     return;
   }
@@ -74,6 +76,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   if (req.method === 'POST') {
     const body = await readJson(req, res);
     if (!body) return;
+    if (typeof body.pageClosed === 'string') {
+      notePageClosed(req, body.pageClosed.slice(0, 64));
+      sendJson(res, 200, { noted: true });
+      return;
+    }
     const copy = body.browserCopy;
     if (!isObject(copy) || !Object.keys(copy).every(isStateKey)) {
       sendJson(res, 400, { errorCode: 'STATE_BAD_REQUEST', developerMessage: 'browserCopy is missing or holds unknown parts.' });

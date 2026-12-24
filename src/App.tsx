@@ -22,6 +22,7 @@ import { AlertToast } from './components/AlertToast';
 import { RightDock } from './components/RightDock';
 import { FeedWarning } from './components/FeedWarning';
 import { startJournal } from './store/useJournalStore';
+import { useAutoBreakeven } from './hooks/useAutoBreakeven';
 import { useDailyLossLimit } from './hooks/useDailyLossLimit';
 
 export default function App() {
@@ -69,6 +70,7 @@ export default function App() {
   }, [isAuthenticated, isLoggingIn, login]);
 
   useDailyLossLimit();
+  useAutoBreakeven();
   useEffect(() => startJournal(), []);
 
   const {

@@ -213,4 +213,15 @@ describe('setup shared through the Mac', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(m.value('settings').color).toBe('pink');
   });
+
+  it('says when the page closes, so alerts reach the Mac at once', async () => {
+    const m = mac();
+    const pageClosed = vi.fn(async () => {});
+    m.api.pageClosed = pageClosed;
+    await browser(m).open();
+    await settle();
+    expect(pageClosed).not.toHaveBeenCalled();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(pageClosed).toHaveBeenCalledTimes(1);
+  });
 });

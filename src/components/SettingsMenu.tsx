@@ -10,6 +10,7 @@ import { DEFAULT_ATR_MULTIPLE, DEFAULT_BRACKET_DEFAULTS, type DefaultBrackets } 
 import { CLOCK_TIME_ZONES } from '../lib/clockTimeZones';
 import { EnvToggle } from './EnvToggle';
 import { AccountSelector } from './AccountSelector';
+import { AutoBreakevenSetting } from './AutoBreakevenSetting';
 import { DailyLossSetting } from './DailyLossSetting';
 
 const START_WITH: { value: DefaultBrackets; label: string }[] = [
@@ -249,6 +250,7 @@ export const SettingsMenu: React.FC<SettingsMenuProps> = ({ login, isLoggingIn }
                 Points typed for a symbol in the order panel are used instead.
               </p>
             </div>
+            <AutoBreakevenSetting />
             <div className="settings-group" role="group" aria-labelledby="settings-sizing">
               <span className="settings-group-title" id="settings-sizing">Order size</span>
               <div className="settings-seg" role="radiogroup" aria-labelledby="settings-sizing">

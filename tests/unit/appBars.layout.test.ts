@@ -94,7 +94,7 @@ describe('the bottom bar stays on one line', () => {
     expect(merged('.bottom-bar').overflow).toBe('hidden');
     const hidden = merged('.market-session-label');
     expect(hidden.opacity).toBe('0');
-    expect(hidden.right).toBe('100%');
+    expect(hidden.left).toBe('100%');
     expect(hidden.top).toBe('50%');
     const shown = merged('.market-session:hover .market-session-label');
     expect(shown.opacity).toBe('1');

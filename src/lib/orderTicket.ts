@@ -80,6 +80,8 @@ export function ticketProblem(input: OrderTicketInput): string | null {
   if (!input.epic) return 'Select a chart to trade its symbol.';
   if (!input.sizedByRisk && !(input.size > 0)) return 'Set a size above 0.';
   if (input.type !== 'MARKET' && !(input.level && input.level > 0)) return 'Set a price for the order.';
+  const wrongSide = levelOnWrongSide(input);
+  if (wrongSide) return wrongSide;
   if (input.type === 'MARKET' && entryPrice(input) === undefined) return 'Waiting for a live price.';
   if (input.type === 'MARKET' && input.quoteReceivedAt !== undefined) {
     const age = (input.now ?? Date.now()) - input.quoteReceivedAt;
@@ -108,6 +110,24 @@ export function ticketProblem(input: OrderTicketInput): string | null {
   const stopInSpread = stopInsideSpread(input);
   if (stopInSpread) return stopInSpread;
   return null;
+}
+
+/**
+ * Why a limit or stop order's price is on the wrong side of the market, or null. A buy limit and a
+ * sell stop wait below the price, a sell limit and a buy stop above it. On the other side the order
+ * could not rest: it is usually a typing mistake (400000 for 40000) or the wrong order type.
+ * A price equal to the market passes, and so does any price while no recent quote is known.
+ */
+export function levelOnWrongSide(input: Pick<OrderTicketInput, 'direction' | 'type' | 'level' | 'bid' | 'ask' | 'quoteReceivedAt' | 'now'>): string | null {
+  const { direction, type, level } = input;
+  if (type === 'MARKET' || !level) return null;
+  if (input.quoteReceivedAt !== undefined && (input.now ?? Date.now()) - input.quoteReceivedAt > STALE_QUOTE_MS) return null;
+  const market = direction === 'BUY' ? input.ask : input.bid;
+  if (!market || !(market > 0)) return null;
+  const waitsBelow = (direction === 'BUY') === (type === 'LIMIT');
+  if (waitsBelow ? level <= market : level >= market) return null;
+  const order = `${direction === 'BUY' ? 'buy' : 'sell'} ${type === 'LIMIT' ? 'limit' : 'stop'}`;
+  return `A ${order} must be ${waitsBelow ? 'below' : 'above'} the current price of ${round5(market)}. No order was sent.`;
 }
 
 /** Why the order breaks a LIVE limit (max shares or max value per order), or null. */

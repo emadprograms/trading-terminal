@@ -137,4 +137,10 @@ describe('/api/state', () => {
     expect(from({ host: 'mac.tail.ts.net:3001', origin: 'http://mac.tail.ts.net:3001' }, '192.168.1.9')).toBe('host');
     expect(from({ host: '127.0.0.1:3001', origin: 'https://evil.example' }, '127.0.0.1')).toBe('origin');
   });
+
+  it('takes note when a page opens and closes, and saves nothing for it', async () => {
+    expect((await call('POST', { pageClosed: 'abc' })).status).toBe(200);
+    expect(fs.existsSync(file())).toBe(false);
+    expect((await call('GET', undefined, '/api/state?since=0&page=abc')).status).toBe(200);
+  });
 });

@@ -43,6 +43,8 @@ export interface SetupApi {
   /** The new revision, or the current entry when the part moved on since `baseRev`. */
   save(key: string, baseRev: number, value: unknown, last?: boolean): Promise<{ rev: number } | { current: StateEntry }>;
   keepBrowserCopy(copy: Record<string, unknown>): Promise<void>;
+  /** This page is closing. */
+  pageClosed?(): Promise<void>;
 }
 
 export const SAVE_DELAY_MS = 500;
@@ -273,8 +275,12 @@ export function createSetupSync(
         stops.push(() => document.removeEventListener('visibilitychange', onVisible));
       }
       if (typeof window !== 'undefined') {
-        window.addEventListener('pagehide', flush);
-        stops.push(() => window.removeEventListener('pagehide', flush));
+        const onLeave = () => {
+          flush();
+          api.pageClosed?.().catch(() => {});
+        };
+        window.addEventListener('pagehide', onLeave);
+        stops.push(() => window.removeEventListener('pagehide', onLeave));
       }
       return () => {
         stopped = true;
