@@ -98,6 +98,43 @@ body {
   color: var(--text-secondary);
 }
 
+/* Trade journal: totals, notes and export in the Orders tab. */
+.journal-period,
+.journal-export {
+  background: none;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  color: var(--text-secondary);
+  font: inherit;
+  text-transform: none;
+  padding: 2px 6px;
+}
+.journal-period { margin-left: auto; }
+.journal-export { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.journal-export:disabled { opacity: 0.4; cursor: default; }
+.journal-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.journal-stats > div { display: flex; gap: 6px; }
+.journal-stats dt { color: var(--text-secondary); }
+.journal-stats dd { margin: 0; }
+.journal-note {
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid transparent;
+  color: #cbd5e1;
+  font-size: 11px;
+  padding: 2px 0;
+  width: 100%;
+}
+.journal-note:hover,
+.journal-note:focus { border-bottom-color: #475569; }
+
 /* The price stream is down: a red strip above the charts, so frozen prices can't pass for a quiet market. */
 .feed-warning {
   flex: none;

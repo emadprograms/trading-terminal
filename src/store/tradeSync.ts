@@ -512,6 +512,7 @@ export function mapActivitiesToExecutions(
       timestamp,
       action,
       openPrice: d.openPrice,
+      ...(typeof d.stopLevel === 'number' && d.stopLevel > 0 ? { stopLevel: d.stopLevel } : {}),
       source: 'history' as const,
     };
   });

@@ -1,6 +1,8 @@
 import { Execution } from '../types/trade';
 
 export interface Trade {
+  /** The broker's deal: one trade per deal. */
+  dealId?: string;
   epic: string;
   direction: 'BUY' | 'SELL';
   totalSize: number;
@@ -9,12 +11,16 @@ export interface Trade {
   closeTime: string | null;
   status: 'OPEN' | 'CLOSED';
   realizedPnL?: number;
-  // added internal tracking for entry price if needed
+  /** Average entry and exit price. */
   entryPrice?: number;
+  exitPrice?: number;
+  /** Stop loss the entry was filled with, when the broker's history gives it. */
+  entryStop?: number;
 }
 
 export function processNetting(executions: Execution[]): Trade[] {
   const tradesMap = new Map<string, Trade>();
+  const closedSizes = new Map<string, number>();
   
   // Sort executions by timestamp to ensure chronological order
   const sortedExecutions = [...executions].sort((a, b) => a.timestamp - b.timestamp);
@@ -23,6 +29,8 @@ export function processNetting(executions: Execution[]): Trade[] {
     if (exec.action === 'ENTRY') {
       if (!tradesMap.has(exec.dealId)) {
         tradesMap.set(exec.dealId, {
+          dealId: exec.dealId,
+          ...(exec.stopLevel ? { entryStop: exec.stopLevel } : {}),
           epic: exec.epic,
           direction: exec.direction,
           totalSize: exec.size,
@@ -68,6 +76,9 @@ export function processNetting(executions: Execution[]): Trade[] {
       }
       
       trade.realizedPnL = (trade.realizedPnL || 0) + pnl;
+      const closed = closedSizes.get(exec.dealId) ?? 0;
+      trade.exitPrice = ((trade.exitPrice ?? 0) * closed + closePrice * closeSize) / (closed + closeSize || 1);
+      closedSizes.set(exec.dealId, closed + closeSize);
       trade.totalSize -= closeSize;
       
       if (trade.totalSize <= 0) {
@@ -78,10 +89,5 @@ export function processNetting(executions: Execution[]): Trade[] {
     }
   }
 
-  // Before returning, strip out the internal entryPrice field if you want to keep the signature exactly the same, 
-  // or just leave it since the interface is now updated.
-  return Array.from(tradesMap.values()).map(t => {
-    const { entryPrice, ...rest } = t;
-    return rest as Trade; // returning strictly the Trade structure without entryPrice to avoid polluting state, or keep it. Let's just return it since we added it to interface.
-  });
+  return Array.from(tradesMap.values());
 }

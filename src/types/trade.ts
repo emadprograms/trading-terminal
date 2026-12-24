@@ -91,6 +91,8 @@ export interface Execution {
   timestamp: number;
   action: 'ENTRY' | 'EXIT';
   openPrice?: number;
+  /** The stop loss the fill carried, when the broker's history gives it. */
+  stopLevel?: number;
   /**
    * 'history' = derived from broker activity history (authoritative).
    * Anything else (undefined/'local') = recorded locally, e.g. on a confirmed close;
