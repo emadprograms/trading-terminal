@@ -1392,7 +1392,9 @@ select:focus, input:focus {
   top: calc(100% + 4px);
   right: 0;
   z-index: 1100;
-  width: 132px;
+  /* Wide enough for "Risk $48.00 · Reward $96.00"; longer lines wrap (the header itself never does). */
+  width: 200px;
+  white-space: normal;
   padding: 8px;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.95);
@@ -1585,6 +1587,8 @@ select:focus, input:focus {
 }
 .order-side-word { font-size: 0.66rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
 .order-side-price { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 0.95rem; font-weight: 700; color: #fff; }
+/* The broker's last known price, until a live one arrives. */
+.trade-btn-price.is-last-known, .order-side-price.is-last-known { opacity: 0.55; }
 .order-side-btn.sell.active { background: rgba(242, 54, 69, 0.16); border-color: #f23645; }
 .order-side-btn.buy.active { background: rgba(34, 171, 148, 0.16); border-color: #22ab94; }
 .order-side-btn.sell .order-side-word { color: #f87171; }
@@ -1665,7 +1669,17 @@ select:focus, input:focus {
 .theme-light .order-side-price, .theme-light .order-panel-symbol { color: #0f172a; }
 
 /* --- Chart header stays on one line: it is compact already, so only tighten when very narrow --- */
-@container chart-card (max-width: 460px) {
+/* Below this the parts no longer fit at full size, and TP / SL would slide over the gear. */
+@container chart-card (max-width: 580px) {
+  .chart-header .custom-select { min-width: 0; }
+  .chart-header .header-divider { display: none; }
+  .trade-controls { gap: 4px; }
+  .trade-bracket { min-width: 0; padding: 1px 4px; }
+  .trade-btn { min-width: 0; }
+  .trade-size { min-width: 24px; padding: 0 5px; }
+}
+
+@container chart-card (max-width: 500px) {
   .chart-trade { border-right: none; padding-right: 0; margin-right: 0; }
   .trade-spread { display: none; }
   .trade-btn { min-width: 0; padding: 0 6px; }
@@ -1673,9 +1687,14 @@ select:focus, input:focus {
   .trade-btn-price { font-size: 0.72rem; }
 }
 
-@container chart-card (max-width: 340px) {
+/* TP and SL without their distance: it stays in the tooltip and the order panel. */
+@container chart-card (max-width: 440px) {
+  /* Room for two letters: the cut falls in the space after them. "No SL" is never cut. */
+  .trade-bracket.is-on { box-sizing: border-box; width: calc(2ch + 8px); overflow: hidden; text-align: left; }
+}
+
+@container chart-card (max-width: 390px) {
   .chart-header { gap: 2px; padding: 0 2px; }
-  .chart-header .header-divider { display: none; }
   .chart-header .custom-select { padding: 0 4px; font-size: 0.72rem; }
   .chart-header .custom-select.icon-only { width: 22px; min-width: 22px; padding: 0; }
   .chart-header .btn-icon { width: 22px; height: 22px; }
@@ -2450,7 +2469,9 @@ button.alert-side-tag:hover {
 .settings-seg button:hover { color: #e2e8f0; }
 .settings-seg button.active { background: #334155; color: #fff; }
 
-.settings-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+/* minmax(0): a number box may shrink below its natural width, or the row outgrows the menu. */
+.settings-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.settings-row input { width: 100%; min-width: 0; }
 .settings-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.64rem; color: #94a3b8; }
 .settings-field input,
 .settings-field select {

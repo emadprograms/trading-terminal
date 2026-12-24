@@ -376,13 +376,18 @@ const WatchlistGapFlag: React.FC<{ symbol: string }> = React.memo(({ symbol }) =
   );
 });
 
-/** Bid over ask for one symbol. Subscribes to that symbol's quote only. */
+/** Bid over ask for one symbol, grey while it is only the last known price. Subscribes to that symbol only. */
 const WatchlistQuote: React.FC<{ symbol: string }> = React.memo(({ symbol }) => {
-  const price = usePriceStore((state) => state.prices[symbol]);
+  const live = usePriceStore((state) => state.prices[symbol]);
+  const lastKnown = usePriceStore((state) => state.lastKnown?.[symbol]);
+  const price = live ?? lastKnown;
   const precision = useInstrumentStore((state) => selectPrecision(state, symbol, price?.bid, price?.ask));
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginRight: '4px', minWidth: '45px' }}>
-      <span style={{ fontSize: '12px', color: price ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
+    <div
+      title={!live && lastKnown ? 'Last known price, not live yet' : undefined}
+      style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', marginRight: '4px', minWidth: '45px' }}
+    >
+      <span style={{ fontSize: '12px', color: live ? 'var(--text-primary)' : 'var(--text-secondary)' }}>
         {price ? price.bid.toFixed(precision) : '---'}
       </span>
       <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>

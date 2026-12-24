@@ -48,13 +48,17 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   const sizingRules = useSettingsStore(state => state.sizingRules);
   const environment = useSessionStore(state => state.environment);
   const priceData = usePriceStore((state) => state.prices[ticker]);
+  // Shown dimmed until the first live quote. Orders below only ever use the live one.
+  const lastKnown = usePriceStore((state) => state.lastKnown?.[ticker]);
+  const shown = priceData ?? lastKnown;
+  const notLive = !priceData && !!lastKnown;
   const placeOrder = useTradeStore((state) => state.placeOrder);
   // Exact keys: a substring test would let US5000 disable US500.
   const isExecuting = useTradeStore((state) => SYMBOL_OPERATIONS.some(name => state.executingOperations?.has(`${name}_${ticker}`)));
 
   const bid = priceData?.bid;
   const ask = priceData?.ask;
-  const precision = usePricePrecision(ticker, bid, ask);
+  const precision = usePricePrecision(ticker, shown?.bid, shown?.ask);
   const bidTick = useTickDirection(bid);
   const askTick = useTickDirection(ask);
 
@@ -120,7 +124,8 @@ export function TradeControls({ ticker }: TradeControlsProps) {
   };
 
   const formatPrice = (p?: number) => (p === undefined || p === null ? '---' : p.toFixed(precision));
-  const spread = bid !== undefined && ask !== undefined ? Math.max(0, ask - bid).toFixed(precision) : null;
+  const spread = shown ? Math.max(0, shown.ask - shown.bid).toFixed(precision) : null;
+  const marketTitle = (side: string) => (notLive ? `Last known price: ${side} works once a live price arrives` : `${side} ${size} at market`);
   const fmtDistance = (d: number) => (d > 0 ? d.toFixed(precision) : '--');
   // Turning the stop off also turns the guaranteed stop off, so it can't come back on unseen.
   const toggleStop = () => updateOrderSettings(ticker, brackets.stopOn ? { stopOn: false, guaranteedStop: false } : { stopOn: true });
@@ -161,11 +166,11 @@ export function TradeControls({ ticker }: TradeControlsProps) {
           type="button"
           className="trade-btn sell"
           disabled={isExecuting}
-          aria-label={`Sell ${size} at ${formatPrice(bid)}`}
-          title={`Sell ${size} at market`}
+          aria-label={`Sell ${size} at ${formatPrice(shown?.bid)}`}
+          title={marketTitle('Sell')}
           onClick={() => handleOrder('SELL')}
         >
-          <span key={`b-${bid}`} className={`trade-btn-price price-value bid ${bidTick ? `tick-${bidTick}` : ''}`}>{isExecuting ? '...' : formatPrice(bid)}</span>
+          <span key={`b-${bid}`} className={`trade-btn-price price-value bid ${bidTick ? `tick-${bidTick}` : ''} ${notLive ? 'is-last-known' : ''}`}>{isExecuting ? '...' : formatPrice(shown?.bid)}</span>
         </button>
 
         {spread !== null && <span className="trade-spread" title="Spread">{spread}</span>}
@@ -174,11 +179,11 @@ export function TradeControls({ ticker }: TradeControlsProps) {
           type="button"
           className="trade-btn buy"
           disabled={isExecuting}
-          aria-label={`Buy ${size} at ${formatPrice(ask)}`}
-          title={`Buy ${size} at market`}
+          aria-label={`Buy ${size} at ${formatPrice(shown?.ask)}`}
+          title={marketTitle('Buy')}
           onClick={() => handleOrder('BUY')}
         >
-          <span key={`a-${ask}`} className={`trade-btn-price price-value ask ${askTick ? `tick-${askTick}` : ''}`}>{isExecuting ? '...' : formatPrice(ask)}</span>
+          <span key={`a-${ask}`} className={`trade-btn-price price-value ask ${askTick ? `tick-${askTick}` : ''} ${notLive ? 'is-last-known' : ''}`}>{isExecuting ? '...' : formatPrice(shown?.ask)}</span>
         </button>
       </div>
       <div className="trade-size-wrap" ref={sizeRef}>

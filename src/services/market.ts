@@ -13,7 +13,12 @@ export interface FetchOptions {
 export interface MarketDetails {
   precisions: Record<string, number>;
   instruments: Record<string, InstrumentDetails>;
+  /** Last known bid and ask, for epics the broker gave both for. */
+  quotes: Record<string, { bid: number; ask: number }>;
 }
+
+const isPositive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0;
 
 /**
  * Market Data Client for Capital.com
@@ -78,7 +83,8 @@ export const marketApi = {
 
   /**
    * The broker's market details for several epics: price decimals
-   * (`snapshot.decimalPlacesFactor`) and what classifies each instrument
+   * (`snapshot.decimalPlacesFactor`), its last known price (`snapshot.bid`,
+   * `snapshot.offer`) and what classifies each instrument
    * (`instrument.type`, `currency`, `openingHours`). Epics the response says
    * nothing usable about are omitted.
    *
@@ -93,7 +99,7 @@ export const marketApi = {
       throw new Error(`Failed to fetch market details: ${response.status}`);
     }
     const data = await response.json() as any;
-    const result: MarketDetails = { precisions: {}, instruments: {} };
+    const result: MarketDetails = { precisions: {}, instruments: {}, quotes: {} };
     for (const entry of Array.isArray(data?.marketDetails) ? data.marketDetails : []) {
       const instrument = entry?.instrument;
       const epic = instrument?.epic;
@@ -103,6 +109,9 @@ export const marketApi = {
       if (Number.isInteger(decimals) && decimals >= 0 && decimals <= MAX_PRECISION) {
         result.precisions[epic] = decimals;
       }
+
+      const { bid, offer } = entry?.snapshot ?? {};
+      if (isPositive(bid) && isPositive(offer)) result.quotes[epic] = { bid, ask: offer };
 
       const { type, currency, openingHours } = instrument;
       result.instruments[epic] = {

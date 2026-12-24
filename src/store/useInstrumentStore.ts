@@ -49,10 +49,11 @@ async function flushDetailsQueue() {
   for (let start = 0; start < epics.length; start += DETAILS_BATCH_SIZE) {
     const batch = epics.slice(start, start + DETAILS_BATCH_SIZE);
     try {
-      const { precisions, instruments } = await marketApi.fetchMarketDetails(batch);
+      const { precisions, instruments, quotes } = await marketApi.fetchMarketDetails(batch);
       batch.forEach(epic => failedAttempts.delete(epic));
       useInstrumentDetailsStore.setState(state => ({ details: { ...state.details, ...instruments } }));
       useInstrumentStore.setState(state => ({ declared: { ...state.declared, ...precisions } }));
+      if (quotes) usePriceStore.getState?.()?.setLastKnown?.(quotes);
     } catch (error) {
       batch.forEach(epic => requested.delete(epic));
       console.warn('[Instruments] Market details unavailable; using price decimals and 24h sessions instead:', error);

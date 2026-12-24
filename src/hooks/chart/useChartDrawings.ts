@@ -68,7 +68,8 @@ export function useChartDrawings({
     };
 
     const handleDblClick = (param: MouseEventParams<Time>) => {
-      if (!param.point || !param.time) return;
+      // No time check: right of the last candle there is none, but rays still run through there.
+      if (!param.point) return;
       const hit = findDrawingAt(chart, series, drawings, param.point.x, param.point.y);
       if (!hit) return;
       if (hit.kind === 'ray') {

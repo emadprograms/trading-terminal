@@ -83,10 +83,15 @@ describe('chart header stays on one line', () => {
 
   it('only tightens further when the chart is very narrow', () => {
     const blocks = containerBlocks();
-    expect(Object.keys(blocks).map(Number).sort((a, b) => b - a)).toEqual([460, 340]);
-    expect(declarations('.trade-spread', blocks[460])[0].display).toBe('none');
-    expect(declarations('.trade-btn', blocks[460])[0]['min-width']).toBe('0');
-    expect(declarations('.chart-header .header-divider', blocks[340])[0].display).toBe('none');
+    expect(Object.keys(blocks).map(Number).sort((a, b) => b - a)).toEqual([580, 500, 440, 390]);
+    expect(declarations('.trade-spread', blocks[500])[0].display).toBe('none');
+    expect(declarations('.trade-btn', blocks[580])[0]['min-width']).toBe('0');
+    expect(declarations('.chart-header .header-divider', blocks[580])[0].display).toBe('none');
+    // The symbol and timeframe give up their reserved 64px, or TP / SL slides over the gear.
+    expect(declarations('.chart-header .custom-select', blocks[580])[0]['min-width']).toBe('0');
+    expect(declarations('.trade-bracket.is-on', blocks[440])[0].overflow).toBe('hidden');
+    // Only a set TP / SL is shortened: the "No SL" warning always shows in full.
+    expect(declarations('.trade-bracket', blocks[440])).toHaveLength(0);
   });
 
   it('never hides the symbol, the timeframe, the prices or the maximize button', () => {

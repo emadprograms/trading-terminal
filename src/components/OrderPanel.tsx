@@ -64,7 +64,12 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
   const price = usePriceStore((s) => (epic ? s.prices[epic] : undefined));
   const bid = price?.bid;
   const ask = price?.ask;
-  const precision = usePricePrecision(epic, bid, ask);
+  // Shown dimmed until the first live quote. The order itself only ever uses the live one.
+  const lastKnown = usePriceStore((s) => (epic ? s.lastKnown?.[epic] : undefined));
+  const shown = price ?? lastKnown;
+  const priceClass = `order-side-price ${!price && lastKnown ? 'is-last-known' : ''}`;
+  const priceTitle = !price && lastKnown ? 'Last known price, not live yet' : undefined;
+  const precision = usePricePrecision(epic, shown?.bid, shown?.ask);
   const fmt = (p?: number) => (p === undefined ? '---' : p.toFixed(precision));
 
   const placeOrder = useTradeStore((s) => s.placeOrder);
@@ -147,15 +152,15 @@ function OrderPanelBody({ epic, onCollapse }: { epic: string; onCollapse: () => 
         <div className="order-side" role="group" aria-label="Side">
           <button type="button" className={`order-side-btn sell ${side === 'SELL' ? 'active' : ''}`} aria-pressed={side === 'SELL'} onClick={() => setSide('SELL')}>
             <span className="order-side-word">Sell</span>
-            <span className="order-side-price">{fmt(bid)}</span>
+            <span className={priceClass} title={priceTitle}>{fmt(shown?.bid)}</span>
           </button>
           <button type="button" className={`order-side-btn buy ${side === 'BUY' ? 'active' : ''}`} aria-pressed={side === 'BUY'} onClick={() => setSide('BUY')}>
             <span className="order-side-word">Buy</span>
-            <span className="order-side-price">{fmt(ask)}</span>
+            <span className={priceClass} title={priceTitle}>{fmt(shown?.ask)}</span>
           </button>
         </div>
-        {bid !== undefined && ask !== undefined && (
-          <div className="order-spread">Spread {Math.max(0, ask - bid).toFixed(precision)}</div>
+        {shown && (
+          <div className="order-spread">Spread {Math.max(0, shown.ask - shown.bid).toFixed(precision)}</div>
         )}
 
         <div className="order-type-seg" role="group" aria-label="Order type">
