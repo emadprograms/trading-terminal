@@ -24,12 +24,14 @@ export default defineConfig(async ({ mode }) => {
       host,
       allowedHosts,
       port: 3001,
+      strictPort: true, // a second copy would send every alert twice
       cors: false,
     },
     preview: {
       host,
       allowedHosts,
       port: 3001,
+      strictPort: true, // a second copy would send every alert twice
       cors: false,
     },
   }

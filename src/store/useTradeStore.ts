@@ -31,7 +31,7 @@ export { TradeActionError, type TradeActionOptions, type TradeActionReport } fro
 export { OrderOutcomeUnknownError } from './trade/state';
 export { ORDER_CONFIRM_POLL_DELAYS } from './trade/confirmations';
 export { FLATTEN_CHECK_DELAYS } from './trade/flattenEverything';
-export { breakevenProblem, stopAtBreakeven } from './trade/amendLevels';
+export { breakevenProblem, stopAtBreakeven } from '../lib/autoBreakeven';
 export { MOVE_ORDER_CHECK_DELAYS, workingOrderMoveParams } from './trade/moveOrder';
 
 export const useTradeStore = create<TradeState>()(

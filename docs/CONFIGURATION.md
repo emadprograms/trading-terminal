@@ -104,12 +104,13 @@ server: {
   host,          // 127.0.0.1, or the Tailscale address when TAILNET_HOST is set
   allowedHosts,  // the TAILNET_HOST names, if any
   port: 3001,
+  strictPort: true,
   cors: false,
 },
 // preview: the same
 ```
 
-`strictPort` is not set, so Vite can pick another port if 3001 is busy. Playwright expects 3001.
+With `strictPort`, Vite stops when 3001 is busy instead of picking another port. Playwright expects 3001.
 
 ## Required vs optional settings
 

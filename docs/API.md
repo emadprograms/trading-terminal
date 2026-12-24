@@ -2,7 +2,7 @@
 
 The API of Trading Terminal is a local proxy in front of the Capital.com REST API. The Vite server (`npm run dev` or `npm start`) serves it on the same origin as the app, by default at `http://127.0.0.1:3001/api`. The handlers are the files in `api/*.ts`; the hosting layer is in `scripts/`.
 
-Apart from `/api/config` and `/api/state`, the proxy defines no data model of its own. It checks a request, adds the API key, forwards it to the broker and streams the broker's answer back. Request and response fields described here are the ones this repository sends, validates or reads. For the full broker schemas, see the Capital.com API documentation.
+Apart from `/api/config`, `/api/state` and `/api/breakeven`, the proxy defines no data model of its own. It checks a request, adds the API key, forwards it to the broker and streams the broker's answer back. Request and response fields described here are the ones this repository sends, validates or reads. For the full broker schemas, see the Capital.com API documentation.
 
 Live prices are not part of this API. The browser connects to the broker's streaming WebSocket directly (see [ARCHITECTURE.md](ARCHITECTURE.md)).
 
@@ -65,6 +65,7 @@ Every request that would reach the broker with `X-Environment: LIVE`, login incl
 |--------|------------|-------------|-------------|--------|
 | `GET` | `/api/config` | none | Server settings the app needs | No |
 | `GET`, `PUT`, `POST` | `/api/state` | none | The setup saved on this machine: read the parts changed since a revision, save one part (409 with the current one if it moved on), keep a copy of what a browser had | No |
+| `GET`, `POST` | `/api/breakeven` | none | Automatic breakeven, between the page and the server: is it working and what did it do; which DEMO account the terminal is on; which page may move the stop of a LIVE deal | No |
 | `POST` | `/api/session` | `/api/v1/session` | Log in | No |
 | `GET` | `/api/session` | `/api/v1/session` | Read the active account | Yes |
 | `PUT` | `/api/session` | `/api/v1/session` | Switch the active account | Yes |

@@ -35,7 +35,7 @@ You need Git and Node.js `>= 22.19.0`. `package.json` has no `engines` field; th
 
 The checkout must be a Git repository with at least one commit, because `vite.config.ts` runs `git rev-parse HEAD` when it loads.
 
-Browser settings are stored per origin, so `localhost:3001` and `127.0.0.1:3001` keep separate copies, which the setup saved on the Mac brings together. `strictPort` is not set: if port 3001 is busy, Vite can start on another port, so check the URL it prints.
+Browser settings are stored per origin, so `localhost:3001` and `127.0.0.1:3001` keep separate copies, which the setup saved on the Mac brings together. `strictPort` is set: if port 3001 is busy, for example because the terminal [starts with the Mac](../README.md#starting-with-the-mac), Vite stops with "Port 3001 is already in use" (two copies would send every alert twice). For a second server on purpose, use `npm run dev -- --port 3002` with `TERMINAL_STATE_DIR` set to another folder.
 
 ## Build commands
 

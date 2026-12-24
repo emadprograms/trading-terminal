@@ -10,7 +10,7 @@ The app is a React single-page application served by Vite. The same local Vite s
 - Market, limit and stop orders with stop distance and guaranteed stop settings per ticker.
 - Drag a limit or stop order's line on the chart to move it to a new price. Its stop loss and take profit keep their distance and move with it.
 - Stop to breakeven: press `Alt + B`, or click **BE** on a position's tag on the chart, to move its stop loss to the entry price. It only moves once price is past the entry.
-- Automatic breakeven (**Settings > Orders**, off by default): once a trade is up a set number of times the risk of its first stop, its stop moves to the entry price by itself, once per trade, while the terminal is open.
+- Automatic breakeven (**Settings > Orders**, off by default): once a trade is up a set number of times the risk of its first stop, its stop moves to the entry price by itself, once per trade. On DEMO also with the page closed ([more](#automatic-breakeven)).
 - A limit or stop price on the wrong side of the market (a buy limit above it, for example) is refused before it is sent.
 - Keyboard order entry and position management.
 - Watchlists synced with Capital.com, price alerts, trade log and order history.
@@ -115,11 +115,33 @@ Settings, order sizes, chart layout, theme, drawings, alerts, the trade journal 
 - `backups/` also gets a copy of the file before the first change of each day, for 14 days of changes. To go back, stop the server, copy one over `state.json` and start again.
 - If the file cannot be reached, the page works with the browser's own copy and catches up later.
 
+### Starting with the Mac
+
+```bash
+npm run autostart:on       # turn it on, and start the server now
+npm run autostart:status   # is it on, is it answering
+npm run autostart:restart  # after a git pull or a change to .env.local
+npm run autostart:off      # stop the server and turn it off
+```
+
+This adds a macOS login item (`~/Library/LaunchAgents/com.tradingterminal.server.plist`) that starts the terminal when you log in to the Mac, and again if it stops, so alerts keep working after a restart. It serves a build of the app on the usual address, and holds no keys. The log is `~/Library/Logs/trading-terminal.log`. After a restart of the Mac nothing runs until you have logged in.
+
+Only one copy runs at a time: while it is on, `npm run dev` and `npm start` stop with "Port 3001 is already in use". Turn it off first to work on the code, or before running the Playwright tests.
+
 ### Alerts with the page closed
 
-While `npm run dev` or `npm start` is running and the Mac is awake, the server follows the prices of your active alerts over its own read-only DEMO login and judges them by the same rules as the page (prices are Capital.com's DEMO prices, also when you trade LIVE). At most 40 symbols are followed.
+While the server is running (started by hand or [with the Mac](#starting-with-the-mac)) and the Mac is awake, the server follows the prices of your active alerts over its own read-only DEMO login and judges them by the same rules as the page (prices are Capital.com's DEMO prices, also when you trade LIVE). At most 40 symbols are followed.
 
 A fired alert is marked as fired on every device, and shown as a macOS notification when the terminal is not open in a browser on the Mac. That starts as soon as the last page is closed; after a browser crash it takes up to 90 seconds. To get it on your phone as well, install the ntfy app, subscribe to a long random topic name and set the same name as `ALERT_NTFY_TOPIC` in `.env.local`. The text of the alert then passes through the ntfy server, and anyone who knows the topic can read it. Nothing is sent to a phone without that setting.
+
+### Automatic breakeven
+
+Turn it on in **Settings > Orders**. It covers every open position with a stop, but not trailing stops.
+
+- **DEMO:** the server moves the stop, with the page open or closed, over its own DEMO login. It follows the DEMO account the terminal was last on. The Mac must be awake and online.
+- **LIVE:** the open page moves the stop, so it works only while the terminal is open. The server never logs in to LIVE.
+
+Each trade is handled once, whatever is reloaded or restarted: if you move the stop back, it stays there. The record is `~/.trading-terminal/breakeven.json`; if that file cannot be read, nothing is moved and the terminal says so. After three failed tries it gives up on that trade and tells you. Messages appear in the terminal, or as a macOS notification when it is closed. They are not sent to your phone.
 
 ## Screen Layout
 
@@ -188,6 +210,7 @@ A double-tap is two clean presses of the modifier on its own, in quick successio
 | `npm start` | Build, then serve the build with `vite preview`. |
 | `npm run build` | Build to `dist/`. |
 | `npm run preview` | Serve an existing build. |
+| `npm run autostart:on` | Start the server at every login (`:off`, `:restart`, `:status`). macOS only. |
 | `npm test` | Run the Vitest suite once. |
 | `npx tsc --noEmit` | Type check. |
 | `npm run test:watch` | Run Vitest in watch mode. |

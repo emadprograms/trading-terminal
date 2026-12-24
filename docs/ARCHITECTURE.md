@@ -65,6 +65,7 @@ Switching environment (`EnvToggle`) logs in to the target environment first and 
 | `api/ping.ts` | `/api/ping` | `GET /ping` |
 | `api/config.ts` | `/api/config` | None. Answers locally with `{ liveTradingAllowed }` |
 | `api/state.ts` | `/api/state` | None. Reads and writes the setup saved on this machine |
+| `api/breakeven.ts` | `/api/breakeven` | None. The record of automatic breakeven on this machine |
 
 A new broker call must be added to the relevant `ROUTES` list.
 
@@ -118,6 +119,8 @@ The activity history can report one fill twice under different statuses (for exa
 | `useTradeStore` | `src/store/useTradeStore.ts`, actions in `src/store/trade/` | Positions, orders, executions and every trade action |
 | `createSetupSync()` / `StateStore` | `src/lib/setupSync.ts`, `scripts/state-store.ts` | One setup for every browser: load, merge and save through `/api/state` |
 | `startAlertWatcher()` | `scripts/alert-watcher.ts`, rules in `src/lib/alertRules.ts` | Price alerts while no page is open: a read-only DEMO stream inside the server |
+| `startBreakevenWatcher()` / `BreakevenLedger` | `scripts/breakeven-watcher.ts`, `scripts/breakeven-ledger.ts`, rules in `src/lib/autoBreakeven.ts` | Moves stops to breakeven on DEMO from inside the server, once per trade. Its only broker change is `PUT /positions/{id}`. On LIVE `src/hooks/useAutoBreakeven.ts` does it in the page, after asking the server |
+| `createBrokerStream()` | `scripts/broker-stream.ts` | The server's own DEMO login and price stream, one each for the alert and breakeven watchers |
 | `awaitDealConfirmation()` | `src/store/dealTracker.ts` | Turns a `dealReference` into the broker's verdict |
 | `wsManager` (`WebSocketManager`) | `src/lib/ws-manager.ts` | One stream connection, reference-counted subscriptions, reconnect with backoff |
 | `syncCoordinator` (`SyncCoordinator`) | `src/lib/sync-coordinator.ts` | In-memory candle cache, history/stream stitching, prefetch |

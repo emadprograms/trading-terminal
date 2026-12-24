@@ -99,7 +99,7 @@ This is the default. The server refuses LIVE requests unless `ALLOW_LIVE_TRADING
 
 ### Port 3001 is already in use
 
-`vite.config.ts` does not set `strictPort`, so Vite can move to another port. Use the printed URL, or stop the other process and restart. Browser-local data, such as settings and symbol marks, is stored per origin, so a different port or host name starts with its own copy. Watchlist contents also sync from Capital.com once the app has a session, but unsynced watchlist edits stay with the origin where you made them. `http://localhost:3001` and `http://127.0.0.1:3001` are also separate origins.
+Another copy of the terminal, or another program, is using the port. If the terminal starts with the Mac, it is already running: open it, or run `npm run autostart:off` first. Otherwise stop the other process and start again. Browser-local data, such as settings and symbol marks, is stored per origin, so a different port or host name starts with its own copy. Watchlist contents also sync from Capital.com once the app has a session, but unsynced watchlist edits stay with the origin where you made them. `http://localhost:3001` and `http://127.0.0.1:3001` are also separate origins.
 
 ### `/api` requests return 403 `PROXY_FORBIDDEN_CALLER`
 

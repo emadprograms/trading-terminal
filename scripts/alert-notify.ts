@@ -63,12 +63,12 @@ export async function sendToPhone(
 }
 
 /** The message is passed as an argument, never as part of the script. */
-const NOTIFICATION_SCRIPT = ['on run argv', 'display notification (item 1 of argv) with title "Price alert" sound name "Glass"', 'end run'];
+const NOTIFICATION_SCRIPT = ['on run argv', 'display notification (item 2 of argv) with title (item 1 of argv) sound name "Glass"', 'end run'];
 
-export function showOnMac(message: string, run: typeof execFile = execFile, platform: string = process.platform): Promise<void> {
+export function showOnMac(message: string, run: typeof execFile = execFile, platform: string = process.platform, title = 'Price alert'): Promise<void> {
   if (platform !== 'darwin') return Promise.resolve();
   return new Promise((resolve, reject) => {
-    run('/usr/bin/osascript', [...NOTIFICATION_SCRIPT.flatMap((line) => ['-e', line]), message], { timeout: 10_000 }, (err) => {
+    run('/usr/bin/osascript', [...NOTIFICATION_SCRIPT.flatMap((line) => ['-e', line]), title, message], { timeout: 10_000 }, (err) => {
       if (err) reject(new Error('macOS did not show the notification.'));
       else resolve();
     });

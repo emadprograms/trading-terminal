@@ -36,7 +36,7 @@ export interface BracketDefaults {
   breakevenAtR?: number;
 }
 
-export const DEFAULT_BREAKEVEN_AT_R = 1;
+export { DEFAULT_BREAKEVEN_AT_R } from '../lib/autoBreakeven';
 
 export { DEFAULT_BRACKET_DEFAULTS };
 

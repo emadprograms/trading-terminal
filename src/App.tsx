@@ -23,6 +23,7 @@ import { RightDock } from './components/RightDock';
 import { FeedWarning } from './components/FeedWarning';
 import { startJournal } from './store/useJournalStore';
 import { useAutoBreakeven } from './hooks/useAutoBreakeven';
+import { useBreakevenServer } from './hooks/useBreakevenServer';
 import { useDailyLossLimit } from './hooks/useDailyLossLimit';
 
 export default function App() {
@@ -71,6 +72,7 @@ export default function App() {
 
   useDailyLossLimit();
   useAutoBreakeven();
+  useBreakevenServer();
   useEffect(() => startJournal(), []);
 
   const {

@@ -9,7 +9,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "autostart:on": "node scripts/autostart.mjs on",
+    "autostart:off": "node scripts/autostart.mjs off",
+    "autostart:restart": "node scripts/autostart.mjs restart",
+    "autostart:status": "node scripts/autostart.mjs status"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.101.0",

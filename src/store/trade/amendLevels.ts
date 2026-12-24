@@ -1,4 +1,5 @@
 import { toast } from 'sonner';
+import { breakevenProblem, stopAtBreakeven } from '../../lib/autoBreakeven';
 import { tradeApi } from '../../services/trade';
 import { isUnconfirmed } from '../../services/tradeError';
 import type { Position } from '../../types/trade';
@@ -149,29 +150,6 @@ export async function amendLevel(get: TradeGet, set: TradeSet, field: LevelField
 // ---------------------------------------------------------------------------
 // Stop to breakeven
 // ---------------------------------------------------------------------------
-
-const BREAKEVEN_EPSILON = 1e-6;
-
-/** The stop already sits at the entry or on the profit side of it. */
-export function stopAtBreakeven(position: Position): boolean {
-  const stop = position.stopLevel;
-  if (!stop) return false;
-  return position.direction === 'BUY'
-    ? stop >= position.entryPrice - BREAKEVEN_EPSILON
-    : stop <= position.entryPrice + BREAKEVEN_EPSILON;
-}
-
-/**
- * Why the stop cannot go to the entry now, or null when it can. The price the stop is hit on
- * (bid for a buy, ask for a sell) must already be past the entry, or the stop would fire at once.
- */
-export function breakevenProblem(position: Position, bid?: number, ask?: number): string | null {
-  const price = position.direction === 'BUY' ? bid : ask;
-  if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) return 'no live price';
-  if (position.direction === 'BUY' && !(price > position.entryPrice)) return 'the bid is not above the entry yet';
-  if (position.direction === 'SELL' && !(price < position.entryPrice)) return 'the ask is not below the entry yet';
-  return null;
-}
 
 export async function stopToBreakeven(get: TradeGet, set: TradeSet, dealId: string, options?: TradeActionOptions): Promise<TradeActionReport> {
   const position = get().positions.find(p => p.dealId === dealId);

@@ -4,7 +4,10 @@ import {
 import type { InstrumentDetails } from '../src/lib/instrumentClass';
 import { MAX_PRECISION, precisionOfPrice } from '../src/lib/pricePrecision';
 import { useInstrumentDetailsStore } from '../src/store/useInstrumentDetailsStore';
+import { createBrokerStream, MAX_EPICS, type WatcherLog } from './broker-stream';
 import type { StateStore } from './state-store';
+
+export { MAX_EPICS, type WatcherLog };
 
 /**
  * Watches the price alerts from the server itself, so they go off while no page is open. It runs
@@ -18,26 +21,8 @@ import type { StateStore } from './state-store';
  * that places or changes anything. With no active alert it is not logged in at all.
  */
 
-const API_URL = 'https://demo-api-capital.backend-capital.com/api/v1';
-const STREAM_URL = 'wss://api-streaming-capital.backend-capital.com/connect';
-/** Capital.com streams at most this many instruments per connection. */
-export const MAX_EPICS = 40;
-
 const TICK_MS = 250;
-/** Silence after which a ping asks whether the stream is still alive, and how long it may take. */
-const SILENCE_MS = 15_000;
-const ANSWER_MS = 10_000;
-/** The login lapses after 10 minutes without a request. */
-const KEEP_ALIVE_MS = 4 * 60_000;
-const RETRY_MIN_MS = 5_000;
-const RETRY_MAX_MS = 10 * 60_000;
-/** Wrong key or password: more tries could lock the account. */
-const MAX_REFUSED_LOGINS = 3;
-const REQUEST_TIMEOUT_MS = 15_000;
-const STABLE_MS = 60_000;
 export const START_DELAY_MS = 5_000;
-
-export interface WatcherLog { info: (message: string) => void; warn: (message: string) => void }
 
 export interface WatcherDeps {
   store: StateStore;
@@ -49,46 +34,15 @@ export interface WatcherDeps {
   WebSocket?: typeof WebSocket;
 }
 
-interface Login { cst: string; securityToken: string }
-
-class RefusedLogin extends Error {}
-
 export function startAlertWatcher(deps: WatcherDeps): () => void {
-  const env = deps.env ?? process.env;
-  const fetchFn = deps.fetch ?? fetch;
-  const Socket = deps.WebSocket ?? WebSocket;
   const { store, log } = deps;
-
-  const key = env.CAPITAL_API_KEY_DEMO || env.CAPITAL_API_KEY || '';
-  const identifier = env.CAPITAL_USER || env.VITE_CAPITAL_USER || '';
-  const password = env.CAPITAL_PASSWORD || env.VITE_CAPITAL_PASSWORD || '';
-  if (!key || !identifier || !password) {
-    log.info('[alerts] not watching with the page closed: no DEMO key or login in the environment.');
-    return () => {};
-  }
 
   let alerts: Alert[] = [];
   const prices = new Map<string, { bid: number; ask: number }>();
   const precisions = new Map<string, number>();
   const announced = new Set<string>();
 
-  let stopped = false;
-  let login: Login | null = null;
-  let socket: WebSocket | null = null;
-  let connecting = false;
-  let streaming = new Set<string>();
-  // The page logs in when the server starts too, and Capital.com takes one login per second.
-  let retryAt = Date.now() + START_DELAY_MS;
-  let failures = 0;
-  let refusedLogins = 0;
-  let openedAt = 0;
-  let lastMessageAt = 0;
-  let pingAt: number | null = null;
-  /** This stream answered a ping, so silence after one means it is dead. */
-  let answersPings = false;
-  let keptAliveAt = 0;
   let tooManyLogged = false;
-  let correlation = 0;
 
   const activeEpics = (): string[] => {
     const epics = [...new Set(alerts.filter((a) => !a.triggered).map((a) => a.epic))];
@@ -154,30 +108,11 @@ export function startAlertWatcher(deps: WatcherDeps): () => void {
 
   // ---- broker connection -------------------------------------------------------------------
 
-  const headers = () => ({ 'X-CAP-API-KEY': key, ...(login ? { CST: login.cst, 'X-SECURITY-TOKEN': login.securityToken } : {}) });
-  const call = (path: string, init: RequestInit = {}) =>
-    fetchFn(`${API_URL}${path}`, { ...init, headers: { ...headers(), ...init.headers }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-
-  async function logIn(): Promise<Login> {
-    login = null;
-    const res = await call('/session', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password }),
-    });
-    await res.arrayBuffer().catch(() => {});
-    if (res.status === 401 || res.status === 403 || res.status === 400) throw new RefusedLogin(`Capital.com refused the login (${res.status})`);
-    const cst = res.headers.get('CST');
-    const securityToken = res.headers.get('X-SECURITY-TOKEN');
-    if (!res.ok || !cst || !securityToken) throw new Error(`login failed (${res.status})`);
-    return { cst, securityToken };
-  }
-
   /** Decimals for the message, and what decides the trading day of a daily candle. */
   async function readDetails(epics: string[]) {
     const missing = epics.filter((e) => !(e in useInstrumentDetailsStore.getState().details));
     if (!missing.length) return;
-    const res = await call(`/markets?epics=${encodeURIComponent(missing.join(','))}`);
+    const res = await stream!.call(`/markets?epics=${encodeURIComponent(missing.join(','))}`);
     if (!res.ok) return;
     const data = await res.json() as any;
     const details: Record<string, InstrumentDetails> = {};
@@ -191,118 +126,43 @@ export function startAlertWatcher(deps: WatcherDeps): () => void {
     useInstrumentDetailsStore.setState((s) => ({ details: { ...s.details, ...details } }));
   }
 
-  function send(destination: string, payload?: object) {
-    if (!login || socket?.readyState !== 1) return;
-    socket.send(JSON.stringify({ destination, correlationId: String(++correlation), ...login, ...(payload ? { payload } : {}) }));
-  }
-
-  function hangUp() {
-    const old = socket;
-    socket = null;
-    streaming = new Set();
-    pingAt = null;
-    answersPings = false;
-    if (!old) return;
-    old.onopen = old.onmessage = old.onclose = old.onerror = null;
-    try { old.close(); } catch { /* already closed */ }
-  }
-
-  function lost(reason: string, newLogin: boolean) {
-    // A stream that held for a while and dropped starts over quickly.
-    if (openedAt && Date.now() - openedAt > STABLE_MS) failures = 0;
-    openedAt = 0;
-    hangUp();
-    if (newLogin) login = null;
-    const delay = Math.min(RETRY_MAX_MS, RETRY_MIN_MS * 2 ** failures++);
-    retryAt = Date.now() + delay;
-    if (failures === 1 || failures === 4) log.warn(`[alerts] price stream lost (${reason}); trying again.`);
-  }
-
-  function onMessage(text: string) {
-    let message: any;
-    try { message = JSON.parse(text); } catch { return; }
-    if (message.status === 'ERROR') {
-      const code = String(message.payload?.errorCode ?? message.errorCode ?? '');
-      if (/token|session|auth/i.test(code)) lost(code, true);
-      return;
-    }
-    if (message.destination === 'ping') answersPings = true;
-    if (message.destination !== 'quote' || !message.payload) return;
-    const { epic, bid, ofr } = message.payload;
-    if (typeof epic !== 'string' || !Number.isFinite(bid) || !Number.isFinite(ofr)) return;
-    prices.set(epic, { bid, ask: ofr });
-    step(stepAlerts(alerts, epic, bid, ofr, Date.now()));
-  }
-
-  async function connect() {
-    connecting = true;
-    try {
-      login ??= await logIn();
-      refusedLogins = 0;
-      keptAliveAt = Date.now();
-      await readDetails(activeEpics()).catch(() => {});
-      if (stopped) return;
-      const ws = new Socket(STREAM_URL);
-      socket = ws;
-      lastMessageAt = Date.now();
-      ws.onopen = () => { openedAt = lastMessageAt = Date.now(); send('ping'); followEpics(); };
-      ws.onmessage = (event) => { lastMessageAt = Date.now(); pingAt = null; onMessage(String(event.data)); };
-      // A new login after a drop: an expired one is a common cause, and it costs one request.
-      ws.onclose = () => { if (ws === socket) lost('closed', true); };
-      ws.onerror = () => {};
-    } catch (err) {
-      if (err instanceof RefusedLogin && ++refusedLogins >= MAX_REFUSED_LOGINS) {
-        log.warn(`[alerts] ${err.message} ${MAX_REFUSED_LOGINS} times; not watching with the page closed until the server restarts.`);
-        stop();
-        return;
-      }
-      lost(err instanceof Error ? err.message : 'no connection', true);
-    } finally {
-      connecting = false;
-    }
-  }
-
-  /** Subscribe to what has an active alert, and drop what no longer has one. */
-  function followEpics() {
-    if (socket?.readyState !== 1) return;
-    const wanted = new Set(activeEpics());
-    const drop = [...streaming].filter((e) => !wanted.has(e));
-    const add = [...wanted].filter((e) => !streaming.has(e));
-    if (drop.length) {
-      send('marketData.unsubscribe', { epics: drop });
+  const stream = createBrokerStream({
+    tag: '[alerts]',
+    log,
+    env: deps.env,
+    fetch: deps.fetch,
+    WebSocket: deps.WebSocket,
+    startDelayMs: START_DELAY_MS,
+    epics: activeEpics,
+    onQuote: (epic, bid, ask) => {
+      prices.set(epic, { bid, ask });
+      step(stepAlerts(alerts, epic, bid, ask, Date.now()));
+    },
+    onLogin: () => readDetails(activeEpics()).catch(() => {}),
+    onFollow: (added, dropped, all) => {
       // Its price stops here: a later alert on it must not start from an old one.
-      drop.forEach((e) => prices.delete(e));
-    }
-    if (add.length) {
-      send('marketData.subscribe', { epics: add });
-      if (login) readDetails(add).catch(() => {});
-      log.info(`[alerts] watching ${[...wanted].join(', ')}.`);
-    }
-    streaming = wanted;
+      dropped.forEach((e) => prices.delete(e));
+      if (!added.length) return;
+      readDetails(added).catch(() => {});
+      log.info(`[alerts] watching ${all.join(', ')}.`);
+    },
+    onGaveUp: (reason) => {
+      log.warn(`[alerts] ${reason}; not watching with the page closed until the server restarts.`);
+      stop();
+    },
+  });
+  if (!stream) {
+    log.info('[alerts] not watching with the page closed: no DEMO key or login in the environment.');
+    return () => {};
   }
 
   function tick() {
     const now = Date.now();
     if (alerts.some((a) => !a.triggered && alertTrigger(a) === 'close')) step(closeDueCandles(alerts, now));
 
-    if (!alerts.some((a) => !a.triggered)) {
-      if (socket) { hangUp(); login = null; prices.clear(); }
-      return;
-    }
-    if (!socket) {
-      if (!connecting && now >= retryAt) void connect();
-      return;
-    }
-    if (pingAt !== null) {
-      if (now - pingAt > ANSWER_MS) lost('no answer', true);
-    } else if (answersPings && now - lastMessageAt > SILENCE_MS) {
-      pingAt = now;
-      if (socket.readyState === 1) send('ping');
-    }
-    if (socket && now - keptAliveAt > KEEP_ALIVE_MS) {
-      keptAliveAt = now;
-      call('/ping').then((res) => { if (res.status === 401 && !stopped) lost('login expired', true); }).catch(() => {});
-    }
+    const active = alerts.some((a) => !a.triggered);
+    if (!active) prices.clear();
+    stream!.tick(active);
   }
 
   const guarded = (run: () => void) => () => {
@@ -310,18 +170,16 @@ export function startAlertWatcher(deps: WatcherDeps): () => void {
     try { run(); } catch (err) { log.warn(`[alerts] ${err instanceof Error ? err.message : err}`); }
   };
 
-  const update = guarded(() => { readAlerts(); followEpics(); });
+  const update = guarded(() => { readAlerts(); stream.follow(); });
   const unsubscribe = store.onChange((changed) => { if (changed === 'alerts') update(); });
   const timer = setInterval(guarded(tick), TICK_MS);
   timer.unref?.();
   update();
 
   function stop() {
-    stopped = true;
     clearInterval(timer);
     unsubscribe();
-    hangUp();
-    login = null;
+    stream!.stop();
   }
   return stop;
 }

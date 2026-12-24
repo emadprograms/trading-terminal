@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import { isStateKey, sharedStateStore } from '../scripts/state-store.js';
 import { notePage, notePageClosed } from '../scripts/open-pages.js';
+import { isObject, readJson } from './_json.js';
 import { sendJson } from './_security.js';
 
 /**
@@ -19,34 +20,6 @@ import { sendJson } from './_security.js';
 
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** The parsed JSON body, or null after answering why it is refused. */
-async function readJson(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | null> {
-  if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
-    sendJson(res, 415, { errorCode: 'STATE_JSON_ONLY', developerMessage: 'Send JSON.' });
-    return null;
-  }
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += (chunk as Buffer).length;
-    if (size <= MAX_BODY_BYTES) chunks.push(chunk as Buffer);
-  }
-  if (size > MAX_BODY_BYTES) {
-    sendJson(res, 413, { errorCode: 'STATE_TOO_LARGE', developerMessage: 'The setup is too large to save.' });
-    return null;
-  }
-  try {
-    const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (isObject(body)) return body;
-  } catch {
-    // Answered below.
-  }
-  sendJson(res, 400, { errorCode: 'STATE_BAD_JSON', developerMessage: 'The body is not a JSON object.' });
-  return null;
-}
-
 export default async function handler(req: IncomingMessage, res: ServerResponse) {
   res.setHeader('Cache-Control', 'no-store');
   const store = sharedStateStore();
@@ -60,7 +33,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   if (req.method === 'PUT') {
-    const body = await readJson(req, res);
+    const body = await readJson(req, res, 'STATE', MAX_BODY_BYTES);
     if (!body) return;
     const { key, baseRev, value } = body;
     if (!isStateKey(key) || !Number.isSafeInteger(baseRev) || !isObject(value)) {
@@ -74,7 +47,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   }
 
   if (req.method === 'POST') {
-    const body = await readJson(req, res);
+    const body = await readJson(req, res, 'STATE', MAX_BODY_BYTES);
     if (!body) return;
     if (typeof body.pageClosed === 'string') {
       notePageClosed(req, body.pageClosed.slice(0, 64));
