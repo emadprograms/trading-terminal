@@ -20,6 +20,7 @@ import { WatchlistManager } from './components/WatchlistManager';
 import { BottomBar } from './components/BottomBar';
 import { AlertToast } from './components/AlertToast';
 import { RightDock } from './components/RightDock';
+import { FeedWarning } from './components/FeedWarning';
 
 export default function App() {
   const { tickers } = useDatabase();
@@ -101,6 +102,7 @@ export default function App() {
         </div>
       </aside>
       <div className="main-content" style={{ position: 'relative' }}>
+        <FeedWarning isLoggingIn={isLoggingIn} />
 
         <ErrorBoundary>
           {isLoggingIn && !isAuthenticated ? (

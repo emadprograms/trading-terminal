@@ -86,6 +86,15 @@ body {
   min-height: 0;
 }
 
+/* The price stream is down: a red strip above the charts, so frozen prices can't pass for a quiet market. */
+.feed-warning {
+  flex: none;
+  padding: 6px 12px;
+  background: #c62828;
+  color: #fff;
+  font-size: 0.85rem;
+  text-align: center;
+}
 
 /* --- Splash Screen --- */
 .splash-screen {

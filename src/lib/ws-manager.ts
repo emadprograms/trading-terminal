@@ -19,6 +19,16 @@ const STABLE_CONNECTION_MS = 10_000;
  */
 const STREAMING_PING_INTERVAL_MS = 4 * 60 * 1000;
 
+/**
+ * A connection can die without a close event (Wi-Fi change, the Mac waking up, a router that drops
+ * it): the socket still says OPEN while nothing arrives, which looks like a quiet market. After
+ * this long without any message a ping asks whether the server is still there.
+ */
+export const SILENCE_CHECK_MS = 10_000;
+/** No answer to that ping within this long: the connection is dead. */
+export const PING_ANSWER_MS = 5_000;
+const LIVENESS_TICK_MS = 1_000;
+
 const noop = () => {};
 
 export interface BufferedTick {
@@ -57,6 +67,13 @@ class WebSocketManager {
   private reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
   private stableTimeout: ReturnType<typeof setTimeout> | null = null;
   private pingInterval: ReturnType<typeof setInterval> | null = null;
+  private livenessInterval: ReturnType<typeof setInterval> | null = null;
+  /** When the current socket last delivered any message. */
+  private lastMessageAt = 0;
+  /** When an unanswered liveness ping was sent; null while none is waiting. */
+  private livenessPingAt: number | null = null;
+  /** This server answers pings (it answered one on this socket), so silence after one means dead. */
+  private answersPings = false;
 
   private constructor() {
     if (typeof window !== 'undefined') {
@@ -161,6 +178,7 @@ class WebSocketManager {
 
       this.sendPing();
       this.startPingInterval();
+      this.startLivenessCheck(socket);
 
       // No trade confirmations here: Capital.com streams only market data (marketData.*,
       // OHLCMarketData.*, ping) and refuses confirms.subscribe with BAD_REQUEST. Order outcomes
@@ -183,30 +201,64 @@ class WebSocketManager {
 
     socket.onmessage = (event) => {
       if (socket !== this.socket) return;
+      this.lastMessageAt = Date.now();
+      this.livenessPingAt = null;
       this.handleMessage(event.data);
     };
 
     socket.onclose = (event) => {
       if (socket !== this.socket) return;
-      this.clearStableTimer();
-      this.clearPingInterval();
-      useSessionStore.getState().setIsWsConnected(false);
-      if (!this.isExplicitlyDisconnected) {
-        this.onDisconnectListeners.forEach(cb => {
-          try {
-            cb();
-          } catch (e) {
-            console.error('[WSManager] Error in onDisconnect listener:', e);
-          }
-        });
-        this.scheduleReconnect();
-      }
+      this.handleLostConnection();
     };
 
     socket.onerror = (error) => {
       if (socket !== this.socket) return;
       console.error('[WSManager] WebSocket error:', error);
     };
+  }
+
+  /** The stream is gone (closed, or dead without a close event): say so and try again. */
+  private handleLostConnection(): void {
+    this.clearStableTimer();
+    this.clearPingInterval();
+    this.clearLivenessCheck();
+    useSessionStore.getState().setIsWsConnected(false);
+    if (this.isExplicitlyDisconnected) return;
+    this.onDisconnectListeners.forEach(cb => {
+      try {
+        cb();
+      } catch (e) {
+        console.error('[WSManager] Error in onDisconnect listener:', e);
+      }
+    });
+    this.scheduleReconnect();
+  }
+
+  private startLivenessCheck(socket: WebSocket): void {
+    this.clearLivenessCheck();
+    this.lastMessageAt = Date.now();
+    this.answersPings = false;
+    this.livenessInterval = setInterval(() => {
+      if (socket !== this.socket || !this.answersPings) return;
+      const now = Date.now();
+      if (this.livenessPingAt !== null) {
+        if (now - this.livenessPingAt < PING_ANSWER_MS) return;
+        console.warn('[WSManager] The stream stopped answering; reconnecting.');
+        this.teardownSocket();
+        this.handleLostConnection();
+      } else if (now - this.lastMessageAt >= SILENCE_CHECK_MS) {
+        this.livenessPingAt = now;
+        this.sendPing();
+      }
+    }, LIVENESS_TICK_MS);
+  }
+
+  private clearLivenessCheck(): void {
+    if (this.livenessInterval !== null) {
+      clearInterval(this.livenessInterval);
+      this.livenessInterval = null;
+    }
+    this.livenessPingAt = null;
   }
 
   /** Detach and close the current socket and stop every per-socket timer. */
@@ -216,6 +268,7 @@ class WebSocketManager {
     this.socketKey = null;
     this.clearStableTimer();
     this.clearPingInterval();
+    this.clearLivenessCheck();
     this.clearBatches();
     if (old) {
       old.onopen = noop;
@@ -287,6 +340,7 @@ class WebSocketManager {
   public handleMessage(data: string): void {
     try {
       const message = JSON.parse(data);
+      if (message.destination === 'ping' && message.status === 'OK') this.answersPings = true;
       
       if (message.destination === 'quote' && message.payload) {
         const { epic, bid, ofr, timestamp } = message.payload;

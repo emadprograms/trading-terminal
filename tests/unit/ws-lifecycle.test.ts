@@ -308,4 +308,66 @@ describe('WebSocketManager lifecycle', () => {
       expect(vi.getTimerCount()).toBe(0);
     });
   });
+
+  describe('a connection that dies without a close event', () => {
+    const wsUp = () => useSessionStore.getState().isWsConnected;
+    const pings = (s: FakeWebSocket) => s.sent.filter(m => m.destination === 'ping').length;
+    const open = (answers = true) => {
+      wsManager.connect();
+      const s = FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+      s.serverOpen();
+      if (answers) s.serverMessage({ status: 'OK', destination: 'ping', payload: {} });
+      return s;
+    };
+
+    it('is noticed within 16 s, marked disconnected and reconnected', () => {
+      wsManager.subscribe('AAPL');
+      const s = open();
+      expect(wsUp()).toBe(true);
+      vi.advanceTimersByTime(9_000);
+      expect(pings(s)).toBe(1); // only the opening ping
+      vi.advanceTimersByTime(2_000);
+      expect(pings(s)).toBe(2); // silent for 10 s: asked
+      expect(wsUp()).toBe(true);
+      vi.advanceTimersByTime(5_000);
+      expect(wsUp()).toBe(false);
+      vi.advanceTimersByTime(1_000);
+      const next = FakeWebSocket.instances[FakeWebSocket.instances.length - 1];
+      expect(next).not.toBe(s);
+      next.serverOpen();
+      vi.advanceTimersByTime(100);
+      expect(wsUp()).toBe(true);
+      expect(next.sent.some(m => m.destination === 'marketData.subscribe' && m.payload.epics.includes('AAPL'))).toBe(true);
+      // The dead socket can no longer touch anything.
+      s.serverClose();
+      expect(wsUp()).toBe(true);
+    });
+
+    it('a quiet market whose server answers stays connected', () => {
+      const s = open();
+      for (let i = 0; i < 60; i++) {
+        const before = pings(s);
+        vi.advanceTimersByTime(1_000);
+        if (pings(s) > before) s.serverMessage({ status: 'OK', destination: 'ping', payload: {} });
+      }
+      expect(wsUp()).toBe(true);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+
+    it('ticks count as life: no extra pings while prices flow', () => {
+      const s = open();
+      for (let i = 0; i < 60; i++) {
+        vi.advanceTimersByTime(1_000);
+        s.serverMessage({ destination: 'quote', payload: { epic: 'AAPL', bid: 1, ofr: 2, timestamp: 1 } });
+      }
+      expect(pings(s)).toBe(1);
+    });
+
+    it('never judges a server that has not answered a ping', () => {
+      open(false);
+      vi.advanceTimersByTime(60_000);
+      expect(wsUp()).toBe(true);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+    });
+  });
 });
