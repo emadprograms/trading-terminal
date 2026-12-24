@@ -53,11 +53,11 @@ This guide takes you from a fresh checkout to a running Trading Terminal on your
 
 2. Open http://127.0.0.1:3001 in your browser. If Vite prints a different port, use the URL it prints.
 
-3. The app starts in the DEMO environment and logs in automatically. When the session and the price stream are both connected, the connection dot on the right of the bottom bar lights up. Hover it to see `Online` or `Disconnected`.
+3. The app starts in the DEMO environment and logs in automatically. Once it is logged in, the account figures show on the right of the bottom bar. A red strip across the top means prices are not coming in.
 
 Order shortcuts and trade buttons act on your broker account, including the demo account. Keyboard trade shortcuts send orders with no confirmation step, so read the [keyboard shortcuts](../README.md#keyboard-shortcuts) before pressing keys over a chart.
 
-To run a built copy instead, use `npm start`. It runs `vite build` and then `vite preview` on the same address, with `/api` included. Both servers listen on `127.0.0.1` only.
+To run a built copy instead, use `npm start`. It runs `vite build` and then `vite preview` on the same address, with `/api` included. Both servers listen on `127.0.0.1` only, unless `TAILNET_HOST` is set (see [CONFIGURATION.md](CONFIGURATION.md#opening-the-terminal-over-tailscale)).
 
 ### Check the install without credentials
 
@@ -79,7 +79,7 @@ Run `node --version`. Versions below `22.19.0` do not meet the `undici` requirem
 
 `vite.config.ts` calls `git rev-parse HEAD`. Make sure `git` is on your `PATH` and that the folder is a clone (or an initialised repository with at least one commit).
 
-### The connection dot stays off, or the bottom bar shows `No Active Session`
+### A red strip says prices stopped, or the bottom bar shows `No Active Session`
 
 The login did not succeed. Check the following:
 
@@ -103,7 +103,7 @@ This is the default. The server refuses LIVE requests unless `ALLOW_LIVE_TRADING
 
 ### `/api` requests return 403 `PROXY_FORBIDDEN_CALLER`
 
-The local API only serves the app itself. Open the app on `127.0.0.1` or `localhost`, not through another host name, a LAN address or a tunnel.
+The local API only serves the app itself. Open the app on `127.0.0.1` or `localhost`, or on a name listed in `TAILNET_HOST`, not through another host name, a LAN address or a tunnel.
 
 ## Next steps
 

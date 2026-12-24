@@ -259,4 +259,4 @@ No coverage threshold configured. `vitest.config.ts` has no `coverage` section, 
 
 ## CI integration
 
-There is no CI. Run `npm test` and `npm run build` locally before merging changes.
+`.github/workflows/tests.yml` runs `npx tsc --noEmit`, `npm test` and `npm run build` on every push, on Node 22, with no secrets. It does not run Playwright. The result is on the repository's **Actions** tab. Run the same three commands locally before merging changes.

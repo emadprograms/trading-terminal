@@ -29,6 +29,11 @@ A variable already set in the shell, even to an empty string, takes precedence o
 | `VITE_CAPITAL_USER` | Optional | none | Fallback for `CAPITAL_USER`. |
 | `VITE_CAPITAL_PASSWORD` | Optional | none | Fallback for `CAPITAL_PASSWORD`. |
 | `ALLOW_LIVE_TRADING` | Required for LIVE | LIVE refused | LIVE requests are served only when the value is exactly `true`. |
+| `TAILNET_HOST` | Optional | loopback only | This machine's Tailscale names, comma separated. See [below](#opening-the-terminal-over-tailscale). |
+| `TERMINAL_STATE_DIR` | Optional | `~/.trading-terminal` | Folder of the saved setup and its backups. |
+| `ALERTS_IN_BACKGROUND` | Optional | on | `false` stops the server from watching price alerts while no page is open. |
+| `ALERT_NTFY_TOPIC` | Optional | nothing is sent | ntfy topic that fired alerts are sent to: 12 to 64 letters, digits, `-` or `_`. Anyone who knows it can read them. |
+| `ALERT_NTFY_SERVER` | Optional | `https://ntfy.sh` | Another ntfy server. |
 | `VITE_CF_ACCESS_CLIENT_ID` | Optional | none | If set, sent to the broker URL as the `CF-Access-Client-Id` header. |
 | `VITE_CF_ACCESS_CLIENT_SECRET` | Optional | none | If set, sent as the `CF-Access-Client-Secret` header. |
 
@@ -96,15 +101,12 @@ Server settings in `vite.config.ts`:
 
 ```ts
 server: {
-  host: '127.0.0.1',
+  host,          // 127.0.0.1, or the Tailscale address when TAILNET_HOST is set
+  allowedHosts,  // the TAILNET_HOST names, if any
   port: 3001,
   cors: false,
 },
-preview: {
-  host: '127.0.0.1',
-  port: 3001,
-  cors: false,
-},
+// preview: the same
 ```
 
 `strictPort` is not set, so Vite can pick another port if 3001 is busy. Playwright expects 3001.
@@ -124,11 +126,15 @@ One requirement is not an environment variable: `vite.config.ts` runs `git rev-p
 
 There is no `engines` field in `package.json` to pin a Node.js version. The `undici` release the proxy is currently installed with (8.4.0) declares `node >=22.19.0`.
 
+### Opening the terminal over Tailscale
+
+`TAILNET_HOST=my-mac,my-mac.my-tailnet.ts.net` makes the server listen on the Tailscale address that the first name resolves to, instead of `127.0.0.1` (never on all interfaces), and accept those names. The server does not start if the name does not resolve to a Tailscale address. Everyone who can reach this machine on the tailnet can then use the terminal, orders and saved setup included.
+
 ### Local API access rules
 
-These are fixed in code and have no environment switch:
+Apart from `TAILNET_HOST`, these are fixed in code and have no environment switch:
 
-- `scripts/request-guard.ts` serves `/api` only when the `Host` header is `localhost`, `127.0.0.1` or `[::1]` (any port) and the `Origin` header, if sent, matches it. Other callers get HTTP 403 `PROXY_FORBIDDEN_CALLER`.
+- `scripts/request-guard.ts` serves `/api` only when the `Host` header is `localhost`, `127.0.0.1` or `[::1]` (any port), or a `TAILNET_HOST` name on a connection from a Tailscale address (100.64.0.0/10) or this machine, and the `Origin` header, if sent, matches it. Other callers get HTTP 403 `PROXY_FORBIDDEN_CALLER`.
 - Each proxy handler has a `ROUTES` allow-list of broker paths and methods. A new broker call must be added to the matching list.
 
 ## Defaults
@@ -139,7 +145,7 @@ These are constants in source code. Change them by editing the listed file.
 
 | Setting | Value | Set in |
 |---------|-------|--------|
-| Server host and port | `127.0.0.1:3001` | `vite.config.ts` |
+| Server host and port | `127.0.0.1:3001`, or the Tailscale address with `TAILNET_HOST` | `vite.config.ts` |
 | Trading environment at page load | `DEMO` | `src/store/useSessionStore.ts` |
 | DEMO REST base URL | `https://demo-api-capital.backend-capital.com` | `api/_utils.ts`, `api/session.ts` |
 | LIVE REST base URL | `https://api-capital.backend-capital.com` | `api/_utils.ts`, `api/session.ts` |
@@ -148,12 +154,12 @@ These are constants in source code. Change them by editing the listed file.
 | Request timeout, POST | 30 s | `src/services/client.ts` |
 | Session keep-alive ping | every 5 minutes | `src/hooks/useSession.ts` |
 | Position and execution sync | every 10 s | `src/hooks/useSession.ts` |
-| Streaming ping | every 5 minutes | `src/lib/ws-manager.ts` |
+| Streaming ping | every 4 minutes, and after 10 s without a message (no answer in 5 s: reconnect) | `src/lib/ws-manager.ts` |
 | Streaming reconnect delay | 1 s base, 30 s maximum | `src/lib/ws-manager.ts` |
 
-### Settings stored in the browser
+### Settings stored on the Mac and in the browser
 
-User preferences and some app state are kept in `localStorage`, scoped to the origin you open. `http://localhost:3001` and `http://127.0.0.1:3001` therefore keep separate settings.
+The setup is saved in `~/.trading-terminal/state.json` and shared by every browser that opens the terminal (`src/lib/setupSync.ts`; see the README's [Saved setup](../README.md#saved-setup)). Each browser also keeps its own copy in `localStorage`, scoped to the origin you open, and uses that when the file cannot be reached. The watchlist, trade state and last ticker are per browser.
 
 | Key | Contents | Default |
 |-----|----------|---------|
@@ -161,6 +167,10 @@ User preferences and some app state are kept in `localStorage`, scoped to the or
 | `workspace-storage` | Chart tickers, timeframes, link groups, theme | Theme `oled`, each link group on `SPY` |
 | `watchlist-storage` | Watchlist symbols, marks, pending remote changes | `SPY`, `QQQ`, `IWM`, `AAPL`, `MSFT`, `TSLA`, `NVDA` |
 | `price-alerts` | Price alerts | Empty |
+| `trading-terminal-drawings` | Rays and boxes per ticker | Empty |
+| `trade-journal` | Closed trades with planned risk and notes, per account | Empty |
+| `daily-loss-limit` | Whether today's daily loss limit was reached | Not reached |
+| `setup-sync` | Which parts are shared with the Mac, and changes not sent yet | Empty |
 | `lastUsedTicker` | Last active ticker | `SPY` |
 | `trade-storage` | Persisted trade state, including pending orders and positions | Empty |
 | `trade-storage-owner` | Environment and account that the trade state belongs to | Not set |

@@ -49,7 +49,7 @@ Switching environment (`EnvToggle`) logs in to the target environment first and 
 ### A request through the local API
 
 1. A service module calls the shared `ky` client in `src/services/client.ts`, which attaches the session tokens and an `X-Environment` header.
-2. The `local-api` plugin's middleware (`scripts/api-middleware.ts`) takes every `/api` path. `rejectReason()` refuses a non-loopback `Host` or a mismatched `Origin` with 403.
+2. The `local-api` plugin's middleware (`scripts/api-middleware.ts`) takes every `/api` path. `rejectReason()` refuses a `Host` that is neither loopback nor a `TAILNET_HOST` name reached over Tailscale, or a mismatched `Origin`, with 403.
 3. `resolveApiRoute()` maps the URL to a handler file. Private modules (`_utils`, `_security`), tests and unknown names resolve to 404.
 4. The handler checks the broker method and path against its own `ROUTES` allow-list (403 or 405). `api/order.ts` also validates `POST` and `PUT` bodies with Zod (400).
 5. `authorizeEnvironment()` refuses `LIVE` requests with 403 unless `ALLOW_LIVE_TRADING` is exactly `true`.
@@ -64,6 +64,7 @@ Switching environment (`EnvToggle`) logs in to the target environment first and 
 | `api/watchlist.ts` | `/api/watchlist` | `GET /watchlists`; `GET`, `PUT` `/watchlists/{id}`; `DELETE /watchlists/{id}/{epic}` |
 | `api/ping.ts` | `/api/ping` | `GET /ping` |
 | `api/config.ts` | `/api/config` | None. Answers locally with `{ liveTradingAllowed }` |
+| `api/state.ts` | `/api/state` | None. Reads and writes the setup saved on this machine |
 
 A new broker call must be added to the relevant `ROUTES` list.
 
@@ -114,7 +115,9 @@ The activity history can report one fill twice under different statuses (for exa
 | `proxyRequest()` | `api/_utils.ts` | Shared forwarding to the broker (`session.ts` has its own) |
 | `api` (`ky` instance) | `src/services/client.ts` | Token headers, timeouts (10 s, 30 s for `POST`) and single-flight re-login on 401 |
 | `tradeApi` / `TradeApiError` | `src/services/trade.ts`, `src/services/tradeError.ts` | Broker trade calls that distinguish rejection from unknown outcome |
-| `useTradeStore` | `src/store/useTradeStore.ts` | Positions, orders, executions and every trade action |
+| `useTradeStore` | `src/store/useTradeStore.ts`, actions in `src/store/trade/` | Positions, orders, executions and every trade action |
+| `createSetupSync()` / `StateStore` | `src/lib/setupSync.ts`, `scripts/state-store.ts` | One setup for every browser: load, merge and save through `/api/state` |
+| `startAlertWatcher()` | `scripts/alert-watcher.ts`, rules in `src/lib/alertRules.ts` | Price alerts while no page is open: a read-only DEMO stream inside the server |
 | `awaitDealConfirmation()` | `src/store/dealTracker.ts` | Turns a `dealReference` into the broker's verdict |
 | `wsManager` (`WebSocketManager`) | `src/lib/ws-manager.ts` | One stream connection, reference-counted subscriptions, reconnect with backoff |
 | `syncCoordinator` (`SyncCoordinator`) | `src/lib/sync-coordinator.ts` | In-memory candle cache, history/stream stitching, prefetch |
@@ -148,7 +151,7 @@ A re-login tries to restore the selected account and applies the same rule: if t
 
 ## State and persistence
 
-Session tokens (`useSessionStore`), live prices, candle history, executions and chart drawings are held in memory only. The browser's `localStorage` holds:
+Session tokens (`useSessionStore`), live prices, candle history and executions are held in memory only. The setup (settings, layout, drawings, alerts, journal, daily loss limit) is saved in `~/.trading-terminal/state.json` and shared by every browser; each browser keeps a copy. The browser's `localStorage` holds:
 
 | Key | Contents |
 |---|---|

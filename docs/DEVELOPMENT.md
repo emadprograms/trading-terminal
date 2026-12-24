@@ -35,7 +35,7 @@ You need Git and Node.js `>= 22.19.0`. `package.json` has no `engines` field; th
 
 The checkout must be a Git repository with at least one commit, because `vite.config.ts` runs `git rev-parse HEAD` when it loads.
 
-Browser settings are stored per origin, so `localhost:3001` and `127.0.0.1:3001` keep separate state. `strictPort` is not set: if port 3001 is busy, Vite can start on another port, so check the URL it prints.
+Browser settings are stored per origin, so `localhost:3001` and `127.0.0.1:3001` keep separate copies, which the setup saved on the Mac brings together. `strictPort` is not set: if port 3001 is busy, Vite can start on another port, so check the URL it prints.
 
 ## Build commands
 
@@ -142,7 +142,7 @@ Handlers log to the terminal running the server, mostly with a `[StabilityTrace]
 
 | `errorCode` | Status | Cause |
 |-------------|--------|-------|
-| `PROXY_FORBIDDEN_CALLER` | 403 | The `Host` header is not a loopback name, or `Origin` does not match it. |
+| `PROXY_FORBIDDEN_CALLER` | 403 | The `Host` header is neither a loopback name nor an allowed `TAILNET_HOST` name, or `Origin` does not match it. |
 | `PROXY_LIVE_TRADING_DISABLED` | 403 | A `LIVE` request without `ALLOW_LIVE_TRADING=true`. |
 | `PROXY_PATH_NOT_ALLOWED` | 403 | The broker path is not in the handler's allow-list. |
 | `PROXY_METHOD_NOT_ALLOWED` | 405 | The path is allowed, but not with this method. |
@@ -158,7 +158,7 @@ Recent commit messages follow a `type(scope): summary` pattern, for example `fix
 
 ## PR process
 
-There is no pull request template and no CI: nothing runs the checks for you. Run them yourself before merging:
+There is no pull request template. GitHub runs the type check, tests and build on every push (`.github/workflows/tests.yml`), but only after the push, so run them yourself before merging:
 
 - Branch from `main` and open the pull request against `main`.
 - Run `npm test`, `npx tsc --noEmit` and `npm run build`.

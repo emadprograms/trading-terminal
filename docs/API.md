@@ -2,7 +2,7 @@
 
 The API of Trading Terminal is a local proxy in front of the Capital.com REST API. The Vite server (`npm run dev` or `npm start`) serves it on the same origin as the app, by default at `http://127.0.0.1:3001/api`. The handlers are the files in `api/*.ts`; the hosting layer is in `scripts/`.
 
-Apart from `/api/config`, the proxy defines no data model of its own. It checks a request, adds the API key, forwards it to the broker and streams the broker's answer back. Request and response fields described here are the ones this repository sends, validates or reads. For the full broker schemas, see the Capital.com API documentation.
+Apart from `/api/config` and `/api/state`, the proxy defines no data model of its own. It checks a request, adds the API key, forwards it to the broker and streams the broker's answer back. Request and response fields described here are the ones this repository sends, validates or reads. For the full broker schemas, see the Capital.com API documentation.
 
 Live prices are not part of this API. The browser connects to the broker's streaming WebSocket directly (see [ARCHITECTURE.md](ARCHITECTURE.md)).
 
@@ -14,7 +14,7 @@ The proxy uses your API key and login credentials, so `scripts/request-guard.ts`
 
 | Header | Rule |
 |--------|------|
-| `Host` | Required. Must be `localhost`, `127.0.0.1` or `[::1]`, with or without a port. |
+| `Host` | Required. Must be `localhost`, `127.0.0.1` or `[::1]`, or a `TAILNET_HOST` name when the connection comes from a Tailscale address or this machine, with or without a port. |
 | `Origin` | Optional. If present, must equal the scheme and `Host` of the request (for example `http://127.0.0.1:3001`). |
 
 A request that fails either rule gets HTTP 403 with `errorCode: PROXY_FORBIDDEN_CALLER`. No `Access-Control-*` headers are sent, including any the broker returns.
@@ -64,6 +64,7 @@ Every request that would reach the broker with `X-Environment: LIVE`, login incl
 | Method | Local path | Broker path | Description | Tokens |
 |--------|------------|-------------|-------------|--------|
 | `GET` | `/api/config` | none | Server settings the app needs | No |
+| `GET`, `PUT`, `POST` | `/api/state` | none | The setup saved on this machine: read the parts changed since a revision, save one part (409 with the current one if it moved on), keep a copy of what a browser had | No |
 | `POST` | `/api/session` | `/api/v1/session` | Log in | No |
 | `GET` | `/api/session` | `/api/v1/session` | Read the active account | Yes |
 | `PUT` | `/api/session` | `/api/v1/session` | Switch the active account | Yes |
@@ -304,7 +305,7 @@ Refusals use `errorCode` and `developerMessage`:
 | Status | `errorCode` | Meaning |
 |--------|-------------|---------|
 | 400 | `PROXY_VALIDATION_ERROR` | Order body is missing (`Request body is required`), is not JSON (`Invalid JSON payload`) or fails the schema (one `field: message` per issue). |
-| 403 | `PROXY_FORBIDDEN_CALLER` | `Host` is not a loopback name, or `Origin` does not match it. |
+| 403 | `PROXY_FORBIDDEN_CALLER` | `Host` is neither a loopback name nor an allowed `TAILNET_HOST` name, or `Origin` does not match it. |
 | 403 | `PROXY_PATH_NOT_ALLOWED` | The handler does not forward this broker path, or the path is unsafe. |
 | 403 | `PROXY_LIVE_TRADING_DISABLED` | LIVE request without `ALLOW_LIVE_TRADING=true`. |
 | 405 | `PROXY_METHOD_NOT_ALLOWED` | Method not allowed for this path. The `Allow` header lists the permitted methods. This includes `OPTIONS` and `HEAD`. |
